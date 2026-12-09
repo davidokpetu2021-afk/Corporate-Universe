@@ -1,0 +1,448 @@
+import { useMemo, useState } from "react";
+import { useGame } from "../state/GameContext";
+import type { AttributeKey } from "../types";
+import { ATTRIBUTES } from "../types";
+
+const FACES = ["Round", "Angular", "Soft", "Long"];
+const SKIN_TONES = [
+  { id: "deep", label: "Deep", swatch: "#4a2c1c" },
+  { id: "dark", label: "Dark", swatch: "#6b3f24" },
+  { id: "brown", label: "Brown", swatch: "#8d5a34" },
+  { id: "tan", label: "Tan", swatch: "#b5794b" },
+  { id: "light", label: "Light", swatch: "#d8a97e" },
+  { id: "fair", label: "Fair", swatch: "#e8c6a4" },
+];
+const HAIR = ["Short", "Fade", "Braids", "Locs", "Bald"];
+const ATTIRE = ["Business formal", "Smart casual", "Corporate minimal", "Creative"];
+
+const STEPS = ["Identity", "Background", "Drive", "Path", "Attributes", "Review"];
+
+export default function Onboarding() {
+  const { config, createCharacter, error, busy, offline } = useGame();
+  const [step, setStep] = useState(0);
+  const [firstName, setFirstName] = useState("");
+  const [surname, setSurname] = useState("");
+  const [age, setAge] = useState(27);
+  const [face, setFace] = useState(FACES[0]);
+  const [skinTone, setSkinTone] = useState(SKIN_TONES[2].id);
+  const [hair, setHair] = useState(HAIR[0]);
+  const [attire, setAttire] = useState(ATTIRE[0]);
+  const [household, setHousehold] = useState("single");
+  const [background, setBackground] = useState<string | null>(null);
+  const [personality, setPersonality] = useState<string | null>(null);
+  const [path, setPath] = useState<string | null>(null);
+  const [allocation, setAllocation] = useState<Record<AttributeKey, number>>({
+    intelligence: 0,
+    communication: 0,
+    leadership: 0,
+    negotiation: 0,
+    creativity: 0,
+    networking: 0,
+    discipline: 0,
+    professionalism: 0,
+  });
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  // Hooks must run in the same order on every render, so this stays above the early return.
+  const spent = useMemo(() => Object.values(allocation).reduce((a, b) => a + b, 0), [allocation]);
+
+  if (!config) return null;
+
+  const remaining = config.allocationPoints - spent;
+  const bg = config.backgrounds.find((b) => b.id === background);
+  const pers = config.personalities.find((p) => p.id === personality);
+  const chosenPath = config.startPaths.find((p) => p.id === path);
+
+  const preview = (key: AttributeKey) =>
+    Math.max(
+      0,
+      Math.min(
+        100,
+        config.baseAttribute + allocation[key] + (bg?.bonuses[key] ?? 0) + (pers?.bonuses[key] ?? 0),
+      ),
+    );
+
+  const bump = (key: AttributeKey, delta: number) => {
+    setLocalError(null);
+    setAllocation((prev) => {
+      const next = { ...prev, [key]: Math.max(0, Math.min(10, prev[key] + delta)) };
+      const total = Object.values(next).reduce((a, b) => a + b, 0);
+      if (total > config.allocationPoints) return prev;
+      return next;
+    });
+  };
+
+  const canContinue = [
+    firstName.trim().length >= 2 && surname.trim().length >= 2 && age >= 21 && age <= 60,
+    Boolean(background),
+    Boolean(personality),
+    Boolean(path),
+    remaining >= 0,
+    true,
+  ][step];
+
+  const problem = [
+    firstName.trim().length < 2
+      ? "Enter a first name of at least 2 letters."
+      : surname.trim().length < 2
+        ? "Enter a surname of at least 2 letters."
+        : age < 21 || age > 60
+          ? "Age must be from 21 to 60."
+          : "",
+    "Choose one background to continue.",
+    "Choose one personality orientation to continue.",
+    "Choose one starting path to continue.",
+    "You assigned more points than you have. Remove a point.",
+    "",
+  ][step];
+
+  const focusName = (id: string) => {
+    window.setTimeout(() => document.getElementById(id)?.focus(), 0);
+  };
+
+  const advance = () => {
+    if (!canContinue) {
+      setLocalError(problem);
+      if (step === 0) focusName(firstName.trim().length < 2 ? "firstName" : "surname");
+      return;
+    }
+    setLocalError(null);
+    setStep((s) => s + 1);
+  };
+
+  const submit = async () => {
+    setLocalError(null);
+    await createCharacter({
+      firstName: firstName.trim(),
+      surname: surname.trim(),
+      age,
+      face,
+      skinTone,
+      hair,
+      attire,
+      household,
+      background,
+      personality,
+      path,
+      allocation,
+    });
+  };
+
+  return (
+    <div className="onboard">
+      <div className="col" style={{ gap: 8 }}>
+        <span className="brand-mark">THE CORPORATE UNIVERSE</span>
+        <h1 className="page-title">{STEPS[step]}</h1>
+        <div className="steps">
+          {STEPS.map((s, i) => (
+            <div key={s} className={`step-dot ${i <= step ? "active" : ""}`} />
+          ))}
+        </div>
+      </div>
+
+      {offline ? <div className="banner bad">You are offline. Character creation needs the game server.</div> : null}
+      {localError ?? error ? <div className="banner bad">{localError ?? error}</div> : null}
+
+      {step === 0 ? (
+        <div className="col" style={{ gap: 14 }}>
+          <div className="row" style={{ gap: 10 }}>
+            <div className="field grow">
+              <label className="field-label" htmlFor="firstName">
+                First name
+              </label>
+              <input
+                id="firstName"
+                name="given-name"
+                autoComplete="given-name"
+                autoCapitalize="words"
+                inputMode="text"
+                enterKeyHint="next"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                maxLength={30}
+              />
+            </div>
+            <div className="field grow">
+              <label className="field-label" htmlFor="surname">
+                Surname
+              </label>
+              <input
+                id="surname"
+                name="family-name"
+                autoComplete="family-name"
+                autoCapitalize="words"
+                inputMode="text"
+                enterKeyHint="done"
+                value={surname}
+                onChange={(e) => setSurname(e.target.value)}
+                maxLength={30}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Age: {age}</span>
+            <div className="row" style={{ gap: 10, alignItems: "center" }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label="Younger"
+                disabled={age <= 21}
+                onClick={() => setAge((v) => Math.max(21, v - 1))}
+              >
+                −
+              </button>
+              <input
+                id="age"
+                name="age"
+                type="range"
+                min={21}
+                max={60}
+                step={1}
+                value={age}
+                onChange={(e) => setAge(Number(e.target.value))}
+                onInput={(e) => setAge(Number((e.target as HTMLInputElement).value))}
+                aria-label="Age"
+                style={{ padding: 0, background: "transparent", border: "none" }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                aria-label="Older"
+                disabled={age >= 60}
+                onClick={() => setAge((v) => Math.min(60, v + 1))}
+              >
+                +
+              </button>
+            </div>
+            <span className="small muted">Tap the track or use − and +. Range {21}–{60}.</span>
+          </div>
+          <div className="field">
+            <span className="field-label">Face preset</span>
+            <div className="chip-row">
+              {FACES.map((f) => (
+                <button key={f} className={`chip ${face === f ? "selected" : ""}`} onClick={() => setFace(f)}>
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Skin tone</span>
+            <div className="chip-row">
+              {SKIN_TONES.map((t) => (
+                <button
+                  key={t.id}
+                  className={`chip ${skinTone === t.id ? "selected" : ""}`}
+                  onClick={() => setSkinTone(t.id)}
+                  style={{ display: "flex", alignItems: "center", gap: 6 }}
+                >
+                  <span style={{ width: 12, height: 12, borderRadius: 4, background: t.swatch }} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Hair</span>
+            <div className="chip-row">
+              {HAIR.map((h) => (
+                <button key={h} className={`chip ${hair === h ? "selected" : ""}`} onClick={() => setHair(h)}>
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Home life</span>
+            <div className="chip-row">
+              {[
+                { id: "single", label: "Single" },
+                { id: "partner", label: "Partner" },
+                { id: "married", label: "Spouse" },
+              ].map((h) => (
+                <button
+                  key={h.id}
+                  className={`chip ${household === h.id ? "selected" : ""}`}
+                  onClick={() => setHousehold(h.id)}
+                >
+                  {h.label}
+                </button>
+              ))}
+            </div>
+            <span className="small muted">
+              A close friend always joins your contacts. Partner or spouse adds a second personal contact.
+            </span>
+          </div>
+          <div className="field">
+            <span className="field-label">Clothing style</span>
+            <div className="chip-row">
+              {ATTIRE.map((a) => (
+                <button key={a} className={`chip ${attire === a ? "selected" : ""}`} onClick={() => setAttire(a)}>
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {step === 1 ? (
+        <div className="col" style={{ gap: 10 }}>
+          {config.backgrounds.map((b) => (
+            <button
+              key={b.id}
+              className={`option ${background === b.id ? "selected" : ""}`}
+              onClick={() => setBackground(b.id)}
+            >
+              <div className="col" style={{ gap: 3 }}>
+                <span style={{ fontWeight: 650 }}>{b.name}</span>
+                <span className="small muted">{b.blurb}</span>
+                <span className="small" style={{ color: "var(--accent)" }}>
+                  {Object.entries(b.bonuses)
+                    .map(([k, v]) => `${k} +${v}`)
+                    .join(" · ")}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {step === 2 ? (
+        <div className="col" style={{ gap: 10 }}>
+          {config.personalities.map((p) => (
+            <button
+              key={p.id}
+              className={`option ${personality === p.id ? "selected" : ""}`}
+              onClick={() => setPersonality(p.id)}
+            >
+              <div className="col" style={{ gap: 3 }}>
+                <span style={{ fontWeight: 650 }}>{p.name}</span>
+                <span className="small muted">{p.blurb}</span>
+                <span className="small" style={{ color: "var(--accent)" }}>
+                  {Object.entries(p.bonuses)
+                    .map(([k, v]) => `${k} +${v}`)
+                    .join(" · ")}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {step === 3 ? (
+        <div className="col" style={{ gap: 10 }}>
+          {config.startPaths.map((p) => (
+            <button key={p.id} className={`option ${path === p.id ? "selected" : ""}`} onClick={() => setPath(p.id)}>
+              <div className="col" style={{ gap: 3 }}>
+                <span style={{ fontWeight: 650 }}>{p.name}</span>
+                <span className="small muted">{p.blurb}</span>
+                <span className="small" style={{ color: "var(--accent)" }}>
+                  Objective: {p.objective}
+                </span>
+              </div>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {step === 4 ? (
+        <div className="col" style={{ gap: 12 }}>
+          <div className="card">
+            <div className="row between">
+              <span className="card-title">Points left</span>
+              <span className="pill accent">{remaining} of {config.allocationPoints}</span>
+            </div>
+            <p className="card-text">
+              Base {config.baseAttribute}. Background and personality add bonuses. Points only shift tendencies.
+            </p>
+          </div>
+          {ATTRIBUTES.map((a) => (
+            <div key={a.key} className="card" style={{ gap: 6 }}>
+              <div className="row between">
+                <div className="col">
+                  <span style={{ fontWeight: 600 }}>{a.label}</span>
+                  <span className="small muted">{a.effect}</span>
+                </div>
+                <div className="stepper">
+                  <button onClick={() => bump(a.key, -1)} aria-label={`Remove ${a.label} point`}>
+                    −
+                  </button>
+                  <span className="val">{allocation[a.key]}</span>
+                  <button onClick={() => bump(a.key, 1)} aria-label={`Add ${a.label} point`} disabled={remaining <= 0}>
+                    +
+                  </button>
+                </div>
+              </div>
+              <div className="bar-track">
+                <div className="bar-fill" style={{ width: `${preview(a.key)}%` }} />
+              </div>
+              <span className="small muted mono">Final: {preview(a.key)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {step === 5 ? (
+        <div className="col" style={{ gap: 12 }}>
+          <div className="card">
+            <div className="row">
+              <div className="avatar lg">{`${firstName[0] ?? ""}${surname[0] ?? ""}`.toUpperCase()}</div>
+              <div className="col">
+                <span style={{ fontWeight: 700, fontSize: 17 }}>
+                  {firstName} {surname}
+                </span>
+                <span className="small muted">
+                  {age} · {bg?.name} · {pers?.name}
+                </span>
+                <span className="small muted">
+                  {face} face · {hair.toLowerCase()} hair · {attire.toLowerCase()}
+                </span>
+              </div>
+            </div>
+          </div>
+          <div className="card">
+            <span className="section-label">Starting path</span>
+            <span style={{ fontWeight: 650 }}>{chosenPath?.name}</span>
+            <span className="small muted">{chosenPath?.blurb}</span>
+            <span className="small" style={{ color: "var(--accent)" }}>
+              Opening balance: ₦{(chosenPath?.cash ?? 0).toLocaleString("en-NG")}
+            </span>
+          </div>
+          <div className="card">
+            <span className="section-label">Attributes</span>
+            <div className="stat-grid">
+              {ATTRIBUTES.map((a) => (
+                <div key={a.key} className="col" style={{ gap: 2 }}>
+                  <span className="small muted">{a.label}</span>
+                  <span className="mono" style={{ fontWeight: 700 }}>{preview(a.key)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <p className="small muted">
+            Your save is created on the game server. Salary, rent, ledger entries, relationships and world news are
+            controlled by the simulation, not by text.
+          </p>
+        </div>
+      ) : null}
+
+      <div className="row" style={{ gap: 8, marginTop: "auto" }}>
+        {step > 0 ? (
+          <button className="btn btn-ghost" onClick={() => setStep((s) => s - 1)} disabled={busy !== null}>
+            Back
+          </button>
+        ) : null}
+        {step < STEPS.length - 1 ? (
+          <button className="btn btn-accent grow" onClick={advance}>
+            Continue
+          </button>
+        ) : (
+          <button className="btn btn-accent grow" disabled={busy !== null} onClick={submit}>
+            {busy === "create" ? "Creating save…" : "Enter Lekota"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

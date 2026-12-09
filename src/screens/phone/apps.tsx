@@ -1,0 +1,738 @@
+import { useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useGame, useGameState } from "../../state/GameContext";
+import { Avatar, Card, Empty, Meter } from "../../components/Bits";
+import { clock, naira, relativeTime, shortDate } from "../../lib/format";
+import type { MessageMeta } from "../../types";
+import { CompanyOps } from "../../components/Work";
+
+function parseMeta(raw: string | null): MessageMeta | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as MessageMeta;
+  } catch {
+    return null;
+  }
+}
+
+export function UniConnectApp() {
+  const state = useGameState();
+  const { createPost, toggleLike, busy } = useGame();
+  const [draft, setDraft] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const share = async () => {
+    const text = draft.trim();
+    if (text.length < 2 || busy) return;
+    const message = await createPost(text);
+    if (message) {
+      setDraft("");
+      setNotice(message);
+    }
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Post to your network</span>
+        <textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          maxLength={280}
+          rows={2}
+          placeholder="Share a win, a question or an opening…"
+          aria-label="Write a post"
+        />
+        <div className="row between">
+          <span className="small muted">{draft.length}/280</span>
+          <button
+            className="btn btn-sm btn-accent"
+            disabled={busy !== null || draft.trim().length < 2}
+            onClick={() => void share()}
+          >
+            {busy === "post" ? "Posting…" : "Post"}
+          </button>
+        </div>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+
+      <div className="row between">
+        <span className="section-label">Professional feed</span>
+        <span className="pill">{state.posts.length} posts</span>
+      </div>
+      {state.posts.length === 0 ? <Empty>The feed is empty.</Empty> : null}
+      {state.posts.map((post) => (
+        <Card key={post.id} className={post.kind === "player" ? "accent" : ""}>
+          <div className="row" style={{ gap: 10 }}>
+            <Avatar name={post.author_name} size="sm" />
+            <div className="grow col">
+              <span style={{ fontWeight: 650, fontSize: 13 }}>
+                {post.author_name}
+                {post.kind === "player" ? <span className="pill accent" style={{ marginLeft: 6 }}>you</span> : null}
+              </span>
+              <span className="small muted">{post.author_role}</span>
+            </div>
+            <span className="small muted">{relativeTime(post.created_at, state.save.now)}</span>
+          </div>
+          <p className="card-text" style={{ color: "var(--text)" }}>
+            {post.body}
+          </p>
+          <div className="row between">
+            <button
+              className={`btn btn-sm ${post.liked ? "btn-accent" : "btn-ghost"}`}
+              aria-pressed={Boolean(post.liked)}
+              aria-label={`Love this post, ${post.likes} reactions`}
+              onClick={() => void toggleLike(post.id)}
+            >
+              ♥ {post.likes}
+            </button>
+            <span className="small muted">{post.source_event_id ? "linked to a game event" : "world post"}</span>
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function MessagesApp() {
+  const state = useGameState();
+  const { config } = useGame();
+  const threads = state.relationships
+    .map((rel) => {
+      const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
+      const last = thread[thread.length - 1];
+      return { rel, last, count: thread.length };
+    })
+    .sort((a, b) => (b.last ? Date.parse(b.last.created_at) : 0) - (a.last ? Date.parse(a.last.created_at) : 0));
+
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="section-label">Conversations</span>
+      <p className="small muted">
+        {config?.aiAvailable
+          ? "Replies use AI with memory. The server checks every reply. Chat cannot move money or change a role."
+          : "Replies are scripted because no AI key is set. Add AI_API_KEY on the server to turn on AI dialogue."}
+      </p>
+      {threads.map(({ rel, last, count }) => (
+        <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card">
+          <div className="row" style={{ gap: 10 }}>
+            <Avatar name={rel.name} />
+            <div className="grow col">
+              <div className="row between">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{rel.name}</span>
+                {last ? <span className="small muted">{relativeTime(last.created_at, state.save.now)}</span> : null}
+              </div>
+              <span className="small muted truncate">{last ? last.body : rel.role}</span>
+            </div>
+          </div>
+          <div className="row between small">
+            <span className="muted">{count} messages</span>
+            <span className="pill">Trust {rel.trust}</span>
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function MessageThread() {
+  const { npcId } = useParams();
+  const state = useGameState();
+  const { sendMessage, busy, error, config } = useGame();
+  const navigate = useNavigate();
+  const [draft, setDraft] = useState("");
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const rel = state.relationships.find((r) => r.npc_id === npcId);
+  const thread = useMemo(
+    () => state.messages.filter((m) => m.npc_id === npcId).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
+    [state.messages, npcId],
+  );
+
+  if (!rel) return <Empty>Contact not found.</Empty>;
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!text || busy) return;
+    setDraft("");
+    await sendMessage(rel.npc_id, text);
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+  };
+
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <button className="back-link" onClick={() => navigate("/phone/messages")}>
+        ← Messages
+      </button>
+      <Card>
+        <div className="row" style={{ gap: 10 }}>
+          <Avatar name={rel.name} />
+          <div className="grow col">
+            <span style={{ fontWeight: 650 }}>{rel.name}</span>
+            <span className="small muted">
+              {rel.role}
+              {rel.company_name ? ` · ${rel.company_name}` : ""}
+            </span>
+          </div>
+          <span className="pill">{rel.trust > 50 ? "warm" : "guarded"}</span>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <Meter label="Trust" value={rel.trust} />
+          <Meter label="Respect" value={rel.respect} />
+        </div>
+        <p className="small muted">{rel.knowledge_scope}</p>
+        <span className="small" style={{ color: "var(--muted-2)" }}>
+          {config?.aiAvailable ? "AI dialogue with memory" : "Scripted dialogue · AI key not set"}
+        </span>
+      </Card>
+
+      <div className="chat">
+        {thread.length === 0 ? <Empty>No messages yet. Say something useful.</Empty> : null}
+        {thread.map((m) => {
+          const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
+          return (
+            <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
+              {m.body}
+              {meta?.proposedAction ? (
+                <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
+                  Suggested next step: {meta.proposedAction.label}
+                </span>
+              ) : null}
+              {meta?.fallback && config?.aiAvailable ? (
+                <span className="small" style={{ display: "block", marginTop: 4, color: "var(--muted-2)" }}>
+                  Scripted reply · AI was not available
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
+        <div ref={endRef} />
+      </div>
+
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <div className="composer">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Message…"
+          maxLength={500}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void send();
+          }}
+        />
+        <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
+          {busy === "message" ? "…" : "Send"}
+        </button>
+      </div>
+      <p className="small muted">
+        1 hour passes per message. The server owns money and roles. Chat can suggest an action, but cannot complete
+        one.
+      </p>
+    </div>
+  );
+}
+
+export function ApplicationDetail() {
+  const { applicationId } = useParams();
+  const state = useGameState();
+  const { submitInterview, respondToOffer, advanceTime, busy, error } = useGame();
+  const navigate = useNavigate();
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<"accept" | "decline" | null>(null);
+
+  const application = state.applications.find((a) => a.id === applicationId);
+  if (!application) return <Empty>Application not found.</Empty>;
+
+  const questions = application.questions ?? [];
+  const interviewReached = !application.interview_at || Date.parse(application.interview_at) <= Date.parse(state.save.now);
+  const allAnswered = questions.length > 0 && questions.every((q) => answers[q.id]);
+  const statusLabel: Record<string, string> = {
+    interview: "Interview",
+    offered: "Offer open",
+    accepted: "Accepted",
+    rejected: application.rejection_stage === "screening" ? "Screening not passed" : "Not selected",
+    declined: "Declined",
+    expired: "Expired",
+  };
+
+  const advanceToInterview = async () => {
+    if (!application.interview_at) return;
+    const days = Math.max(1, Math.ceil((Date.parse(application.interview_at) - Date.parse(state.save.now)) / 86400_000));
+    await advanceTime(days);
+  };
+
+  const submit = async () => {
+    if (!allAnswered || busy) return;
+    setNotice(null);
+    const message = await submitInterview(application.id, questions.map((q) => answers[q.id]));
+    if (message) setNotice(message);
+  };
+
+  const decide = async (action: "accept" | "decline" | "negotiate") => {
+    setConfirmAction(null);
+    setNotice(null);
+    const message = await respondToOffer(application.id, action);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <button className="back-link" onClick={() => navigate("/phone/linkedwork")}>
+        ← LinkedWork
+      </button>
+
+      <Card>
+        <div className="row between">
+          <div className="col">
+            <span style={{ fontWeight: 700, fontSize: 16 }}>{application.vacancy_title}</span>
+            <span className="small muted">
+              {application.company_name} · {application.department}
+            </span>
+          </div>
+          <span
+            className={`pill ${application.status === "offered" ? "accent" : application.status === "accepted" ? "good" : application.status === "rejected" || application.status === "declined" || application.status === "expired" ? "bad" : ""}`}
+          >
+            {statusLabel[application.status] ?? application.status}
+          </span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Salary range</span>
+          <span className="mono">
+            {naira(application.salary_min, true)} – {naira(application.salary_max, true)}
+          </span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Level</span>
+          <span>L{application.level}</span>
+        </div>
+        <p className="card-text">{application.requirements}</p>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      {application.status === "interview" ? (
+        <>
+          <Card>
+            <span className="section-label">Interview</span>
+            <div className="row between">
+              <div className="col">
+                <span style={{ fontWeight: 650 }}>{application.interviewer_name ?? "Recruiter"}</span>
+                <span className="small muted">{application.interviewer_role ?? "Hiring manager"}</span>
+              </div>
+              <span className="small muted">
+                {application.interview_at ? `${shortDate(application.interview_at)} · ${clock(application.interview_at)}` : "—"}
+              </span>
+            </div>
+            {!interviewReached ? (
+              <>
+                <p className="card-text">The panel is not free yet. Advance time to the interview date.</p>
+                <button className="btn btn-accent btn-block" disabled={busy !== null} onClick={() => void advanceToInterview()}>
+                  {busy === "time" ? "Waiting…" : "Advance to interview"}
+                </button>
+              </>
+            ) : questions.length === 0 ? (
+              <p className="card-text">The panel is ready. Reopen this screen to load the questions.</p>
+            ) : (
+              <p className="small muted">Answer each question. The server scores the result and decides the offer.</p>
+            )}
+          </Card>
+
+          {interviewReached && questions.length > 0 ? (
+            <>
+              {questions.map((q, index) => (
+                <Card key={q.id}>
+                  <span className="small muted">Question {index + 1}</span>
+                  <span style={{ fontWeight: 650, fontSize: 13.5 }}>{q.prompt}</span>
+                  <div className="col" style={{ gap: 8 }}>
+                    {q.options.map((o) => (
+                      <button
+                        key={o.id}
+                        className={`option ${answers[q.id] === o.id ? "selected" : ""}`}
+                        onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: o.id }))}
+                      >
+                        <span className="small">{o.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Card>
+              ))}
+              <button className="btn btn-accent btn-block" disabled={!allAnswered || busy !== null} onClick={() => void submit()}>
+                {busy === "interview" ? "Interviewing…" : "Finish interview"}
+              </button>
+              {!allAnswered ? <p className="small muted">Answer every question to submit.</p> : null}
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      {application.status === "offered" ? (
+        <>
+          <Card className="accent">
+            <span className="section-label">Offer</span>
+            <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>
+              {naira(application.offer_salary ?? 0)}
+            </span>
+            <span className="small muted">per month, paid on the 25th. Probation applies.</span>
+            <div className="row between small">
+              <span className="muted">Fit score</span>
+              <span>{application.fit_score}/100</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Respond by</span>
+              <span>{application.offer_expires_at ? shortDate(application.offer_expires_at) : "—"}</span>
+            </div>
+            {application.note ? <p className="card-text">{application.note}</p> : null}
+          </Card>
+
+          {confirmAction ? (
+            <Card>
+              <p className="card-text">
+                {confirmAction === "accept"
+                  ? `Accept ${naira(application.offer_salary ?? 0)} per month? Any current role will end.`
+                  : "Decline this offer? You cannot reopen it."}
+              </p>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn grow" onClick={() => setConfirmAction(null)}>
+                  Cancel
+                </button>
+                <button className="btn btn-accent grow" disabled={busy !== null} onClick={() => void decide(confirmAction)}>
+                  {busy === "offer" ? "Saving…" : confirmAction === "accept" ? "Confirm accept" : "Confirm decline"}
+                </button>
+              </div>
+            </Card>
+          ) : (
+            <div className="col" style={{ gap: 8 }}>
+              <button className="btn btn-accent btn-block" disabled={busy !== null} onClick={() => setConfirmAction("accept")}>
+                Accept offer
+              </button>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className="btn grow"
+                  disabled={busy !== null || application.negotiated === 1}
+                  onClick={() => void decide("negotiate")}
+                >
+                  {application.negotiated === 1 ? "Negotiation used" : "Negotiate once"}
+                </button>
+                <button className="btn grow" disabled={busy !== null} onClick={() => setConfirmAction("decline")}>
+                  Decline
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ) : null}
+
+      {application.status === "accepted" ? (
+        <Card className="accent">
+          <span className="section-label">Contract</span>
+          <span style={{ fontWeight: 650 }}>{application.vacancy_title}</span>
+          <span className="small muted">{application.company_name}</span>
+          <div className="row between small">
+            <span className="muted">Salary</span>
+            <span className="mono">{naira(application.offer_salary ?? 0)} / month</span>
+          </div>
+          <p className="card-text">Probation started. Check your Calendar for onboarding.</p>
+        </Card>
+      ) : null}
+
+      {application.status === "rejected" || application.status === "declined" || application.status === "expired" ? (
+        <Card>
+          <span className="section-label">
+            {application.rejection_stage === "screening" ? "Screening result" : "Feedback"}
+          </span>
+          <p className="card-text">{application.note || "No note was recorded."}</p>
+          {application.rejection_stage === "screening" ? (
+            <p className="small muted">
+              No interview was booked. Screening reads the core skill for the role and your professionalism score. The
+              panel only meets candidates who pass. Build the missing skill, then apply again.
+            </p>
+          ) : null}
+          <Link className="btn btn-sm" to="/phone/linkedwork">
+            Back to vacancies
+          </Link>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+export function MailApp() {
+  const state = useGameState();
+  const mail = state.notifications.filter((n) => n.app === "mail" || n.app === "linkedwork" || n.app === "business");
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="section-label">Inbox</span>
+      {mail.length === 0 ? <Empty>No corporate mail yet.</Empty> : null}
+      {mail.map((m) => (
+        <Card key={m.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{m.title}</span>
+            <span className="small muted">{relativeTime(m.created_at, state.save.now)}</span>
+          </div>
+          <p className="card-text">{m.body}</p>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function LinkedWorkApp() {
+  const state = useGameState();
+  const { applyToJob, busy } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const latestFor = (vacancyId: string) => state.applications.find((a) => a.vacancy_id === vacancyId);
+  const liveStatuses = new Set(["interview", "offered", "accepted"]);
+
+  const apply = async (vacancyId: string) => {
+    setNotice(null);
+    const message = await applyToJob(vacancyId);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      {notice ? <div className="banner good">{notice}</div> : null}
+
+      {state.applications.length > 0 ? (
+        <>
+          <span className="section-label">Your applications</span>
+          {state.applications.map((a) => (
+            <Link key={a.id} to={`/phone/linkedwork/${a.id}`} className="card">
+              <div className="row between">
+                <div className="col">
+                  <span style={{ fontWeight: 650, fontSize: 13.5 }}>{a.vacancy_title}</span>
+                  <span className="small muted">{a.company_name}</span>
+                </div>
+                <span
+                  className={`pill ${a.status === "offered" ? "accent" : a.status === "accepted" ? "good" : a.status === "rejected" || a.status === "declined" ? "bad" : ""}`}
+                >
+                  {a.rejection_stage === "screening" ? "screened out" : a.status}
+                </span>
+              </div>
+              {a.status === "interview" && a.interview_at ? (
+                <span className="small muted">Interview {shortDate(a.interview_at)}</span>
+              ) : null}
+              {a.rejection_stage === "screening" ? (
+                <span className="small muted">{a.note}</span>
+              ) : null}
+            </Link>
+          ))}
+        </>
+      ) : null}
+
+      <span className="section-label">Open vacancies</span>
+      <p className="small muted">
+        The server checks each application. Your answers and attributes decide the interview result and the offer.
+      </p>
+      {state.vacancies.map((v) => (
+        <Card key={v.id}>
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650 }}>{v.title}</span>
+              <span className="small muted">
+                {v.company_name} · {v.department}
+              </span>
+            </div>
+            <span className="pill">{`L${v.level}`}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Salary</span>
+            <span className="mono">
+              {naira(v.salary_min, true)} – {naira(v.salary_max, true)}
+            </span>
+          </div>
+          <p className="card-text">{v.requirements}</p>
+          <div className="row between">
+            <span className="pill">Rep {v.company_reputation}</span>
+            {latestFor(v.id) && liveStatuses.has(latestFor(v.id)!.status) ? (
+              <Link className="btn btn-sm" to={`/phone/linkedwork/${latestFor(v.id)!.id}`}>
+                View application
+              </Link>
+            ) : (
+              <button
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null}
+                onClick={() => void apply(v.id)}
+              >
+                {busy === "apply" ? "Sending…" : latestFor(v.id) ? "Apply again" : "Apply"}
+              </button>
+            )}
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function BankApp() {
+  const state = useGameState();
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Accounts</span>
+      {state.accounts.map((a) => (
+        <Card key={a.id}>
+          <span className="small muted">{a.label}</span>
+          <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{naira(a.balance)}</span>
+          <div className="row between small">
+            <span className="muted">{a.kind === "personal" ? "Personal" : "Company"} account</span>
+            <span>Credit limit {naira(a.credit_limit)}</span>
+          </div>
+        </Card>
+      ))}
+      <span className="section-label">Recent transactions</span>
+      <Card>
+        {state.transactions.slice(0, 12).map((t) => (
+          <div key={t.id} className="row between">
+            <div className="col grow">
+              <span className="small" style={{ fontWeight: 600 }}>
+                {t.description}
+              </span>
+              <span className="small muted">{shortDate(t.timestamp)} · {t.type.replace(/_/g, " ")}</span>
+            </div>
+            <span className={`mono small ${t.amount >= 0 ? "amount-pos" : "amount-neg"}`}>{naira(t.amount)}</span>
+          </div>
+        ))}
+      </Card>
+      <p className="small muted">Transfers and loans are locked until validation and approval flows are built.</p>
+    </div>
+  );
+}
+
+export function NewsWireApp() {
+  const state = useGameState();
+  const news = state.worldEvents.filter((e) => e.type === "world.news");
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Business news</span>
+      {news.length === 0 ? <Empty>No news yet. Advance time to let the city move.</Empty> : null}
+      {news.map((e) => {
+        const payload = JSON.parse(e.payload) as { title: string; source: string; body: string };
+        return (
+          <Card key={e.id}>
+            <div className="row between">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{payload.title}</span>
+              <span className="small muted">{shortDate(e.created_at)}</span>
+            </div>
+            <p className="card-text">{payload.body}</p>
+            <span className="small" style={{ color: "var(--muted-2)" }}>
+              Source: {payload.source}
+            </span>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+export function CalendarApp() {
+  const state = useGameState();
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="section-label">Schedule</span>
+      {state.calendar.length === 0 ? <Empty>Nothing scheduled.</Empty> : null}
+      {state.calendar.map((e) => (
+        <Card key={e.id}>
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{e.title}</span>
+              <span className="small muted">
+                {shortDate(e.start_time)} · {clock(e.start_time)}
+              </span>
+            </div>
+            <span className={`pill ${e.status === "overdue" ? "bad" : e.status === "done" ? "good" : ""}`}>
+              {e.status}
+            </span>
+          </div>
+          <p className="card-text">{e.detail}</p>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function MyBusinessApp() {
+  const state = useGameState();
+  const owned = state.companies.find((c) => c.player_owned);
+  if (!owned) {
+    return (
+      <div className="col" style={{ gap: 10 }}>
+        <Empty>No company on file. Start a founder path or register later.</Empty>
+        <p className="small muted">Dashboard, departments and KPIs arrive in the operations stage.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card>
+        <span className="small muted">{owned.industry}</span>
+        <span style={{ fontSize: 18, fontWeight: 700 }}>{owned.name}</span>
+        <div className="row between small">
+          <span className="muted">Valuation</span>
+          <span className="mono">{naira(owned.valuation, true)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Cash</span>
+          <span className="mono">{naira(owned.cash, true)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Staff</span>
+          <span>{owned.employees}</span>
+        </div>
+      </Card>
+      <CompanyOps />
+    </div>
+  );
+}
+
+export function ContactsApp() {
+  const state = useGameState();
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <span className="section-label">Contacts</span>
+      {state.relationships.map((r) => (
+        <Link key={r.npc_id} to={`/phone/messages/${r.npc_id}`} className="card">
+          <div className="row" style={{ gap: 10 }}>
+            <Avatar name={r.name} />
+            <div className="grow col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
+              <span className="small muted">
+                {r.role}
+                {r.company_name ? ` · ${r.company_name}` : ""}
+              </span>
+            </div>
+            {r.kind && r.kind !== "colleague" ? <span className="pill accent">{r.kind}</span> : null}
+            <span className="pill">{r.trust}</span>
+          </div>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+export function NextStageApp({ id }: { id: string }) {
+  const state = useGameState();
+  const copy: Record<string, string> = {
+    tradedesk: "Fictional share trading, ownership percentages and dividends.",
+    boardportal: "Board agendas, resolutions, voting records and audit trails.",
+    dealroom: "Structured deals, term sheets, due diligence and acquisition approval.",
+  };
+  const owned = state.companies.find((c) => c.player_owned);
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card>
+        <span className="section-label">Not available yet</span>
+        <p className="card-text">{copy[id] ?? "This app opens at a later stage of your career."}</p>
+      </Card>
+      <Card className="flat">
+        <span className="small muted">
+          This app unlocks with seniority or ownership. Current status:{" "}
+          {owned ? "company owner, limited governance access" : state.employment ? "employed, no governance access" : "no employer"}.
+        </span>
+      </Card>
+    </div>
+  );
+}

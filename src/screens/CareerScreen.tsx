@@ -1,0 +1,138 @@
+import { Link } from "react-router-dom";
+import { useGameState } from "../state/GameContext";
+import { Card, Empty, PageHead, SectionLabel } from "../components/Bits";
+import { naira, shortDate } from "../lib/format";
+import { ATTRIBUTES } from "../types";
+import { WorkTasks } from "../components/Work";
+
+const LADDER = [
+  "Intern / Trainee",
+  "Junior Officer",
+  "Officer",
+  "Senior Officer",
+  "Assistant Manager",
+  "Manager",
+  "Senior Manager",
+  "General Manager",
+  "Director",
+  "Executive Director",
+  "CEO",
+];
+
+export default function CareerScreen() {
+  const state = useGameState();
+  const employment = state.employment;
+  const currentIndex = employment ? LADDER.findIndex((r) => employment.role.includes(r)) : -1;
+  const applications = state.applications;
+
+  return (
+    <div className="page">
+      <PageHead title="Career" sub="Employment, vacancies and performance." />
+
+      <Card className={employment ? "accent" : ""}>
+        <span className="section-label">Current employment</span>
+        {employment ? (
+          <>
+            <div className="row between">
+              <div className="col">
+                <span style={{ fontWeight: 700, fontSize: 16 }}>{employment.role}</span>
+                <span className="small muted">
+                  {employment.department} · {employment.company_name}
+                </span>
+              </div>
+              <span className="pill accent">{employment.status}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Salary</span>
+              <span className="mono">{naira(employment.salary)} / month</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Started</span>
+              <span>{shortDate(employment.start_date)}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Company reputation</span>
+              <span>{employment.company_reputation}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Performance</span>
+              <span className="mono">{employment.performance ?? 50}/100</span>
+            </div>
+            <div className="bar-track">
+              <div className="bar-fill" style={{ width: `${employment.performance ?? 50}%` }} />
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="card-text">You are not employed. Apply through LinkedWork, pass the interview, then accept the offer.</p>
+            <Link className="btn btn-sm" to="/phone/linkedwork">
+              Open LinkedWork
+            </Link>
+          </>
+        )}
+      </Card>
+
+      {employment ? <WorkTasks /> : null}
+
+      <SectionLabel>Career ladder</SectionLabel>
+      <Card>
+        <div className="col" style={{ gap: 6 }}>
+          {LADDER.map((rung, i) => {
+            const active = i === currentIndex;
+            const passed = currentIndex > -1 && i < currentIndex;
+            return (
+              <div key={rung} className="row" style={{ gap: 10 }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    background: active ? "var(--accent)" : passed ? "var(--good)" : "var(--surface-3)",
+                  }}
+                />
+                <span
+                  className="small"
+                  style={{ color: active ? "var(--text)" : "var(--muted)", fontWeight: active ? 700 : 500 }}
+                >
+                  {rung}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <p className="small muted">CEO is a role, not ownership.</p>
+      </Card>
+
+      <SectionLabel>Your profile strength</SectionLabel>
+      <Card>
+        {ATTRIBUTES.map((a) => (
+          <div key={a.key} className="row between small">
+            <span className="muted">{a.label}</span>
+            <span className="mono">{state.character[a.key]}</span>
+          </div>
+        ))}
+      </Card>
+
+      <SectionLabel action={<Link className="small muted" to="/phone/linkedwork">Vacancies</Link>}>
+        Applications
+      </SectionLabel>
+      <Card>
+        {applications.length === 0 ? (
+          <Empty>No applications yet. Browse LinkedWork for open roles.</Empty>
+        ) : (
+          <div className="list">
+            {applications.map((a) => (
+              <Link key={a.id} to={`/phone/linkedwork/${a.id}`} className="list-item">
+                <div className="grow col">
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{a.vacancy_title}</span>
+                  <span className="small muted">{a.company_name}</span>
+                </div>
+                <span className="pill">{a.status}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+}

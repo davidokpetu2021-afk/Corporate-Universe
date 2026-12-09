@@ -1,0 +1,18 @@
+{
+  "name": "The Corporate Universe",
+  "short_name": "Corporate U",
+  "description": "A mobile-first corporate life and business simulation.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

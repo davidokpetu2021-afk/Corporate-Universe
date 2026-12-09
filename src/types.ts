@@ -1,0 +1,383 @@
+export type AttributeKey =
+  | "intelligence"
+  | "communication"
+  | "leadership"
+  | "negotiation"
+  | "creativity"
+  | "networking"
+  | "discipline"
+  | "professionalism";
+
+export interface AttributeMeta {
+  key: AttributeKey;
+  label: string;
+  effect: string;
+}
+
+export const ATTRIBUTES: AttributeMeta[] = [
+  { key: "intelligence", label: "Intelligence", effect: "Analysis and complex problem-solving." },
+  { key: "communication", label: "Communication", effect: "Presentations, interviews, hard conversations." },
+  { key: "leadership", label: "Leadership", effect: "Teams, delegation and execution." },
+  { key: "negotiation", label: "Negotiation", effect: "Salary, terms and conflict." },
+  { key: "creativity", label: "Creativity", effect: "Products, marketing and alternatives." },
+  { key: "networking", label: "Networking", effect: "Introductions and opportunity." },
+  { key: "discipline", label: "Discipline", effect: "Deadlines and long-run consistency." },
+  { key: "professionalism", label: "Professionalism", effect: "Trust and formal reputation." },
+];
+
+export interface PersonalityDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+}
+
+export interface BackgroundDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+  network: number;
+}
+
+export interface PathDef {
+  id: string;
+  name: string;
+  blurb: string;
+  cash: number;
+  objective: string;
+}
+
+export interface LocationAction {
+  id: string;
+  name: string;
+  detail: string;
+}
+
+export interface LocationDef {
+  id: string;
+  name: string;
+  district: string;
+  blurb: string;
+  actions: LocationAction[];
+}
+
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  department: string;
+  cost: number;
+  days: number;
+  payout: number;
+}
+
+export interface GameConfig {
+  city: string;
+  currency: string;
+  attributes: AttributeKey[];
+  baseAttribute: number;
+  allocationPoints: number;
+  backgrounds: BackgroundDef[];
+  personalities: PersonalityDef[];
+  startPaths: PathDef[];
+  locations: LocationDef[];
+  projectTemplates?: ProjectTemplate[];
+  aiAvailable?: boolean;
+}
+
+export interface Player {
+  id: string;
+  displayName: string;
+  createdAt: string;
+}
+
+export interface SaveInfo {
+  id: string;
+  worldId: string;
+  now: string;
+  day: number;
+  objective: string;
+  version: number;
+}
+
+export interface Character {
+  id: string;
+  player_id: string;
+  first_name: string;
+  surname: string;
+  preferred_name: string | null;
+  age: number;
+  background: string;
+  personality: string;
+  start_path: string;
+  face: string;
+  skin_tone: string;
+  hair: string;
+  attire: string;
+  intelligence: number;
+  communication: number;
+  leadership: number;
+  negotiation: number;
+  creativity: number;
+  networking: number;
+  discipline: number;
+  professionalism: number;
+  location_id: string;
+  xp: number;
+}
+
+export interface Account {
+  id: string;
+  player_id: string;
+  label: string;
+  kind: "personal" | "company";
+  currency: string;
+  credit_limit: number;
+  balance: number;
+}
+
+export interface Employment {
+  id: string;
+  company_id: string;
+  role: string;
+  department: string;
+  salary: number;
+  start_date: string;
+  status: string;
+  performance: number;
+  last_review_at: string | null;
+  company_name: string;
+  industry: string;
+  company_reputation: number;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  industry: string;
+  status: string;
+  valuation: number;
+  cash: number;
+  debt: number;
+  reputation: number;
+  headquarters: string;
+  founded_year: number;
+  employees: number;
+  player_owned: number;
+}
+
+export interface Relationship {
+  id: string;
+  npc_id: string;
+  name: string;
+  role: string;
+  personality: string;
+  bio: string;
+  location_id: string;
+  knowledge_scope: string;
+  company_id: string | null;
+  company_name: string | null;
+  trust: number;
+  respect: number;
+  loyalty: number;
+  affection: number;
+  fear: number;
+  rivalry: number;
+  influence: number;
+  summary: string;
+  updated_at: string;
+  kind: string;
+}
+
+export interface Transaction {
+  id: string;
+  account_id: string;
+  amount: number;
+  currency: string;
+  type: string;
+  description: string;
+  reference: string;
+  timestamp: string;
+  status: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  type: string;
+  title: string;
+  detail: string;
+  start_time: string;
+  deadline: string | null;
+  location_id: string | null;
+  status: string;
+}
+
+export interface Notification {
+  id: string;
+  app: string;
+  title: string;
+  body: string;
+  event_id: string | null;
+  read: number;
+  created_at: string;
+}
+
+export interface Post {
+  id: string;
+  author_name: string;
+  author_role: string;
+  body: string;
+  source_event_id: string | null;
+  likes: number;
+  created_at: string;
+  kind: string;
+  liked: number;
+}
+
+export interface Vacancy {
+  id: string;
+  company_id: string;
+  company_name: string;
+  industry: string;
+  company_reputation: number;
+  title: string;
+  department: string;
+  salary_min: number;
+  salary_max: number;
+  requirements: string;
+  location_id: string;
+  level: number;
+  status: string;
+}
+
+export interface InterviewOption {
+  id: string;
+  label: string;
+}
+
+export interface InterviewQuestion {
+  id: string;
+  prompt: string;
+  options: InterviewOption[];
+}
+
+export interface Application {
+  id: string;
+  vacancy_id: string;
+  vacancy_title: string;
+  company_name: string;
+  status: string;
+  note: string;
+  created_at: string;
+  interview_at: string | null;
+  interviewer_id: string | null;
+  interviewer_name: string | null;
+  interviewer_role: string | null;
+  fit_score: number;
+  offer_salary: number | null;
+  offer_expires_at: string | null;
+  negotiated: number;
+  rejection_stage: string | null;
+  updated_at: string | null;
+  salary_min: number;
+  salary_max: number;
+  level: number;
+  department: string;
+  requirements: string;
+  location_id: string;
+  questions?: InterviewQuestion[];
+}
+
+export interface MessageMeta {
+  provider?: "ai" | "scripted";
+  intent?: string;
+  fallback?: boolean;
+  uncertainty?: string;
+  proposedAction?: { type: string; label: string } | null;
+}
+
+export interface Message {
+  id: string;
+  npc_id: string;
+  sender: "player" | "npc";
+  body: string;
+  created_at: string;
+  meta: string | null;
+}
+
+export interface WorldEvent {
+  id: string;
+  type: string;
+  payload: string;
+  source: string;
+  created_at: string;
+}
+
+export interface WorkTask {
+  id: string;
+  employment_id: string;
+  company_id: string;
+  title: string;
+  detail: string;
+  department: string;
+  difficulty: number;
+  status: "open" | "done" | "failed" | "missed" | "cancelled";
+  due_at: string;
+  created_at: string;
+  completed_at: string | null;
+  approach: string | null;
+  score: number | null;
+}
+
+export interface PerformanceReview {
+  id: string;
+  employment_id: string;
+  score: number;
+  outcome: string;
+  note: string;
+  created_at: string;
+}
+
+export interface CompanyDepartment {
+  id: string;
+  company_id: string;
+  name: string;
+  headcount: number;
+  salary: number;
+}
+
+export interface CompanyProject {
+  id: string;
+  company_id: string;
+  name: string;
+  department: string;
+  cost: number;
+  payout: number;
+  status: string;
+  started_at: string;
+  ends_at: string;
+  completed_at: string | null;
+  result: string | null;
+}
+
+export interface GameState {
+  player: Player;
+  save: SaveInfo;
+  character: Character;
+  accounts: Account[];
+  employment: Employment | null;
+  companies: Company[];
+  relationships: Relationship[];
+  transactions: Transaction[];
+  calendar: CalendarEvent[];
+  notifications: Notification[];
+  posts: Post[];
+  vacancies: Vacancy[];
+  applications: Application[];
+  messages: Message[];
+  workTasks: WorkTask[];
+  reviews: PerformanceReview[];
+  departments: CompanyDepartment[];
+  projects: CompanyProject[];
+  worldEvents: WorldEvent[];
+}

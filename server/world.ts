@@ -1,0 +1,557 @@
+// Static world definition. Shared by the server (seeding + rules) and served to
+// the client through /api/config so both sides agree on ids and labels.
+
+export type AttributeKey =
+  | "intelligence"
+  | "communication"
+  | "leadership"
+  | "negotiation"
+  | "creativity"
+  | "networking"
+  | "discipline"
+  | "professionalism";
+
+export const ATTRIBUTE_KEYS: AttributeKey[] = [
+  "intelligence",
+  "communication",
+  "leadership",
+  "negotiation",
+  "creativity",
+  "networking",
+  "discipline",
+  "professionalism",
+];
+
+export const WORLD_ID = "world.lekota.1";
+export const CITY_NAME = "Lekota";
+export const CURRENCY = "NGN";
+export const START_TIME = "2026-01-05T08:00:00.000Z";
+export const BASE_ATTRIBUTE = 38;
+export const ALLOCATION_POINTS = 14;
+
+export interface PersonalityDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+}
+
+export const PERSONALITIES: PersonalityDef[] = [
+  {
+    id: "ambitious",
+    name: "Ambitious",
+    blurb: "You chase the next rung. Titles and targets drive you.",
+    bonuses: { leadership: 3, negotiation: 2, discipline: 1 },
+  },
+  {
+    id: "diplomatic",
+    name: "Diplomatic",
+    blurb: "You keep rooms calm and doors open.",
+    bonuses: { communication: 3, professionalism: 2, networking: 1 },
+  },
+  {
+    id: "analytical",
+    name: "Analytical",
+    blurb: "You trust the numbers before the room.",
+    bonuses: { intelligence: 3, discipline: 2, professionalism: 1 },
+  },
+  {
+    id: "bold",
+    name: "Bold",
+    blurb: "You move first and argue later.",
+    bonuses: { negotiation: 3, leadership: 2, creativity: 1 },
+  },
+  {
+    id: "cautious",
+    name: "Cautious",
+    blurb: "You protect the downside before the upside.",
+    bonuses: { discipline: 3, intelligence: 2, professionalism: 1 },
+  },
+  {
+    id: "charismatic",
+    name: "Charismatic",
+    blurb: "People remember you after one meeting.",
+    bonuses: { networking: 3, communication: 2, creativity: 1 },
+  },
+  {
+    id: "disciplined",
+    name: "Disciplined",
+    blurb: "You deliver, on time, every time.",
+    bonuses: { professionalism: 3, discipline: 2, intelligence: 1 },
+  },
+];
+
+export interface BackgroundDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+  network: number;
+}
+
+export const BACKGROUNDS: BackgroundDef[] = [
+  {
+    id: "state-university",
+    name: "State university graduate",
+    blurb: "Solid degree, no family connections, high drive.",
+    bonuses: { intelligence: 4, discipline: 2 },
+    network: 1,
+  },
+  {
+    id: "polytechnic",
+    name: "Polytechnic technician",
+    blurb: "Hands-on training and a trade network.",
+    bonuses: { professionalism: 4, discipline: 2 },
+    network: 2,
+  },
+  {
+    id: "overseas-mba",
+    name: "Overseas MBA",
+    blurb: "Expensive education, wide professional circle.",
+    bonuses: { intelligence: 3, networking: 4, communication: 2 },
+    network: 4,
+  },
+  {
+    id: "family-business",
+    name: "Family business heir",
+    blurb: "You grew up in a trading house and know the market.",
+    bonuses: { negotiation: 4, networking: 3, leadership: 1 },
+    network: 3,
+  },
+  {
+    id: "self-taught",
+    name: "Self-taught technologist",
+    blurb: "You learned by shipping, not by lectures.",
+    bonuses: { creativity: 4, intelligence: 3 },
+    network: 1,
+  },
+];
+
+export interface PathDef {
+  id: string;
+  name: string;
+  blurb: string;
+  cash: number;
+  objective: string;
+}
+
+export const START_PATHS: PathDef[] = [
+  {
+    id: "graduate",
+    name: "Graduate / job seeker",
+    blurb: "No role yet. ₦45,000 in savings and a LinkedWork profile.",
+    cash: 45000,
+    objective: "Get your first corporate role in Lekota.",
+  },
+  {
+    id: "employed",
+    name: "Employed junior professional",
+    blurb: "Junior Officer at Meridian Capital Bank. Salary, rent, pressure.",
+    cash: 120000,
+    objective: "Survive probation and get your first performance review.",
+  },
+  {
+    id: "founder",
+    name: "Small-business founder",
+    blurb: "A registered company, one employee and a thin runway.",
+    cash: 60000,
+    objective: "Win your first client contract and reach positive cash flow.",
+  },
+];
+
+export interface LocationDef {
+  id: string;
+  name: string;
+  district: string;
+  blurb: string;
+  actions: { id: string; name: string; detail: string }[];
+}
+
+export const LOCATIONS: LocationDef[] = [
+  {
+    id: "crown-district",
+    name: "Crown District",
+    district: "Corporate",
+    blurb: "Towers, boardrooms and the offices that decide the city's week.",
+    actions: [
+      { id: "lobby", name: "Work the lobby", detail: "Nod at the people who matter." },
+      { id: "drop-cv", name: "Drop a CV", detail: "Hand a printed CV to reception." },
+    ],
+  },
+  {
+    id: "market-row",
+    name: "Market Row",
+    district: "Commercial",
+    blurb: "Retail, restaurants and customers with opinions.",
+    actions: [
+      { id: "walk", name: "Walk the market", detail: "Read demand and prices." },
+      { id: "lunch", name: "Business lunch", detail: "Take a contact out to eat." },
+    ],
+  },
+  {
+    id: "vault-quarter",
+    name: "Vault Quarter",
+    district: "Banking",
+    blurb: "Banks, lenders and the credit officers who say no first.",
+    actions: [
+      { id: "statements", name: "Print statements", detail: "Get your accounts in order." },
+      { id: "credit-chat", name: "Ask about credit", detail: "Learn what a lender needs." },
+    ],
+  },
+  {
+    id: "foundry-belt",
+    name: "Foundry Belt",
+    district: "Industrial",
+    blurb: "Warehouses, production lines and supply contracts.",
+    actions: [
+      { id: "tour", name: "Plant tour", detail: "See what capacity costs." },
+      { id: "supplier", name: "Meet a supplier", detail: "Price your inputs." },
+    ],
+  },
+  {
+    id: "palm-heights",
+    name: "Palm Heights",
+    district: "Residential",
+    blurb: "Your flat, your neighbours, your rent.",
+    actions: [
+      { id: "rest", name: "Rest at home", detail: "Recover energy and discipline." },
+      { id: "neighbours", name: "See the neighbours", detail: "Keep the peace." },
+    ],
+  },
+  {
+    id: "civic-square",
+    name: "Civic Square",
+    district: "Government",
+    blurb: "Licences, permits and tenders with long queues.",
+    actions: [
+      { id: "registry", name: "Company registry", detail: "File and verify records." },
+      { id: "tender", name: "Tender board", detail: "Read public contract notices." },
+    ],
+  },
+  {
+    id: "summit-centre",
+    name: "Summit Centre",
+    district: "Conference",
+    blurb: "Industry events, investor meetings and name badges.",
+    actions: [
+      { id: "event", name: "Join an industry event", detail: "Meet people with budgets." },
+      { id: "pitch", name: "Pitch corner", detail: "Practise your story." },
+    ],
+  },
+  {
+    id: "airport-hub",
+    name: "Lekota Air Hub",
+    district: "Transport",
+    blurb: "Regional travel and expansion beyond the city.",
+    actions: [
+      { id: "board", name: "Check departures", detail: "Plan a regional trip." },
+      { id: "lounge", name: "Business lounge", detail: "Work between flights." },
+    ],
+  },
+];
+
+export interface CompanySeed {
+  id: string;
+  name: string;
+  industry: string;
+  valuation: number;
+  cash: number;
+  debt: number;
+  reputation: number;
+  hq: string;
+  founded: number;
+  employees: number;
+}
+
+export const COMPANIES: CompanySeed[] = [
+  {
+    id: "co-meridian",
+    name: "Meridian Capital Bank",
+    industry: "Finance",
+    valuation: 940_000_000,
+    cash: 120_000_000,
+    debt: 380_000_000,
+    reputation: 78,
+    hq: "vault-quarter",
+    founded: 1994,
+    employees: 2140,
+  },
+  {
+    id: "co-halcyon",
+    name: "Halcyon Energy",
+    industry: "Energy",
+    valuation: 2_100_000_000,
+    cash: 90_000_000,
+    debt: 940_000_000,
+    reputation: 64,
+    hq: "crown-district",
+    founded: 1978,
+    employees: 5400,
+  },
+  {
+    id: "co-orbit",
+    name: "Orbit Technologies",
+    industry: "Technology",
+    valuation: 310_000_000,
+    cash: 42_000_000,
+    debt: 26_000_000,
+    reputation: 81,
+    hq: "crown-district",
+    founded: 2012,
+    employees: 610,
+  },
+  {
+    id: "co-vantage",
+    name: "Vantage Logistics",
+    industry: "Logistics",
+    valuation: 175_000_000,
+    cash: 18_000_000,
+    debt: 61_000_000,
+    reputation: 57,
+    hq: "foundry-belt",
+    founded: 2005,
+    employees: 880,
+  },
+  {
+    id: "co-adunni",
+    name: "Adunni Retail Group",
+    industry: "Retail",
+    valuation: 88_000_000,
+    cash: 9_400_000,
+    debt: 21_000_000,
+    reputation: 62,
+    hq: "market-row",
+    founded: 2010,
+    employees: 430,
+  },
+  {
+    id: "co-bastion",
+    name: "Bastion Construction",
+    industry: "Construction",
+    valuation: 120_000_000,
+    cash: 7_100_000,
+    debt: 88_000_000,
+    reputation: 45,
+    hq: "foundry-belt",
+    founded: 1999,
+    employees: 1200,
+  },
+];
+
+export interface NpcSeed {
+  id: string;
+  name: string;
+  role: string;
+  companyId: string | null;
+  age: number;
+  personality: string;
+  bio: string;
+  locationId: string;
+  knows: string;
+  base: {
+    trust: number;
+    respect: number;
+    loyalty: number;
+    affection: number;
+    fear: number;
+    rivalry: number;
+    influence: number;
+  };
+}
+
+export const NPCS: NpcSeed[] = [
+  {
+    id: "npc-adaeze",
+    name: "Adaeze Nwosu",
+    role: "Head of Human Resources",
+    companyId: "co-meridian",
+    age: 44,
+    personality: "Prefers process, distrusts shortcuts, remembers promises.",
+    bio: "Ran HR for two banks before Meridian. Reads files before meetings and expects you to do the same.",
+    locationId: "vault-quarter",
+    knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
+    base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
+  },
+  {
+    id: "npc-tunde",
+    name: "Tunde Bakare",
+    role: "Senior Manager, Platforms",
+    companyId: "co-orbit",
+    age: 37,
+    personality: "Fast, impatient, rewards delivery over status.",
+    bio: "Built Orbit's payments platform. Openly recruiting people who can ship.",
+    locationId: "crown-district",
+    knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
+    base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
+  },
+  {
+    id: "npc-zainab",
+    name: "Zainab Yusuf",
+    role: "Officer, Corporate Banking",
+    companyId: "co-meridian",
+    age: 29,
+    personality: "Warm, watchful, keeps a mental ledger of favours.",
+    bio: "Your closest colleague at Meridian. Knows every corridor rumour first.",
+    locationId: "vault-quarter",
+    knows: "Office gossip, client complaints, who is leaving and why.",
+    base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
+  },
+  {
+    id: "npc-ifeoma",
+    name: "Ifeoma Eze",
+    role: "Investment Analyst",
+    companyId: "co-halcyon",
+    age: 33,
+    personality: "Sharp, competitive, protects her deal flow.",
+    bio: "Runs numbers for Halcyon's investment committee. Sees you as competition.",
+    locationId: "crown-district",
+    knows: "Valuations, deal terms, which companies are quietly for sale.",
+    base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
+  },
+  {
+    id: "npc-emeka",
+    name: "Chief Emeka Obi",
+    role: "Group Chairman",
+    companyId: "co-halcyon",
+    age: 61,
+    personality: "Courtly, indirect, decides long before the meeting starts.",
+    bio: "Thirty years in energy. Sponsors one young professional every year.",
+    locationId: "summit-centre",
+    knows: "Board politics, government access, capital allocation across the group.",
+    base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
+  },
+  {
+    id: "npc-kunle",
+    name: "Kunle Adeyemi",
+    role: "Founder, Adeyemi Supplies",
+    companyId: "co-adunni",
+    age: 35,
+    personality: "Hustler's optimism, thin margins, always open to a deal.",
+    bio: "Supplies Adunni Retail and wants a bigger contract. Useful ally, unreliable payer.",
+    locationId: "market-row",
+    knows: "Supplier prices, retail payment terms and who owes whom.",
+    base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
+  },
+  {
+    id: "npc-ngozi",
+    name: "Ngozi Balogun",
+    role: "Principal Consultant, Balogun Talent",
+    companyId: null,
+    age: 40,
+    personality: "Transactional, well connected, charges for access.",
+    bio: "Places mid-level managers across the city. Knows every open role before it is posted.",
+    locationId: "summit-centre",
+    knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
+    base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
+  },
+  {
+    id: "npc-bisi",
+    name: "Bisi Adekunle",
+    role: "Childhood friend · Designer",
+    companyId: null,
+    age: 27,
+    personality: "Loyal, blunt, jokes when things get heavy.",
+    bio: "Grew up on the same street as you in Lekota. Freelance designer, always short on rent, never on stories.",
+    locationId: "market-row",
+    knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
+    base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
+  },
+  {
+    id: "npc-kemi",
+    name: "Kemi Okonkwo",
+    role: "Teacher, Palm Heights Primary",
+    companyId: null,
+    age: 29,
+    personality: "Steady, warm, notices when you are pretending to be fine.",
+    bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
+    locationId: "palm-heights",
+    knows: "Household money, your moods, family plans and the promises you made at dinner.",
+    base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
+  },
+  {
+    id: "npc-segun",
+    name: "Segun Adeleke",
+    role: "Compliance Officer, City Registry",
+    companyId: null,
+    age: 47,
+    personality: "Rule-bound, tired, will help you if the paperwork is correct.",
+    bio: "Approves company filings and permit applications at Civic Square.",
+    locationId: "civic-square",
+    knows: "Filing requirements, licence delays, which tenders are real.",
+    base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
+  },
+];
+
+export interface VacancySeed {
+  id: string;
+  companyId: string;
+  title: string;
+  department: string;
+  salaryMin: number;
+  salaryMax: number;
+  requirements: string;
+  locationId: string;
+  level: number;
+}
+
+export const VACANCIES: VacancySeed[] = [
+  {
+    id: "vac-1",
+    companyId: "co-meridian",
+    title: "Junior Officer, Corporate Banking",
+    department: "Corporate Banking",
+    salaryMin: 280000,
+    salaryMax: 360000,
+    requirements: "1-3 years experience, strong communication, credit analysis basics.",
+    locationId: "vault-quarter",
+    level: 2,
+  },
+  {
+    id: "vac-2",
+    companyId: "co-orbit",
+    title: "Product Analyst",
+    department: "Technology",
+    salaryMin: 420000,
+    salaryMax: 560000,
+    requirements: "Analytical, SQL, can turn user data into decisions.",
+    locationId: "crown-district",
+    level: 3,
+  },
+  {
+    id: "vac-3",
+    companyId: "co-vantage",
+    title: "Operations Supervisor",
+    department: "Operations",
+    salaryMin: 340000,
+    salaryMax: 430000,
+    requirements: "Warehouse and dispatch experience, disciplined, leads small teams.",
+    locationId: "foundry-belt",
+    level: 3,
+  },
+  {
+    id: "vac-4",
+    companyId: "co-adunni",
+    title: "Retail Category Manager",
+    department: "Commercial",
+    salaryMin: 300000,
+    salaryMax: 400000,
+    requirements: "Buying or category experience, negotiation heavy.",
+    locationId: "market-row",
+    level: 3,
+  },
+  {
+    id: "vac-5",
+    companyId: "co-halcyon",
+    title: "Graduate Trainee, Finance",
+    department: "Finance",
+    salaryMin: 210000,
+    salaryMax: 260000,
+    requirements: "Recent graduate, numerate, willing to rotate across teams.",
+    locationId: "crown-district",
+    level: 1,
+  },
+];
+
+export function pathById(id: string): PathDef | undefined {
+  return START_PATHS.find((p) => p.id === id);
+}

@@ -1,0 +1,353 @@
+// Relational persistence for THE CORPORATE UNIVERSE.
+// Uses the SQLite engine that ships with Node, so there is no native build step.
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+const DB_PATH = resolve(process.env.DB_PATH ?? "server/data/corporate-universe.db");
+mkdirSync(dirname(DB_PATH), { recursive: true });
+
+export const db = new DatabaseSync(DB_PATH);
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA foreign_keys = ON;");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS players (
+  id TEXT PRIMARY KEY,
+  player_key TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saves (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  world_id TEXT NOT NULL,
+  now TEXT NOT NULL,
+  day INTEGER NOT NULL DEFAULT 1,
+  objective TEXT NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}',
+  save_version INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  first_name TEXT NOT NULL,
+  surname TEXT NOT NULL,
+  preferred_name TEXT,
+  age INTEGER NOT NULL,
+  background TEXT NOT NULL,
+  personality TEXT NOT NULL,
+  start_path TEXT NOT NULL,
+  face TEXT NOT NULL,
+  skin_tone TEXT NOT NULL,
+  hair TEXT NOT NULL,
+  attire TEXT NOT NULL,
+  intelligence INTEGER NOT NULL,
+  communication INTEGER NOT NULL,
+  leadership INTEGER NOT NULL,
+  negotiation INTEGER NOT NULL,
+  creativity INTEGER NOT NULL,
+  networking INTEGER NOT NULL,
+  discipline INTEGER NOT NULL,
+  professionalism INTEGER NOT NULL,
+  location_id TEXT NOT NULL,
+  xp INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  industry TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  valuation REAL NOT NULL,
+  cash REAL NOT NULL,
+  debt REAL NOT NULL,
+  reputation INTEGER NOT NULL,
+  headquarters TEXT NOT NULL,
+  founded_year INTEGER NOT NULL,
+  employees INTEGER NOT NULL,
+  player_owned INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS employments (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  person_id TEXT NOT NULL,
+  person_kind TEXT NOT NULL,
+  role TEXT NOT NULL,
+  department TEXT NOT NULL,
+  salary REAL NOT NULL,
+  start_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'probation'
+);
+
+CREATE TABLE IF NOT EXISTS npcs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  company_id TEXT,
+  age INTEGER NOT NULL,
+  personality TEXT NOT NULL,
+  bio TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  knowledge_scope TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS relationships (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  trust INTEGER NOT NULL,
+  respect INTEGER NOT NULL,
+  loyalty INTEGER NOT NULL,
+  affection INTEGER NOT NULL,
+  fear INTEGER NOT NULL,
+  rivalry INTEGER NOT NULL,
+  influence INTEGER NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (player_id, npc_id)
+);
+
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'NGN',
+  credit_limit REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES ledger_accounts(id),
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL,
+  type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  idempotency_key TEXT UNIQUE,
+  timestamp TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'posted'
+);
+
+CREATE TABLE IF NOT EXISTS shareholdings (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  shareholder_id TEXT NOT NULL,
+  share_class TEXT NOT NULL DEFAULT 'ordinary',
+  quantity INTEGER NOT NULL,
+  pct REAL NOT NULL,
+  voting_rights INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  deadline TEXT,
+  location_id TEXT,
+  status TEXT NOT NULL DEFAULT 'scheduled'
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  app TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  event_id TEXT,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS game_events (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  source TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'player',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL,
+  body TEXT NOT NULL,
+  source_event_id TEXT,
+  likes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (player_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS vacancies (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  title TEXT NOT NULL,
+  department TEXT NOT NULL,
+  salary_min REAL NOT NULL,
+  salary_max REAL NOT NULL,
+  requirements TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  posted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS applications (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  vacancy_id TEXT NOT NULL REFERENCES vacancies(id),
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  sender TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  event_id TEXT,
+  memory_type TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  importance INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_tasks (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  company_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  department TEXT NOT NULL,
+  difficulty INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'open',
+  due_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  approach TEXT,
+  score INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS performance_reviews (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS company_departments (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  headcount INTEGER NOT NULL DEFAULT 0,
+  salary REAL NOT NULL DEFAULT 0,
+  UNIQUE (company_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS company_projects (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  department TEXT NOT NULL,
+  cost REAL NOT NULL,
+  payout REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  started_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  completed_at TEXT,
+  result TEXT
+);
+`);
+
+// Small forward-only migrations for saves created by earlier builds.
+function ensureColumn(table: string, column: string, definition: string) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn("messages", "meta", "TEXT");
+ensureColumn("applications", "interview_at", "TEXT");
+ensureColumn("applications", "interviewer_id", "TEXT");
+ensureColumn("applications", "fit_score", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("applications", "offer_salary", "REAL");
+ensureColumn("applications", "offer_expires_at", "TEXT");
+ensureColumn("applications", "answers", "TEXT");
+ensureColumn("applications", "negotiated", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("applications", "updated_at", "TEXT");
+ensureColumn("applications", "rejection_stage", "TEXT");
+ensureColumn("employments", "performance", "INTEGER NOT NULL DEFAULT 50");
+ensureColumn("employments", "last_review_at", "TEXT");
+ensureColumn("work_tasks", "score", "INTEGER");
+ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
+ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
+
+export function resetPlayerData(playerId: string) {
+  const tables = [
+    "messages",
+    "memories",
+    "work_tasks",
+    "performance_reviews",
+    "post_likes",
+    "posts",
+    "game_events",
+    "notifications",
+    "calendar_events",
+    "applications",
+    "transactions",
+    "ledger_accounts",
+    "relationships",
+    "employments",
+    "shareholdings",
+    "saves",
+    "characters",
+  ];
+  for (const t of tables) {
+    try {
+      db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
+    } catch {
+      // table may not have a player_id column (shareholdings)
+    }
+  }
+  db.prepare("DELETE FROM players WHERE id = ?").run(playerId);
+}

@@ -1,0 +1,129 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useGame, useGameState } from "../state/GameContext";
+import { BackLink, Card, PageHead } from "../components/Bits";
+import { naira } from "../lib/format";
+
+export default function LocationScreen() {
+  const { locationId } = useParams();
+  const { config, visit, busy, error } = useGame();
+  const state = useGameState();
+  const navigate = useNavigate();
+  const [summary, setSummary] = useState<string | null>(null);
+
+  const location = config?.locations.find((l) => l.id === locationId);
+  if (!location) {
+    return (
+      <div className="page">
+        <BackLink to="/world">World</BackLink>
+        <Card>That location does not exist.</Card>
+      </div>
+    );
+  }
+
+  const nearbyPeople = state.relationships.filter((r) => r.location_id === location.id);
+  const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
+  const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
+  const personal = state.accounts.find((a) => a.kind === "personal");
+
+  return (
+    <div className="page">
+      <BackLink to="/world">World</BackLink>
+      <PageHead title={location.name} sub={`${location.district} district · 2 hours per visit`} />
+      <p className="card-text">{location.blurb}</p>
+
+      {summary ? <div className="banner good">{summary}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <Card>
+        <span className="section-label">Available actions</span>
+        {location.actions.map((action) => (
+          <div key={action.id} className="row between" style={{ gap: 10 }}>
+            <div className="col grow">
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{action.name}</span>
+              <span className="small muted">{action.detail}</span>
+            </div>
+            <button
+              className="btn btn-sm"
+              disabled={busy !== null}
+              onClick={async () => {
+                const result = await visit(location.id);
+                setSummary(result);
+              }}
+            >
+              Go
+            </button>
+          </div>
+        ))}
+      </Card>
+
+      <Card>
+        <span className="section-label">People here</span>
+        {nearbyPeople.length === 0 ? (
+          <p className="card-text">No contacts are based here.</p>
+        ) : (
+          <div className="list">
+            {nearbyPeople.map((p) => (
+              <button
+                key={p.id}
+                className="list-item"
+                onClick={() => navigate(`/phone/messages/${p.npc_id}`)}
+              >
+                <div className="grow col">
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>
+                  <span className="small muted">
+                    {p.role}
+                    {p.company_name ? ` · ${p.company_name}` : ""}
+                  </span>
+                </div>
+                <span className={`pill ${p.trust > 50 ? "good" : ""}`}>Trust {p.trust}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {openRoles.length > 0 ? (
+        <Card>
+          <span className="section-label">Vacancies here</span>
+          {openRoles.map((v) => (
+            <div key={v.id} className="col" style={{ gap: 2 }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{v.title}</span>
+              <span className="small muted">
+                {v.company_name} · {naira(v.salary_min)} – {naira(v.salary_max)} / month
+              </span>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {nearbyCompanies.length > 0 ? (
+        <Card>
+          <span className="section-label">Company offices</span>
+          {nearbyCompanies.map((c) => (
+            <div key={c.id} className="row between">
+              <div className="col">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
+                <span className="small muted">
+                  {c.industry} · {c.employees.toLocaleString("en-NG")} staff
+                </span>
+              </div>
+              <span className="pill">Rep {c.reputation}</span>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      <Card className="flat">
+        <div className="row between small">
+          <span className="muted">Wallet</span>
+          <span className="mono">{naira(personal?.balance ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Time now</span>
+          <span>{new Date(state.save.now).toUTCString().replace("GMT", "")}</span>
+        </div>
+      </Card>
+    </div>
+  );
+}
