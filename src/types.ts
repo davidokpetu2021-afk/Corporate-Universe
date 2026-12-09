@@ -71,6 +71,20 @@ export interface NeighbourhoodDef {
   rentBand: "premium" | "high" | "mid" | "low";
 }
 
+export interface PublicSpaceDef {
+  id: string;
+  name: string;
+  type: "neighbourhood" | "district" | "citywide";
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  character: string;
+  facilities: string[];
+  openingHours: string;
+  weekendHours: string;
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -116,6 +130,7 @@ export interface GameConfig {
   locations: LocationDef[];
   districts?: DistrictDef[];
   neighbourhoods?: NeighbourhoodDef[];
+  parks?: PublicSpaceDef[];
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];

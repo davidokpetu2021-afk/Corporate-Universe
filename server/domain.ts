@@ -139,12 +139,39 @@ function locationOpen(locationId: string, date: Date): boolean {
       return hour >= 9 && hour < 18;
     case "airport-hub":
       return hour >= 6 && hour < 22;
+    case "cedar-green-park":
+    case "palm-grove-family-park":
+    case "unity-community-park":
+    case "new-market-pocket-gardens":
+    case "railway-recreation-ground":
+    case "riverside-community-green":
+    case "city-recreation-grounds":
+      return hour >= 6 && hour < 20;
+    case "central-civic-gardens":
+      return hour >= 7 && hour < 19;
+    case "metropolitan-botanical-garden":
+      return hour >= 8 && hour < 18;
+    case "lagoonfront-promenade":
+      return hour >= 6 && hour < 22;
     default:
       return true;
   }
 }
 
 // Classify an NPC's routine kind from their role.
+function nearbyParkFor(npc: Row): string {
+  const nb = String(npc.neighbourhood_id ?? "");
+  const map: Record<string, string> = {
+    "cedar-heights": "cedar-green-park",
+    "palm-grove-estate": "palm-grove-family-park",
+    "unity-park": "unity-community-park",
+    "new-market-gardens": "new-market-pocket-gardens",
+    "railway-quarters": "railway-recreation-ground",
+    "riverside-community": "riverside-community-green",
+  };
+  return map[nb] ?? "unity-community-park";
+}
+
 function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" {
   const role = String(npc.role ?? "").toLowerCase();
   if (/security|guard|nurse|hospital|driver|transport|hospitality/.test(role)) return "shift";
@@ -230,10 +257,17 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
 
   // Office workers (default).
   if (weekend || holiday) {
-    // Weekend: home, with a possible social visit Saturday afternoon.
+    // Weekend: home, with a possible social visit Saturday afternoon or park visit.
+    if (day === 6 && hour >= 9 && hour < 12 && seed % 3 === 0) {
+      return { location: nearbyParkFor(npc), activity: "morning walk" };
+    }
     if (day === 6 && hour >= 15 && hour < 19) {
       const visiting = (seed % 2 === 0);
       if (visiting) return { location: "market-row", activity: "social visit" };
+      if (seed % 3 === 1) return { location: nearbyParkFor(npc), activity: "weekend leisure" };
+    }
+    if (day === 0 && hour >= 10 && hour < 14 && seed % 2 === 0) {
+      return { location: nearbyParkFor(npc), activity: "family outing" };
     }
     return { location: HOME_LOCATION, activity: holiday ? "public holiday" : "weekend off" };
   }
@@ -258,8 +292,9 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
   if (hour === 17) return { location: HOME_LOCATION, activity: "commuting home" };
   // Evening
   if (hour >= 18 && hour < 21) {
-    // Occasional errand/social visit
+    // Occasional errand/social visit or park walk
     if (seed % 5 === 0 && hour === 18) return { location: "market-row", activity: "evening errand" };
+    if (seed % 4 === 0 && hour === 18) return { location: nearbyParkFor(npc), activity: "evening walk" };
     return { location: HOME_LOCATION, activity: "at home" };
   }
   if (hour >= 21) return { location: HOME_LOCATION, activity: "personal time" };

@@ -176,6 +176,20 @@ export interface NeighbourhoodDef {
   rentBand: "premium" | "high" | "mid" | "low";
 }
 
+export interface PublicSpaceDef {
+  id: string;
+  name: string;
+  type: "neighbourhood" | "district" | "citywide";
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  character: string;
+  facilities: string[];
+  openingHours: string;
+  weekendHours: string;
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -219,6 +233,19 @@ export const NEIGHBOURHOODS: NeighbourhoodDef[] = [
   { id: "unity-park", name: "Unity Park", districtId: "middle-income-residential", character: "Older and newer apartment blocks, affordable family homes, walkable streets.", capacity: 265, occupiedResidents: 240, rentBand: "mid" },
   { id: "railway-quarters", name: "Railway Quarters", districtId: "high-density-residential", character: "Compact walk-up flats, shared compounds, room rentals, workshops.", capacity: 265, occupiedResidents: 240, rentBand: "low" },
   { id: "riverside-community", name: "Riverside Community", districtId: "high-density-residential", character: "Dense mixed housing, subdivided properties, low-cost rentals.", capacity: 240, occupiedResidents: 220, rentBand: "low" },
+];
+
+export const PUBLIC_SPACES: PublicSpaceDef[] = [
+  { id: "cedar-green-park", name: "Cedar Green Park", type: "neighbourhood", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", character: "Landscaped estate park with walking paths, shaded seating and quiet recreation.", facilities: ["walking paths", "shaded seating", "fitness stations"], openingHours: "06:00-20:00", weekendHours: "06:00-21:00", fee: 0, condition: "good" },
+  { id: "palm-grove-family-park", name: "Palm Grove Family Park", type: "neighbourhood", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", character: "Family-focused park with playground, picnic lawns and open gathering areas.", facilities: ["playground", "picnic lawns", "benches"], openingHours: "06:00-20:00", weekendHours: "06:00-21:00", fee: 0, condition: "good" },
+  { id: "unity-community-park", name: "Unity Community Park", type: "neighbourhood", districtId: "middle-income-residential", neighbourhoodId: "unity-park", character: "Everyday neighbourhood park with benches, play space and a small multipurpose court.", facilities: ["benches", "playground", "multipurpose court"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "good" },
+  { id: "new-market-pocket-gardens", name: "New Market Pocket Gardens", type: "neighbourhood", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", character: "Several small green pockets and shaded pedestrian rest points.", facilities: ["shaded seating", "green pockets"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "railway-recreation-ground", name: "Railway Recreation Ground", type: "neighbourhood", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", character: "Compact, robust public space with open play area, seating and community sports.", facilities: ["open play area", "seating", "community sports"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "riverside-community-green", name: "Riverside Community Green", type: "neighbourhood", districtId: "high-density-residential", neighbourhoodId: "riverside-community", character: "Local green, shaded gathering space and simple outdoor recreation.", facilities: ["shaded gathering space", "green"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "central-civic-gardens", name: "Central Civic Gardens", type: "district", districtId: "civic-institutional", neighbourhoodId: null, character: "Formal public gardens and plaza for lunch breaks, civic gatherings and public events.", facilities: ["gardens", "plaza", "benches"], openingHours: "07:00-19:00", weekendHours: "08:00-18:00", fee: 0, condition: "good" },
+  { id: "metropolitan-botanical-garden", name: "Metropolitan Botanical Garden", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Large destination garden with themed planting, walking loops and water features.", facilities: ["themed planting", "walking loops", "water features", "kiosks"], openingHours: "08:00-18:00", weekendHours: "08:00-18:00", fee: 500, condition: "good" },
+  { id: "lagoonfront-promenade", name: "Lagoonfront Promenade", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Walkway, seating, viewpoints, food kiosks and evening leisure.", facilities: ["walkway", "seating", "viewpoints", "kiosks"], openingHours: "06:00-22:00", weekendHours: "06:00-23:00", fee: 0, condition: "good" },
+  { id: "city-recreation-grounds", name: "City Recreation Grounds", type: "district", districtId: "middle-income-residential", neighbourhoodId: null, character: "Open multipurpose field for informal football, fitness and community tournaments.", facilities: ["multipurpose field", "fitness stations"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -325,6 +352,66 @@ export const LOCATIONS: LocationDef[] = [
     actions: [
       { id: "board", name: "Check departures", detail: "Plan a regional trip." },
       { id: "lounge", name: "Business lounge", detail: "Work between flights." },
+    ],
+  },
+  {
+    id: "cedar-green-park",
+    name: "Cedar Green Park",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Landscaped estate park with walking paths, shaded seating and quiet recreation.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Take a walk along the paths." },
+      { id: "sit", name: "Sit and rest", detail: "Rest on a shaded bench." },
+      { id: "exercise", name: "Exercise", detail: "Jog or use fitness stations." },
+    ],
+  },
+  {
+    id: "unity-community-park",
+    name: "Unity Community Park",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Everyday neighbourhood park with benches, play space and a small multipurpose court.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Take a walk." },
+      { id: "play", name: "Play", detail: "Use the court or play area." },
+      { id: "sit", name: "Sit and rest", detail: "Rest on a bench." },
+    ],
+  },
+  {
+    id: "central-civic-gardens",
+    name: "Central Civic Gardens",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Formal public gardens and plaza for lunch breaks, civic gatherings and public events.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Stroll through the gardens." },
+      { id: "sit", name: "Sit and rest", detail: "Rest in the shade." },
+      { id: "meet", name: "Meet", detail: "Meet someone here." },
+    ],
+  },
+  {
+    id: "metropolitan-botanical-garden",
+    name: "Metropolitan Botanical Garden",
+    district: "Conference",
+    districtId: "waterfront-sports",
+    blurb: "Large destination garden with themed planting, walking loops and water features.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Walk the loops." },
+      { id: "sightsee", name: "Sightsee", detail: "View the themed planting." },
+      { id: "date", name: "Date outing", detail: "Spend time with a companion." },
+    ],
+  },
+  {
+    id: "lagoonfront-promenade",
+    name: "Lagoonfront Promenade",
+    district: "Conference",
+    districtId: "waterfront-sports",
+    blurb: "Walkway, seating, viewpoints, food kiosks and evening leisure.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Stroll the promenade." },
+      { id: "buy", name: "Buy refreshment", detail: "Buy a drink or snack." },
+      { id: "meet", name: "Meet", detail: "Meet someone here." },
     ],
   },
 ];
