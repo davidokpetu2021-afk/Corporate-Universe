@@ -75,21 +75,50 @@ function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown
 export const addDays = (iso: string, days: number) =>
   new Date(Date.parse(iso) + days * 86400_000).toISOString();
 
+const START_DATE_UTC = Date.parse(START_TIME.slice(0, 10) + "T00:00:00.000Z");
+function dayOf(iso: string): number {
+  return 1 + Math.floor((Date.parse(iso) - START_DATE_UTC) / 86400_000);
+}
+
 // World time runs 6x real time. Advance the game clock by elapsed real time.
 export function tickPlayerTime(playerId: string): void {
-  const save = one("SELECT now, last_seen_at FROM saves WHERE player_id = ?", playerId);
+  const save = one("SELECT now, day, last_seen_at FROM saves WHERE player_id = ?", playerId);
   if (!save) return;
   const lastSeen = save.last_seen_at ? Date.parse(String(save.last_seen_at)) : Date.now();
   const realElapsed = Date.now() - lastSeen;
   if (realElapsed <= 0) {
-    run("UPDATE saves SET last_seen_at = ? WHERE player_id = ?", nowIso(), playerId);
+    run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
     return;
   }
   // Cap to 4 real hours to avoid huge jumps after inactivity.
   const capped = Math.min(realElapsed, 4 * 3600 * 1000);
   const gameElapsed = capped * 6;
-  const newNow = new Date(Date.parse(String(save.now)) + gameElapsed).toISOString();
-  run("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?", newNow, nowIso(), playerId);
+  const oldNowMs = Date.parse(String(save.now));
+  const newNowMs = oldNowMs + gameElapsed;
+
+  // Process each whole game day that elapses, so salary, rent, reviews and
+  // world events still happen while the player is away (fair offline progress).
+  const msPerDay = 86400000;
+  const daysCrossed = Math.floor(gameElapsed / msPerDay);
+  let curMs = oldNowMs;
+  let curIso = String(save.now);
+  for (let k = 0; k < daysCrossed; k++) {
+    curMs += msPerDay;
+    curIso = new Date(curMs).toISOString();
+    processDay(playerId, curIso, k);
+  }
+  const finalIso = new Date(newNowMs).toISOString();
+  if (daysCrossed > 0) {
+    markMissedTasks(playerId, finalIso);
+    resolveCompanyProjects(playerId, finalIso);
+  }
+  run(
+    "UPDATE saves SET now = ?, day = ?, last_seen_at = ? WHERE player_id = ?",
+    finalIso,
+    dayOf(finalIso),
+    nowIso(),
+    playerId,
+  );
 }
 
 export type Row = Record<string, unknown>;
@@ -692,7 +721,7 @@ export function getState(playerId: string) {
           )
         : undefined,
   }));
-  const messages = many("SELECT * FROM messages WHERE player_id = ? ORDER BY created_at ASC", playerId);
+  const messages = many("SELECT * FROM messages WHERE player_id = ? ORDER BY created_at ASC, id ASC", playerId);
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
      ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_at ASC LIMIT 30`,
@@ -947,7 +976,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
 
   // Doing a task takes part of the working day.
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  run("UPDATE saves SET now = ? WHERE player_id = ?", addHours(save.now as string, 4), playerId);
+  const taskNow = addHours(save.now as string, 4);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
 
   return {
     status: success ? ("done" as const) : ("failed" as const),
@@ -1285,6 +1315,59 @@ const WORLD_EVENTS = [
   { title: "Bastion Construction faces a labour dispute", source: "NewsWire", body: "Two sites slow down. Contract penalties are possible." },
 ];
 
+function processDay(playerId: string, now: string, i: number) {
+  const date = new Date(now);
+  const dayOfMonth = date.getUTCDate();
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const employment = activeEmployment(playerId);
+
+  if (employment && personalAccount && dayOfMonth === 25) {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: Number(employment.salary),
+      type: "salary",
+      description: `Salary - ${employment.role}`,
+      reference: `sal-${now.slice(0, 10)}`,
+      timestamp: now,
+      idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
+    });
+    notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
+  }
+
+  // Work tasks appear while employed, and late tasks cost performance.
+  maybeCreateWorkTask(playerId, now);
+  maybeRunReview(playerId, now);
+
+  if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
+
+  if (personalAccount && dayOfMonth === 1) {
+    const rent = 85000;
+    try {
+      postTransaction({
+        playerId,
+        accountId: personalAccount.id as string,
+        amount: -rent,
+        type: "rent",
+        description: "Monthly rent - Palm Heights flat",
+        reference: `rent-${now.slice(0, 7)}`,
+        timestamp: now,
+        idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
+      });
+      notify(playerId, "bank", "Rent paid", "₦85,000 debited for Palm Heights.", null);
+    } catch {
+      notify(playerId, "bank", "Rent failed", "Your wallet could not cover the ₦85,000 rent. Sort this out.", null);
+    }
+  }
+
+  if (i % 3 === 1) {
+    const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
+    const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
+    addPost(playerId, pick.source, "News account", pick.body, eventId, now);
+    if (Math.random() < 0.5) notify(playerId, "newswire", pick.title, pick.body, eventId);
+  }
+}
+
 export function advanceTime(playerId: string, days: unknown): { now: string; days: number } {
   tickPlayerTime(playerId);
   const requested = Number(days ?? 1);
@@ -1295,69 +1378,15 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
   if (!save) throw new GameError("Save not found.", 404);
 
   let now = save.now as string;
-  let day = Number(save.day);
-  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
-  if (!personalAccount) throw new GameError("Personal account missing.", 500);
-
   for (let i = 0; i < requested; i++) {
     now = addDays(now, 1);
-    day += 1;
-    const date = new Date(now);
-    const dayOfMonth = date.getUTCDate();
-    // Read the contract again each day: a review can end the role mid-advance.
-    const employment = activeEmployment(playerId);
-
-    if (employment && dayOfMonth === 25) {
-      postTransaction({
-        playerId,
-        accountId: personalAccount.id as string,
-        amount: Number(employment.salary),
-        type: "salary",
-        description: `Salary - ${employment.role}`,
-        reference: `sal-${now.slice(0, 10)}`,
-        timestamp: now,
-        idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
-      });
-      notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
-    }
-
-    // Work tasks appear while employed, and late tasks cost performance.
-    maybeCreateWorkTask(playerId, now);
-    maybeRunReview(playerId, now);
-
-    if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
-
-    if (dayOfMonth === 1) {
-      const rent = 85000;
-      try {
-        postTransaction({
-          playerId,
-          accountId: personalAccount.id as string,
-          amount: -rent,
-          type: "rent",
-          description: "Monthly rent - Palm Heights flat",
-          reference: `rent-${now.slice(0, 7)}`,
-          timestamp: now,
-          idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
-        });
-        notify(playerId, "bank", "Rent paid", "₦85,000 debited for Palm Heights.", null);
-      } catch {
-        notify(playerId, "bank", "Rent failed", "Your wallet could not cover the ₦85,000 rent. Sort this out.", null);
-      }
-    }
-
-    if (i % 3 === 1) {
-      const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
-      const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
-      addPost(playerId, pick.source, "News account", pick.body, eventId, now);
-      if (Math.random() < 0.5) notify(playerId, "newswire", pick.title, pick.body, eventId);
-    }
+    processDay(playerId, now, i);
   }
 
   markMissedTasks(playerId, now);
   resolveCompanyProjects(playerId, now);
 
-  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, day, playerId);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   run(
     `UPDATE calendar_events SET status = 'overdue'
      WHERE player_id = ? AND status = 'scheduled' AND deadline IS NOT NULL AND deadline < ?`,
@@ -1381,7 +1410,7 @@ export function visitLocation(playerId: string, locationId: unknown) {
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const now = addHours(save.now as string, 2);
-  run("UPDATE saves SET now = ? WHERE player_id = ?", now, playerId);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   run("UPDATE characters SET location_id = ? WHERE player_id = ?", location.id, playerId);
 
   const tone: Record<string, string> = {
@@ -1877,19 +1906,18 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   );
   const now = save.now as string;
 
-  const stamp = nowIso();
   run(
     `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'player', ?, ?, ?)`,
     randomUUID(),
     playerId,
     npcId,
     body,
-    stamp,
+    now,
     channelKey,
   );
 
   const recent = many(
-    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 8`,
+    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 8`,
     playerId,
     npcId,
   ).reverse();
@@ -1960,7 +1988,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     playerId,
     npcId,
     result.dialogue,
-    stamp,
+    now,
     meta,
     channelKey,
   );
@@ -1976,7 +2004,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     clamp(Number(relationship.trust) + trustDelta),
     clamp(Number(relationship.respect) + respectDelta),
     summary.slice(0, 300),
-    stamp,
+    now,
     playerId,
     npcId,
   );
