@@ -34,7 +34,7 @@ export default function HomeScreen() {
       <Card className="accent">
         <div className="row between">
           <span className="section-label">Current objective</span>
-          <span className="pill">Day {state.save.day}</span>
+          <span className="pill">Day {state.save.day} · {clock(state.save.now)}</span>
         </div>
         <p style={{ fontWeight: 600, fontSize: 15.5 }}>{state.save.objective}</p>
         <div className="row" style={{ gap: 8 }}>

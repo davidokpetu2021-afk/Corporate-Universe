@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { fullDate, relativeTime, shortDate } from "../lib/format";
+import { clock, fullDate, relativeTime, shortDate } from "../lib/format";
 import { Card, Empty } from "./Bits";
 
 const NAV = [
@@ -28,7 +28,7 @@ export default function Layout() {
         <div className="brand">
           <span className="brand-mark">Corporate Universe</span>
           <span className="brand-sub">
-            {fullDate(state.save.now)} · Lekota · Day {state.save.day}
+            {fullDate(state.save.now)} · {clock(state.save.now)} · Lekota · Day {state.save.day}
           </span>
         </div>
         <button className="btn btn-sm btn-ghost" onClick={() => setTimeOpen(true)} aria-label="Advance time">
@@ -131,7 +131,7 @@ export default function Layout() {
               </div>
             </Card>
             <div className="row" style={{ gap: 8 }}>
-              {[1, 3, 7].map((d) => (
+              {[1].map((d) => (
                 <button
                   key={d}
                   className={`btn ${d === 1 ? "btn-accent" : ""} grow`}
