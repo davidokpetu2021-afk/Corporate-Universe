@@ -303,6 +303,7 @@ export interface Message {
   body: string;
   created_at: string;
   meta: string | null;
+  channel?: "phone" | "face_to_face";
 }
 
 export interface WorldEvent {

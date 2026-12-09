@@ -66,9 +66,14 @@ export default function PeopleScreen() {
                     <span className="small muted">{p.summary}</span>
                   </div>
                 ) : null}
-                <Link className="btn btn-sm" to={`/phone/messages/${p.npc_id}`}>
-                  Message {p.name.split(" ")[0]}
-                </Link>
+                <div className="row" style={{ gap: 8 }}>
+                  <Link className="btn btn-sm" to={`/phone/messages/${p.npc_id}`}>
+                    Message {p.name.split(" ")[0]}
+                  </Link>
+                  <Link className="btn btn-sm btn-ghost" to={`/people/talk/${p.npc_id}`}>
+                    Talk in person
+                  </Link>
+                </div>
               </div>
             ) : null}
           </Card>

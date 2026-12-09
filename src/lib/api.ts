@@ -44,11 +44,12 @@ export const api = {
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
-  sendMessage: (npcId: string, body: string) =>
+  sendMessage: (npcId: string, body: string, channel: "phone" | "face_to_face" = "phone") =>
     request<{ reply: string | null; fallback?: boolean; state: GameState }>("/api/messages", {
       playerKey: getPlayerKey(),
       npcId,
       body,
+      channel,
     }),
   applyToJob: (vacancyId: string) =>
     request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),

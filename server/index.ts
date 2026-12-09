@@ -91,7 +91,7 @@ app.post("/api/visit", (req, res) => {
 
 app.post("/api/messages", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = await sendMessage(player.id as string, req.body?.npcId, req.body?.body);
+  const result = await sendMessage(player.id as string, req.body?.npcId, req.body?.body, req.body?.channel);
   res.json({ ...result, state: getState(player.id as string) });
 }));
 

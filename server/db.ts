@@ -307,6 +307,8 @@ function ensureColumn(table: string, column: string, definition: string) {
 }
 
 ensureColumn("messages", "meta", "TEXT");
+ensureColumn("messages", "channel", "TEXT NOT NULL DEFAULT 'phone'");
+ensureColumn("saves", "last_seen_at", "TEXT");
 ensureColumn("applications", "interview_at", "TEXT");
 ensureColumn("applications", "interviewer_id", "TEXT");
 ensureColumn("applications", "fit_score", "INTEGER NOT NULL DEFAULT 0");

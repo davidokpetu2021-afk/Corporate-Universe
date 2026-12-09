@@ -75,6 +75,23 @@ function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown
 export const addDays = (iso: string, days: number) =>
   new Date(Date.parse(iso) + days * 86400_000).toISOString();
 
+// World time runs 6x real time. Advance the game clock by elapsed real time.
+export function tickPlayerTime(playerId: string): void {
+  const save = one("SELECT now, last_seen_at FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  const lastSeen = save.last_seen_at ? Date.parse(String(save.last_seen_at)) : Date.now();
+  const realElapsed = Date.now() - lastSeen;
+  if (realElapsed <= 0) {
+    run("UPDATE saves SET last_seen_at = ? WHERE player_id = ?", nowIso(), playerId);
+    return;
+  }
+  // Cap to 4 real hours to avoid huge jumps after inactivity.
+  const capped = Math.min(realElapsed, 4 * 3600 * 1000);
+  const gameElapsed = capped * 6;
+  const newNow = new Date(Date.parse(String(save.now)) + gameElapsed).toISOString();
+  run("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?", newNow, nowIso(), playerId);
+}
+
 export type Row = Record<string, unknown>;
 
 export function one(sql: string, ...params: unknown[]): Row | undefined {
@@ -383,13 +400,14 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     nowIso(),
   );
   run(
-    `INSERT INTO saves (id, player_id, world_id, now, day, objective, settings, save_version)
-     VALUES (?, ?, ?, ?, 1, ?, '{}', 1)`,
+    `INSERT INTO saves (id, player_id, world_id, now, day, objective, settings, save_version, last_seen_at)
+     VALUES (?, ?, ?, ?, 1, ?, '{}', 1, ?)`,
     randomUUID(),
     playerId,
     WORLD_ID,
     startTime,
     path.objective,
+    nowIso(),
   );
   run(
     `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire,
@@ -593,6 +611,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
 }
 
 export function getState(playerId: string) {
+  tickPlayerTime(playerId);
   const player = one("SELECT * FROM players WHERE id = ?", playerId)!;
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
@@ -856,6 +875,7 @@ const APPROACH: Record<string, { label: string; attributes: AttributeKey[]; qual
 };
 
 export function completeWorkTask(playerId: string, taskId: unknown, rawApproach: unknown) {
+  tickPlayerTime(playerId);
   const approachKey = typeof rawApproach === "string" ? rawApproach : "";
   const approach = APPROACH[approachKey];
   if (!approach) throw new GameError("Choose how you will do the task.");
@@ -1266,6 +1286,7 @@ const WORLD_EVENTS = [
 ];
 
 export function advanceTime(playerId: string, days: unknown): { now: string; days: number } {
+  tickPlayerTime(playerId);
   const requested = Number(days ?? 1);
   if (!Number.isInteger(requested) || requested < 1 || requested > 30) {
     throw new GameError("Advance between 1 and 30 days.");
@@ -1354,6 +1375,7 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
 }
 
 export function visitLocation(playerId: string, locationId: unknown) {
+  tickPlayerTime(playerId);
   const location = LOCATIONS.find((l) => l.id === locationId);
   if (!location) throw new GameError("Unknown location.");
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
@@ -1835,10 +1857,12 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
 // Messages (AI with scripted fallback)
 // ---------------------------------------------------------------------------
 
-export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown) {
+export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
   if (typeof npcId !== "string") throw new GameError("Choose a contact.");
+  tickPlayerTime(playerId);
   const body = typeof rawBody === "string" ? rawBody.trim() : "";
   if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
+  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
 
   const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
   const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
@@ -1851,21 +1875,21 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
      ORDER BY e.start_date DESC LIMIT 1`,
     playerId,
   );
-  const now = addHours(save.now as string, 1);
-  run("UPDATE saves SET now = ? WHERE player_id = ?", now, playerId);
+  const now = save.now as string;
 
   const stamp = nowIso();
   run(
-    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at) VALUES (?, ?, ?, 'player', ?, ?)`,
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'player', ?, ?, ?)`,
     randomUUID(),
     playerId,
     npcId,
     body,
     stamp,
+    channelKey,
   );
 
   const recent = many(
-    `SELECT sender, body FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 8`,
+    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 8`,
     playerId,
     npcId,
   ).reverse();
@@ -1900,7 +1924,10 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     },
     tie: (relationship.kind as string) ?? "colleague",
     moment: momentAt(now, character.location_id, npc.location_id),
-    recent: recent.map((m) => ({ sender: m.sender as string, body: m.body as string })),
+    recent: recent.map((m) => ({
+      sender: m.sender as string,
+      body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}`,
+    })),
     memories: memories.map((m) => m.summary as string),
   };
 
@@ -1928,13 +1955,14 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     fallback: result.provider === "scripted",
   });
   run(
-    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta) VALUES (?, ?, ?, 'npc', ?, ?, ?)`,
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?)`,
     randomUUID(),
     playerId,
     npcId,
     result.dialogue,
     stamp,
     meta,
+    channelKey,
   );
 
   // The server, not the model, decides the relationship change.

@@ -14,7 +14,7 @@ interface GameContextValue {
   createCharacter: (input: Record<string, unknown>) => Promise<void>;
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
-  sendMessage: (npcId: string, body: string) => Promise<void>;
+  sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
   submitInterview: (applicationId: string, answers: string[]) => Promise<string | null>;
   respondToOffer: (
@@ -126,7 +126,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendMessage = useCallback(
-    (npcId: string, body: string) => wrap("message", async () => (await api.sendMessage(npcId, body)).state),
+    (npcId: string, body: string, channel?: "phone" | "face_to_face") =>
+      wrap("message", async () => (await api.sendMessage(npcId, body, channel)).state),
     [wrap],
   );
 

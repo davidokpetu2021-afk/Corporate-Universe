@@ -6,7 +6,7 @@ import { clock, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MessageMeta } from "../../types";
 import { CompanyOps } from "../../components/Work";
 
-function parseMeta(raw: string | null): MessageMeta | null {
+export function parseMeta(raw: string | null): MessageMeta | null {
   if (!raw) return null;
   try {
     return JSON.parse(raw) as MessageMeta;
@@ -146,7 +146,9 @@ export function MessageThread() {
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const thread = useMemo(
-    () => state.messages.filter((m) => m.npc_id === npcId).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
+    () => state.messages
+      .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone")
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
     [state.messages, npcId],
   );
 
@@ -227,7 +229,7 @@ export function MessageThread() {
         </button>
       </div>
       <p className="small muted">
-        1 hour passes per message. The server owns money and roles. Chat can suggest an action, but cannot complete
+        Time no longer moves per message. The server owns money and roles. Chat can suggest an action, but cannot complete
         one.
       </p>
     </div>
