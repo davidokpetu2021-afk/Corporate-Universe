@@ -5,7 +5,7 @@ import type { GameConfig, GameState } from "../types";
 interface GameContextValue {
   config: GameConfig | null;
   state: GameState | null;
-  syncedAt: number;
+  liveNow: string;
   loading: boolean;
   busy: string | null;
   error: string | null;
@@ -45,6 +45,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
+  const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
     const on = () => setOffline(false);
@@ -62,6 +63,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (state) setSyncedAt(Date.now());
   }, [state]);
+
+  // Keep one live 6x clock for the whole app. Single interval, single source.
+  useEffect(() => {
+    if (!state) return;
+    const update = () =>
+      setLiveNow(new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString());
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [state, syncedAt]);
 
   // Periodically sync with the server so the clock and world events advance
   // even while the player is not actively doing something.
@@ -298,7 +309,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     () => ({
       config,
       state,
-      syncedAt,
+      liveNow,
       loading,
       busy,
       error,
@@ -324,7 +335,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       config,
       state,
-      syncedAt,
+      liveNow,
       loading,
       busy,
       error,

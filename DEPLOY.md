@@ -45,7 +45,7 @@ The app uses one machine, one volume and SQLite. Do not scale this app to more t
    `GOOGLE_API_KEY`; the server then uses Google's OpenAI-compatible endpoint with model
    `gemini-3.5-flash-lite` unless you set `AI_MODEL`.
 
-   Optional: `AI_BASE_URL` for an OpenAI-compatible provider, and `AI_MAX_MESSAGES_PER_HOUR` (default 30).
+   Optional: `AI_BASE_URL` for an OpenAI-compatible provider, and `AI_MAX_MESSAGES_PER_HOUR` (default 120).
 
    Check a live reply from a machine that has the key:
 

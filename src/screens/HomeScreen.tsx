@@ -1,5 +1,4 @@
 import { Link } from "react-router-dom";
-import { useEffect, useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, PageHead, SectionLabel, Meter } from "../components/Bits";
 import { clock, gameDay, naira, relativeTime, shortDate } from "../lib/format";
@@ -9,13 +8,7 @@ const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Go
 
 export default function HomeScreen() {
   const state = useGameState();
-  const { eat, busy, syncedAt } = useGame();
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
-  const liveNow = new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString();
+  const { eat, busy, liveNow } = useGame();
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
   const nextEvents = state.calendar
