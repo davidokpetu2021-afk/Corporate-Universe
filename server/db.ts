@@ -323,6 +323,8 @@ ensureColumn("employments", "last_review_at", "TEXT");
 ensureColumn("work_tasks", "score", "INTEGER");
 ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
+ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
 
 export function resetPlayerData(playerId: string) {
   const tables = [

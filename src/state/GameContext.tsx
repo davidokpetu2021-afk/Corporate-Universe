@@ -14,6 +14,7 @@ interface GameContextValue {
   createCharacter: (input: Record<string, unknown>) => Promise<void>;
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
+  eat: () => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
   submitInterview: (applicationId: string, answers: string[]) => Promise<string | null>;
@@ -119,6 +120,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       return result.summary;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const eat = useCallback(async () => {
+    setBusy("eat");
+    setError(null);
+    try {
+      const result = await api.eat();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The meal did not go through.");
       return null;
     } finally {
       setBusy(null);
@@ -273,6 +289,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
+      eat,
       sendMessage,
       applyToJob,
       submitInterview,
@@ -296,6 +313,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
+      eat,
       sendMessage,
       applyToJob,
       submitInterview,

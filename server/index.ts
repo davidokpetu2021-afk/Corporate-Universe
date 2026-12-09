@@ -6,6 +6,7 @@ import {
   advanceTime,
   applyToVacancy,
   completeWorkTask,
+  eatMeal,
   createCharacter,
   createPlayerPost,
   getState,
@@ -87,6 +88,12 @@ app.post("/api/visit", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = visitLocation(player.id as string, req.body?.locationId);
   res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/eat", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = eatMeal(player.id as string);
+  res.json(result);
 });
 
 app.post("/api/messages", asyncRoute(async (req, res) => {

@@ -58,6 +58,13 @@ function locationName(id: unknown): string {
   return LOCATIONS.find((l) => l.id === id)?.name ?? "the city";
 }
 
+// Base transport fare between two locations. Conditions and weather can modify
+// this later; for now it is a simple zone-based flat fare.
+function transportFare(fromId: unknown, toId: unknown): number {
+  if (!fromId || fromId === toId) return 0;
+  return 2500;
+}
+
 /** Clock, weekday, place and work-hours state at one game moment. */
 function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown) {
   const date = new Date(iso);
@@ -924,7 +931,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
   const difficulty = Number(task.difficulty);
   const late = Date.parse(String(task.due_at)) < Date.parse(String(one("SELECT now FROM saves WHERE player_id = ?", playerId)!.now));
-  const score = clamp(45 + approach.quality * 2 + (needed - 45) * 0.7 - difficulty * 4 + Math.random() * 12, 5, 99);
+  const lowEnergy = Number(character.energy ?? 100) < 30;
+  const score = clamp(45 + approach.quality * 2 + (needed - 45) * 0.7 - difficulty * 4 + (lowEnergy ? -8 : 0) + Math.random() * 12, 5, 99);
   const success = score >= 50;
   const stamp = nowIso();
 
@@ -943,7 +951,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     clamp(Number(employment.performance) + performanceDelta - (late ? 2 : 0)),
     employment.id,
   );
-  run("UPDATE characters SET xp = xp + ? WHERE player_id = ?", success ? 12 : 4, playerId);
+  run("UPDATE characters SET xp = xp + ?, energy = ? WHERE player_id = ?", success ? 12 : 4, Math.max(0, Number(character.energy ?? 100) - 10), playerId);
 
   let bonus = 0;
   if (success && score >= 85) {
@@ -1409,9 +1417,33 @@ export function visitLocation(playerId: string, locationId: unknown) {
   if (!location) throw new GameError("Unknown location.");
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT location_id, energy, hunger FROM characters WHERE player_id = ?", playerId)!;
+  const fromId = character.location_id;
+  const fare = transportFare(fromId, location.id);
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (fare > 0 && personalAccount) {
+    if (ledgerBalance(playerId, personalAccount.id as string) < fare) {
+      throw new GameError("You cannot afford the transport fare.");
+    }
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -fare,
+      type: "transport",
+      description: `Transport to ${location.name}`,
+      reference: `transport-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
   const now = addHours(save.now as string, 2);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
-  run("UPDATE characters SET location_id = ? WHERE player_id = ?", location.id, playerId);
+  run(
+    "UPDATE characters SET location_id = ?, energy = ?, hunger = ? WHERE player_id = ?",
+    location.id,
+    Math.max(0, Number(character.energy ?? 100) - 5),
+    Math.min(100, Number(character.hunger ?? 0) + 5),
+    playerId,
+  );
 
   const tone: Record<string, string> = {
     "crown-district": "You spend two hours in the lobby. Two meetings run late, one recruiter takes your name.",
@@ -1427,6 +1459,40 @@ export function visitLocation(playerId: string, locationId: unknown) {
   const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
   notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
   return { now, summary };
+}
+
+export function eatMeal(playerId: string) {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT energy, hunger FROM characters WHERE player_id = ?", playerId)!;
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const cost = 3000;
+  if (personalAccount && ledgerBalance(playerId, personalAccount.id as string) < cost) {
+    throw new GameError("You cannot afford a meal.");
+  }
+  if (personalAccount) {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -cost,
+      type: "food",
+      description: "Meal",
+      reference: `meal-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
+  const now = addHours(save.now as string, 1);
+  run(
+    "UPDATE characters SET energy = ?, hunger = ? WHERE player_id = ?",
+    Math.min(100, Number(character.energy ?? 100) + 40),
+    Math.max(0, Number(character.hunger ?? 0) - 40),
+    playerId,
+  );
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  const eventId = recordEvent(playerId, "life.ate", { cost }, "player_action");
+  notify(playerId, "world", "Meal", "You ate and recovered energy.", eventId);
+  return { message: "You ate. Energy recovered.", state: getState(playerId) };
 }
 
 // ---------------------------------------------------------------------------

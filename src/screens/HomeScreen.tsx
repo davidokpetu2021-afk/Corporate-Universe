@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useGameState } from "../state/GameContext";
+import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, PageHead, SectionLabel, Meter } from "../components/Bits";
 import { clock, naira, relativeTime, shortDate } from "../lib/format";
 import { WorkTasks } from "../components/Work";
@@ -8,6 +8,7 @@ const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Go
 
 export default function HomeScreen() {
   const state = useGameState();
+  const { eat, busy } = useGame();
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
   const nextEvents = state.calendar
@@ -36,10 +37,14 @@ export default function HomeScreen() {
           <span className="pill">Day {state.save.day} · {clock(state.save.now)}</span>
         </div>
         <p style={{ fontWeight: 600, fontSize: 15.5 }}>{state.save.objective}</p>
+        <Meter label="Energy" value={state.character.energy ?? 100} />
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-accent grow" to="/phone">
             Phone
           </Link>
+          <button className="btn grow" disabled={busy !== null} onClick={() => void eat()}>
+            {busy === "eat" ? "Eating…" : "Eat (₦3,000)"}
+          </button>
         </div>
       </Card>
 

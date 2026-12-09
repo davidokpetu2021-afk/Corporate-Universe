@@ -124,6 +124,8 @@ export interface Character {
   professionalism: number;
   location_id: string;
   xp: number;
+  energy?: number;
+  hunger?: number;
 }
 
 export interface Account {
