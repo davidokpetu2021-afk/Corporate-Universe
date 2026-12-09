@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { clock, fullDate, relativeTime, shortDate } from "../lib/format";
-import { Card, Empty } from "./Bits";
+import { clock, fullDate, relativeTime } from "../lib/format";
+import { Empty } from "./Bits";
 
 const NAV = [
   { to: "/", label: "Home", icon: "⌂", end: true },
@@ -13,9 +13,8 @@ const NAV = [
 ];
 
 export default function Layout() {
-  const { state, advanceTime, busy, error, clearError, markRead } = useGame();
+  const { state, error, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
-  const [timeOpen, setTimeOpen] = useState(false);
   const location = useLocation();
 
   if (!state) return null;
@@ -31,9 +30,6 @@ export default function Layout() {
             {fullDate(state.save.now)} · {clock(state.save.now)} · Lekota · Day {state.save.day}
           </span>
         </div>
-        <button className="btn btn-sm btn-ghost" onClick={() => setTimeOpen(true)} aria-label="Advance time">
-          ⏱
-        </button>
         <button
           className="btn btn-sm btn-ghost"
           onClick={() => {
@@ -111,46 +107,6 @@ export default function Layout() {
         </div>
       ) : null}
 
-      {timeOpen ? (
-        <div className="sheet-backdrop" onClick={() => setTimeOpen(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <h3 className="card-title">Advance time</h3>
-            <p className="card-text">
-              Salary, rent, deadlines and city news resolve when time moves. Today is {shortDate(state.save.now)}.
-            </p>
-            <Card>
-              <div className="row between small">
-                <span className="muted">Upcoming</span>
-                <span>{state.calendar.filter((e) => e.status === "scheduled").length} scheduled</span>
-              </div>
-              <div className="row between small">
-                <span className="muted">Objective</span>
-                <span className="truncate" style={{ maxWidth: "65%" }}>
-                  {state.save.objective}
-                </span>
-              </div>
-            </Card>
-            <div className="row" style={{ gap: 8 }}>
-              {[1].map((d) => (
-                <button
-                  key={d}
-                  className={`btn ${d === 1 ? "btn-accent" : ""} grow`}
-                  disabled={busy !== null}
-                  onClick={async () => {
-                    setTimeOpen(false);
-                    await advanceTime(d);
-                  }}
-                >
-                  {d} day{d > 1 ? "s" : ""}
-                </button>
-              ))}
-            </div>
-            <button className="btn btn-ghost btn-block" onClick={() => setTimeOpen(false)}>
-              Stay on this day
-            </button>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
