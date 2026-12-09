@@ -112,7 +112,7 @@ export function MessagesApp() {
       <p className="small muted">
         {config?.aiAvailable
           ? "Replies use AI with memory. The server checks every reply. Chat cannot move money or change a role."
-          : "Replies are scripted because no AI key is set. Add AI_API_KEY on the server to turn on AI dialogue."}
+          : "AI is unavailable. Chats stay quiet until the server has an AI key."}
       </p>
       {threads.map(({ rel, last, count }) => (
         <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card">
