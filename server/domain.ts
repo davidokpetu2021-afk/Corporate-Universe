@@ -1527,6 +1527,53 @@ function processDay(playerId: string, now: string, i: number) {
     addPost(playerId, pick.source, "News account", pick.body, eventId, now);
     if (Math.random() < 0.5) notify(playerId, "newswire", pick.title, pick.body, eventId);
   }
+
+  // Part 2 (relationships): trust and respect drift toward baseline when there
+  // has been no contact for a week, so relationships need upkeep.
+  const relationships = many("SELECT * FROM relationships WHERE player_id = ?", playerId);
+  for (const rel of relationships) {
+    const updatedMs = Date.parse(String(rel.updated_at ?? now));
+    const daysSince = Number.isFinite(updatedMs) ? (Date.parse(now) - updatedMs) / 86400_000 : 0;
+    if (daysSince < 7) continue;
+    const trust = Number(rel.trust);
+    const respect = Number(rel.respect);
+    const newTrust = trust > 50 ? trust - 1 : trust < 50 ? trust + 1 : trust;
+    const newRespect = respect > 50 ? respect - 1 : respect < 50 ? respect + 1 : respect;
+    if (newTrust !== trust || newRespect !== respect) {
+      run(
+        "UPDATE relationships SET trust = ?, respect = ? WHERE player_id = ? AND npc_id = ?",
+        newTrust,
+        newRespect,
+        playerId,
+        rel.npc_id,
+      );
+    }
+  }
+
+  // Keep memory stores bounded: retain the 12 most important memories per NPC.
+  const memoryNpcs = many("SELECT DISTINCT npc_id FROM memories WHERE player_id = ?", playerId);
+  for (const row of memoryNpcs) {
+    const all = many(
+      "SELECT id FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC",
+      playerId,
+      row.npc_id,
+    );
+    for (const stale of all.slice(12)) {
+      run("DELETE FROM memories WHERE id = ?", stale.id);
+    }
+  }
+
+  // An occasional check-in from someone the player is close to. No scripted reply.
+  if (Math.random() < 0.15) {
+    const warm = relationships.filter((r) => Number(r.trust) >= 60);
+    if (warm.length > 0) {
+      const pick = warm[Math.floor(Math.random() * warm.length)];
+      const npc = one("SELECT name FROM npcs WHERE id = ?", pick.npc_id);
+      if (npc) {
+        notify(playerId, "messages", String(npc.name), `${npc.name} sent you a short note.`, null);
+      }
+    }
+  }
 }
 
 export function advanceTime(playerId: string, days: unknown): { now: string; days: number } {
