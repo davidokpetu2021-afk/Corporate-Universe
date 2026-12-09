@@ -21,7 +21,7 @@ export default function LocationScreen() {
     );
   }
 
-  const nearbyPeople = state.relationships.filter((r) => r.location_id === location.id);
+  const nearbyPeople = state.relationships.filter((r) => r.current_location === location.id);
   const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
@@ -67,7 +67,7 @@ export default function LocationScreen() {
               <button
                 key={p.id}
                 className="list-item"
-                onClick={() => navigate(`/phone/messages/${p.npc_id}`)}
+                onClick={() => navigate(`/people/talk/${p.npc_id}`)}
               >
                 <div className="grow col">
                   <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>

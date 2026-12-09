@@ -709,7 +709,7 @@ export function getState(playerId: string) {
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
-  ).map((r: any) => ({ ...r, current_location: npcLocationAt(r.npc_id, now) }));
+  ).map((r: any) => ({ ...r, current_location: npcLocationAt(r.npc_id, save.now as string) }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
     playerId,
@@ -1615,7 +1615,12 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
 
 export function visitLocation(playerId: string, locationId: unknown) {
   tickPlayerTime(playerId);
-  const location = LOCATIONS.find((l) => l.id === locationId);
+  const hour = new Date((one("SELECT now FROM saves WHERE player_id = ?", playerId) as any)?.now ?? new Date().toISOString()).getUTCHours();
+  let targetId = locationId;
+  if ((hour < 8 || hour >= 18) && locationId !== "palm-heights") {
+    targetId = "palm-heights";
+  }
+  const location = LOCATIONS.find((l) => l.id === targetId);
   if (!location) throw new GameError("Unknown location.");
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
