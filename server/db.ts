@@ -325,6 +325,8 @@ ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
 ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
 ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("characters", "home_neighbourhood", "TEXT NOT NULL DEFAULT 'new-market-gardens'");
+ensureColumn("npcs", "neighbourhood_id", "TEXT NOT NULL DEFAULT 'new-market-gardens'");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS loans (

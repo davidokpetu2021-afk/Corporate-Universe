@@ -19,6 +19,7 @@ import {
   COMPANIES,
   DISTRICTS,
   LOCATIONS,
+  NEIGHBOURHOODS,
   NPCS,
   PERSONALITIES,
   START_TIME,
@@ -61,6 +62,19 @@ function locationName(id: unknown): string {
 
 // Transport fare by district distance, per the city geography spec (paid transport,
 // longer journeys and route changes cost more).
+const RENT_BY_BAND: Record<string, number> = {
+  premium: 150000,
+  high: 120000,
+  mid: 85000,
+  low: 50000,
+};
+
+function rentForNeighbourhood(id: unknown): { amount: number; name: string } {
+  const n = NEIGHBOURHOODS.find((x) => x.id === id);
+  const band = n?.rentBand ?? "mid";
+  return { amount: RENT_BY_BAND[band] ?? 85000, name: n?.name ?? "Palm Heights" };
+}
+
 function districtOf(locationId: unknown): string | null {
   const loc = LOCATIONS.find((l) => l.id === locationId);
   return loc?.districtId ?? null;
@@ -541,8 +555,8 @@ function seedStaticWorld() {
   }
   for (const n of NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -552,7 +566,9 @@ function seedStaticWorld() {
       n.bio,
       n.locationId,
       n.knows,
+      n.neighbourhoodId,
     );
+    run(`UPDATE npcs SET neighbourhood_id = ? WHERE id = ?`, n.neighbourhoodId, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -671,8 +687,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   );
   run(
     `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire,
-      intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, xp)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'palm-heights', 0)`,
+      intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, home_neighbourhood, xp)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'palm-heights', 'new-market-gardens', 0)`,
     characterId,
     playerId,
     firstName,
@@ -898,6 +914,7 @@ export function getState(playerId: string) {
     ...r,
     current_location: npcLocationAt(r, save.now as string),
     current_activity: npcActivityAt(r, save.now as string),
+    neighbourhood_id: (r.neighbourhood_id as string) ?? null,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
@@ -1633,31 +1650,33 @@ function processDay(playerId: string, now: string, i: number) {
   if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
 
   if (personalAccount && dayOfMonth === 1) {
-    const rent = 85000;
+    const homeNb = (character.home_neighbourhood as string) || "new-market-gardens";
+    const rentInfo = rentForNeighbourhood(homeNb);
+    const rent = rentInfo.amount;
     try {
       postTransaction({
         playerId,
         accountId: personalAccount.id as string,
         amount: -rent,
         type: "rent",
-        description: "Monthly rent - Palm Heights flat",
+        description: `Monthly rent - ${rentInfo.name}`,
         reference: `rent-${now.slice(0, 7)}`,
         timestamp: now,
         idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
       });
-      notify(playerId, "bank", "Rent paid", "₦85,000 debited for Palm Heights.", null);
+      notify(playerId, "bank", "Rent paid", `₦${rent.toLocaleString()} debited for ${rentInfo.name}.`, null);
     } catch {
-      notify(playerId, "bank", "Rent failed", "Your wallet could not cover the ₦85,000 rent. Sort this out.", null);
+      notify(playerId, "bank", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Sort this out.`, null);
     }
     const nextRentDate = nextMonthSameDay(now, 1);
-    if (!calendarEventExists(playerId, "Rent due - Palm Heights", nextRentDate)) {
+    if (!calendarEventExists(playerId, `Rent due - ${rentInfo.name}`, nextRentDate)) {
       run(
         `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
          VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
         randomUUID(),
         playerId,
-        "Rent due - Palm Heights",
-        "Monthly rent of ₦85,000 for the Palm Heights flat.",
+        `Rent due - ${rentInfo.name}`,
+        `Monthly rent of ₦${rent.toLocaleString()} for ${rentInfo.name}.`,
         nextRentDate,
         nextRentDate,
       );

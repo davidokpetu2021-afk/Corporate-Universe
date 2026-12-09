@@ -166,6 +166,16 @@ export interface DistrictDef {
   primaryDestinations: string[];
 }
 
+export interface NeighbourhoodDef {
+  id: string;
+  name: string;
+  districtId: string;
+  character: string;
+  capacity: number;
+  occupiedResidents: number;
+  rentBand: "premium" | "high" | "mid" | "low";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -200,6 +210,15 @@ export const DISTRICTS: DistrictDef[] = [
   { id: "industrial-logistics", name: "Industrial & Logistics District", identity: "Warehousing, production and distribution.", primaryDestinations: ["Factories", "depots", "warehouses", "logistics yards", "workshops", "freight access"] },
   { id: "civic-institutional", name: "Civic & Institutional District", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
   { id: "waterfront-sports", name: "Waterfront, Sports & Hospitality District", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
+];
+
+export const NEIGHBOURHOODS: NeighbourhoodDef[] = [
+  { id: "cedar-heights", name: "Cedar Heights", districtId: "high-income-residential", character: "Gated estates, detached houses, premium duplexes, luxury apartments.", capacity: 110, occupiedResidents: 100, rentBand: "premium" },
+  { id: "palm-grove-estate", name: "Palm Grove Estate", districtId: "high-income-residential", character: "Planned family estate, terraces, semi-detached homes, apartment blocks.", capacity: 155, occupiedResidents: 140, rentBand: "high" },
+  { id: "new-market-gardens", name: "New Market Gardens", districtId: "middle-income-residential", character: "Mixed apartments, terraces, modest detached houses, family compounds.", capacity: 285, occupiedResidents: 260, rentBand: "mid" },
+  { id: "unity-park", name: "Unity Park", districtId: "middle-income-residential", character: "Older and newer apartment blocks, affordable family homes, walkable streets.", capacity: 265, occupiedResidents: 240, rentBand: "mid" },
+  { id: "railway-quarters", name: "Railway Quarters", districtId: "high-density-residential", character: "Compact walk-up flats, shared compounds, room rentals, workshops.", capacity: 265, occupiedResidents: 240, rentBand: "low" },
+  { id: "riverside-community", name: "Riverside Community", districtId: "high-density-residential", character: "Dense mixed housing, subdivided properties, low-cost rentals.", capacity: 240, occupiedResidents: 220, rentBand: "low" },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -407,6 +426,7 @@ export interface NpcSeed {
   personality: string;
   bio: string;
   locationId: string;
+  neighbourhoodId: string;
   knows: string;
   base: {
     trust: number;
@@ -429,6 +449,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Prefers process, distrusts shortcuts, remembers promises.",
     bio: "Ran HR for two banks before Meridian. Reads files before meetings and expects you to do the same.",
     locationId: "vault-quarter",
+    neighbourhoodId: "palm-grove-estate",
     knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
     base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
   },
@@ -441,6 +462,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Fast, impatient, rewards delivery over status.",
     bio: "Built Orbit's payments platform. Openly recruiting people who can ship.",
     locationId: "crown-district",
+    neighbourhoodId: "cedar-heights",
     knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
     base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
   },
@@ -453,6 +475,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Warm, watchful, keeps a mental ledger of favours.",
     bio: "Your closest colleague at Meridian. Knows every corridor rumour first.",
     locationId: "vault-quarter",
+    neighbourhoodId: "new-market-gardens",
     knows: "Office gossip, client complaints, who is leaving and why.",
     base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
   },
@@ -465,6 +488,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Sharp, competitive, protects her deal flow.",
     bio: "Runs numbers for Halcyon's investment committee. Sees you as competition.",
     locationId: "crown-district",
+    neighbourhoodId: "cedar-heights",
     knows: "Valuations, deal terms, which companies are quietly for sale.",
     base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
   },
@@ -477,6 +501,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Courtly, indirect, decides long before the meeting starts.",
     bio: "Thirty years in energy. Sponsors one young professional every year.",
     locationId: "summit-centre",
+    neighbourhoodId: "cedar-heights",
     knows: "Board politics, government access, capital allocation across the group.",
     base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
   },
@@ -489,6 +514,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Hustler's optimism, thin margins, always open to a deal.",
     bio: "Supplies Adunni Retail and wants a bigger contract. Useful ally, unreliable payer.",
     locationId: "market-row",
+    neighbourhoodId: "railway-quarters",
     knows: "Supplier prices, retail payment terms and who owes whom.",
     base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
   },
@@ -501,6 +527,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Transactional, well connected, charges for access.",
     bio: "Places mid-level managers across the city. Knows every open role before it is posted.",
     locationId: "summit-centre",
+    neighbourhoodId: "palm-grove-estate",
     knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
     base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
   },
@@ -513,6 +540,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Loyal, blunt, jokes when things get heavy.",
     bio: "Grew up on the same street as you in Lekota. Freelance designer, always short on rent, never on stories.",
     locationId: "market-row",
+    neighbourhoodId: "railway-quarters",
     knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
     base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
   },
@@ -525,6 +553,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Steady, warm, notices when you are pretending to be fine.",
     bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
     locationId: "palm-heights",
+    neighbourhoodId: "unity-park",
     knows: "Household money, your moods, family plans and the promises you made at dinner.",
     base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
   },
@@ -537,6 +566,7 @@ export const NPCS: NpcSeed[] = [
     personality: "Rule-bound, tired, will help you if the paperwork is correct.",
     bio: "Approves company filings and permit applications at Civic Square.",
     locationId: "civic-square",
+    neighbourhoodId: "unity-park",
     knows: "Filing requirements, licence delays, which tenders are real.",
     base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
   },

@@ -12,6 +12,7 @@ export default function ProfileScreen() {
   const background = config?.backgrounds.find((b) => b.id === c.background);
   const personality = config?.personalities.find((p) => p.id === c.personality);
   const path = config?.startPaths.find((p) => p.id === c.start_path);
+  const homeNb = config?.neighbourhoods?.find((n) => n.id === c.home_neighbourhood);
 
   return (
     <div className="page">
@@ -44,6 +45,10 @@ export default function ProfileScreen() {
         <div className="row between small">
           <span className="muted">Attire</span>
           <span>{c.attire}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Home</span>
+          <span>{homeNb?.name ?? "New Market Gardens"}</span>
         </div>
       </Card>
 

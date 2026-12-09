@@ -61,6 +61,16 @@ export interface DistrictDef {
   primaryDestinations: string[];
 }
 
+export interface NeighbourhoodDef {
+  id: string;
+  name: string;
+  districtId: string;
+  character: string;
+  capacity: number;
+  occupiedResidents: number;
+  rentBand: "premium" | "high" | "mid" | "low";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -105,6 +115,7 @@ export interface GameConfig {
   startPaths: PathDef[];
   locations: LocationDef[];
   districts?: DistrictDef[];
+  neighbourhoods?: NeighbourhoodDef[];
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
@@ -149,6 +160,7 @@ export interface Character {
   discipline: number;
   professionalism: number;
   location_id: string;
+  home_neighbourhood?: string;
   xp: number;
   energy?: number;
   hunger?: number;
@@ -203,6 +215,7 @@ export interface Relationship {
   personality: string;
   bio: string;
   location_id: string;
+  neighbourhood_id?: string;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
