@@ -1615,15 +1615,12 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
 
 export function visitLocation(playerId: string, locationId: unknown) {
   tickPlayerTime(playerId);
-  const hour = new Date((one("SELECT now FROM saves WHERE player_id = ?", playerId) as any)?.now ?? new Date().toISOString()).getUTCHours();
-  let targetId = locationId;
-  if ((hour < 8 || hour >= 18) && locationId !== "palm-heights") {
-    targetId = "palm-heights";
-  }
-  const location = LOCATIONS.find((l) => l.id === targetId);
-  if (!location) throw new GameError("Unknown location.");
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
+  const hour = new Date(save.now as string).getUTCHours();
+  const targetId = (hour < 8 || hour >= 18) && locationId !== "palm-heights" ? "palm-heights" : locationId;
+  const location = LOCATIONS.find((l) => l.id === targetId);
+  if (!location) throw new GameError("Unknown location.");
   const character = one("SELECT location_id, energy, hunger FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
   const fare = transportFare(fromId, location.id);

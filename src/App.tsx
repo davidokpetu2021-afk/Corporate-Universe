@@ -6,6 +6,7 @@ import WorldScreen from "./screens/WorldScreen";
 import LocationScreen from "./screens/LocationScreen";
 import CareerScreen from "./screens/CareerScreen";
 import MoreScreen from "./screens/MoreScreen";
+import NotificationsScreen from "./screens/NotificationsScreen";
 import PeopleScreen from "./screens/PeopleScreen";
 import TalkScreen from "./screens/TalkScreen";
 import FinanceScreen from "./screens/FinanceScreen";
@@ -49,6 +50,7 @@ function Root() {
         <Route path="world/:locationId" element={<LocationScreen />} />
         <Route path="career" element={<CareerScreen />} />
         <Route path="more" element={<MoreScreen />} />
+        <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="people" element={<PeopleScreen />} />
         <Route path="people/talk/:npcId" element={<TalkScreen />} />
         <Route path="finance" element={<FinanceScreen />} />
