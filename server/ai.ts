@@ -31,6 +31,8 @@ export interface AiContext {
   };
   recent: { sender: string; body: string }[];
   memories: string[];
+  // Where this conversation happens. Phone and face-to-face share memory but differ in tone.
+  channel?: "phone" | "face_to_face";
 }
 
 export interface ProposedAction {
@@ -196,7 +198,9 @@ function systemPrompt(ctx: AiContext): string {
       : "You have no strong memories of this player yet.",
     "Rules:",
     "- Stay in character. Reply in clear English, at most 90 words. Do not use markdown lists.",
-    "- Answer the message in front of you and nothing else. It is a phone chat, not a meeting. Do not reopen earlier topics, quote old messages or summarize what was already said.",
+    ctx.channel === "face_to_face"
+      ? "- Answer the message in front of you and nothing else. You are speaking in person, face to face. Keep it direct and grounded in the shared space. Do not reopen earlier topics, quote old messages or summarize what was already said."
+      : "- Answer the message in front of you and nothing else. It is a phone chat, not a meeting. Do not reopen earlier topics, quote old messages or summarize what was already said.",
     "- Ask at most one question, and only when this person would truly need the answer. If no question is needed, close the reply and stop. Never chain questions to keep the talk going.",
     "- Let the time of day, your location and your own work shape the reply. Mention these only when they matter to what you say, not as a greeting formula.",
     "- Do not offer a call, meeting or next step unless the player asked for one and it fits your role.",

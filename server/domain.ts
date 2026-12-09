@@ -65,6 +65,18 @@ function transportFare(fromId: unknown, toId: unknown): number {
   return 2500;
 }
 
+// NPCs move through the day: at their workplace during office hours, at home otherwise.
+function npcLocationAt(npc: Row, iso: string): string {
+  const date = new Date(iso);
+  const hour = date.getUTCHours();
+  const day = date.getUTCDay();
+  const base = (npc.location_id as string) || "vault-quarter";
+  const isWeekend = day === 0 || day === 6;
+  if (isWeekend) return "palm-heights";
+  if (hour >= 8 && hour < 18) return base;
+  return "palm-heights";
+}
+
 /** Clock, weekday, place and work-hours state at one game moment. */
 function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown) {
   const date = new Date(iso);
@@ -1323,9 +1335,23 @@ const WORLD_EVENTS = [
   { title: "Bastion Construction faces a labour dispute", source: "NewsWire", body: "Two sites slow down. Contract penalties are possible." },
 ];
 
+function nextMonthSameDay(iso: string, targetDay: number): string {
+  const d = new Date(iso);
+  let y = d.getUTCFullYear();
+  let m = d.getUTCMonth() + 1;
+  if (m > 11) {
+    m = 0;
+    y += 1;
+  }
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const day = Math.min(targetDay, lastDay);
+  return new Date(Date.UTC(y, m, day, 9, 0, 0)).toISOString();
+}
+
 function processDay(playerId: string, now: string, i: number) {
   const date = new Date(now);
   const dayOfMonth = date.getUTCDate();
+  const month = date.getUTCMonth();
   const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const employment = activeEmployment(playerId);
 
@@ -1341,6 +1367,17 @@ function processDay(playerId: string, now: string, i: number) {
       idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
     });
     notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
+    // Schedule the next salary day so it shows in the calendar.
+    run(
+      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+       VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+      randomUUID(),
+      playerId,
+      `Salary day - ${employment.role}`,
+      `Monthly salary of ₦${Number(employment.salary).toLocaleString("en-NG")} is paid on the 25th.`,
+      nextMonthSameDay(now, 25),
+      nextMonthSameDay(now, 25),
+    );
   }
 
   // Work tasks appear while employed, and late tasks cost performance.
@@ -1366,7 +1403,63 @@ function processDay(playerId: string, now: string, i: number) {
     } catch {
       notify(playerId, "bank", "Rent failed", "Your wallet could not cover the ₦85,000 rent. Sort this out.", null);
     }
+    run(
+      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+       VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+      randomUUID(),
+      playerId,
+      "Rent due - Palm Heights",
+      "Monthly rent of ₦85,000 for the Palm Heights flat.",
+      nextMonthSameDay(now, 1),
+      nextMonthSameDay(now, 1),
+    );
   }
+
+  // Recurring corporate deadlines: quarterly AGM, annual tax filing.
+  if (dayOfMonth === 1 && (month === 0 || month === 3 || month === 6 || month === 9)) {
+    const quarter = Math.floor(month / 3) + 1;
+    const agmDate = addDays(now, 14);
+    run(
+      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+       VALUES (?, ?, 'meeting', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
+      randomUUID(),
+      playerId,
+      `AGM - Q${quarter}`,
+      "Annual general meeting. Review performance, budgets and board questions.",
+      agmDate,
+      agmDate,
+    );
+    notify(playerId, "calendar", `AGM scheduled - Q${quarter}`, "The annual general meeting is in two weeks.", null);
+  }
+  if (dayOfMonth === 1 && month === 2) {
+    const taxDate = addDays(now, 30);
+    run(
+      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+       VALUES (?, ?, 'deadline', ?, ?, ?, ?, NULL, 'scheduled')`,
+      randomUUID(),
+      playerId,
+      "Tax filing deadline",
+      "File the annual tax return. Late filing draws penalties.",
+      taxDate,
+      taxDate,
+    );
+    notify(playerId, "mail", "Tax deadline set", "Your annual tax filing is due in 30 days.", null);
+  }
+
+  // Keep overdue items current as the clock moves.
+  run(
+    `UPDATE calendar_events SET status = 'overdue'
+     WHERE player_id = ? AND status = 'scheduled' AND deadline IS NOT NULL AND deadline < ?`,
+    playerId,
+    now,
+  );
+  run(
+    `UPDATE applications SET status = 'expired', updated_at = ?
+     WHERE player_id = ? AND status = 'offered' AND offer_expires_at IS NOT NULL AND offer_expires_at < ?`,
+    now,
+    playerId,
+    now,
+  );
 
   if (i % 3 === 1) {
     const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
@@ -2017,7 +2110,8 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
       rivalry: Number(relationship.rivalry),
     },
     tie: (relationship.kind as string) ?? "colleague",
-    moment: momentAt(now, character.location_id, npc.location_id),
+    moment: momentAt(now, character.location_id, npcLocationAt(npc, now)),
+    channel: channelKey,
     recent: recent.map((m) => ({
       sender: m.sender as string,
       body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}`,
