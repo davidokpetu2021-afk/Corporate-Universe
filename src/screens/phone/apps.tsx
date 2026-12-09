@@ -183,7 +183,7 @@ export function MessageThread() {
         </div>
         <p className="small muted">{rel.knowledge_scope}</p>
         <span className="small" style={{ color: "var(--muted-2)" }}>
-          {config?.aiAvailable ? "AI dialogue with memory" : "Scripted dialogue · AI key not set"}
+          {config?.aiAvailable ? "AI dialogue with memory" : "AI unavailable · messages stay quiet"}
         </span>
       </Card>
 

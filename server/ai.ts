@@ -75,7 +75,7 @@ const calls = new Map<string, number[]>();
 
 /** Simple per-player limit. AI is costly, so it must be bounded. */
 export function takeAiBudget(playerId: string): boolean {
-  if (!aiEnabled) return true;
+  if (!aiEnabled) return false;
   const now = Date.now();
   const recent = (calls.get(playerId) ?? []).filter((t) => now - t < 3600_000);
   if (recent.length >= MAX_PER_HOUR) {
@@ -330,81 +330,8 @@ function askedForState(body: string): boolean {
   );
 }
 
-/** Deterministic fallback when there is no provider, no budget, or the provider fails. */
-export function scriptedReply(ctx: AiContext, body: string): AiResult {
-  const lower = body.toLowerCase();
-  let dialogue: string;
-  let intent = "inform";
-
-  const personal = ctx.tie === "friend" || ctx.tie === "partner" || ctx.tie === "spouse";
-  const night = Boolean(ctx.moment?.afterHours);
-
-  if (askedForState(body)) {
-    dialogue = refusal(ctx.npc.role);
-    intent = "refuse";
-  } else if (personal) {
-    if (/\b(thank|appreciate|grateful)\b/.test(lower)) {
-      dialogue = `Anytime. You do not need to say that to me.`;
-    } else if (/\b(meet|free|later|come|visit|see you)\b/.test(lower)) {
-      dialogue = night
-        ? `I am home and finished for the day. Come by if you are still out, or we talk tomorrow.`
-        : `I am tied up until later. Say six and I will be free. What is it about?`;
-      intent = "propose_action";
-    } else if (/\b(how are you|you good|how is|how was)\b/.test(lower)) {
-      dialogue = night
-        ? `Long day. I am on the sofa with food and no plans. You?`
-        : `Busy but managing. ${ctx.moment?.period === "midday" ? "Just eating at my desk." : "Talk to me before the day runs away."}`;
-    } else {
-      dialogue = night
-        ? `I am listening, but keep it short. It has been a long one.`
-        : `Tell me. I have a few minutes before the next thing.`;
-    }
-  } else if (/\b(job|vacancy|hiring|role|apply)\b/.test(lower)) {
-    dialogue = `There are openings in the city. Open LinkedWork, check the requirements, and apply properly. If you want my name behind it, show me why you fit first.`;
-    intent = "inform";
-  } else if (/\b(help|advice|mentor|learn|feedback)\b/.test(lower)) {
-    dialogue = `Bring one page next time: the problem, the cost, and what you want from me. That is the whole meeting.`;
-    intent = "ask";
-  } else if (/\b(thank|appreciate|grateful)\b/.test(lower)) {
-    dialogue = `Noted. Keep delivering and we will not need this conversation again.`;
-    intent = "inform";
-  } else if (/\b(meet|meeting|coffee|lunch|talk)\b/.test(lower)) {
-    dialogue = ctx.moment?.afterHours
-      ? `Not tonight. Send two times for tomorrow and I will pick one if the day allows it.`
-      : `Send me two times that work and a short agenda. I will confirm if the week allows it.`;
-    intent = "propose_action";
-  } else if (/^(hi|hello|hey|good (morning|afternoon|evening)|morning|afternoon|evening)\b/.test(lower.trim())) {
-    dialogue = ctx.moment?.afterHours
-      ? `Evening. I am off the clock, so keep it to one short thing.`
-      : `${ctx.moment?.period === "early morning" ? "Morning" : "Hello"}. I have a few minutes. What is it?`;
-    intent = "inform";
-  } else {
-    dialogue = ctx.moment?.afterHours
-      ? `Noted. I am off the clock now. Send the short version and I will read it in the morning.`
-      : `Understood. I am in meetings most of today. Send the short version and I will read it.`;
-    intent = "inform";
-  }
-
-  const memory = body.length >= 12 ? `Player said: ${body.slice(0, 160)}` : null;
-  return {
-    dialogue,
-    intent,
-    proposedAction:
-      intent === "propose_action"
-        ? { type: "request_meeting", label: "Request a meeting through the Calendar app" }
-        : null,
-    referencedFacts: [],
-    memoryCandidate: memory,
-    uncertainty: "knows",
-    safetyFlags: [],
-    provider: "scripted",
-    model: null,
-    latencyMs: 0,
-  };
-}
-
-export async function generateNpcReply(ctx: AiContext, body: string): Promise<AiResult> {
-  if (!aiEnabled) return scriptedReply(ctx, body);
+export async function generateNpcReply(ctx: AiContext, body: string): Promise<AiResult | null> {
+  if (!aiEnabled) return null;
 
   const started = Date.now();
   try {
@@ -426,8 +353,7 @@ export async function generateNpcReply(ctx: AiContext, body: string): Promise<Ai
       ],
     };
   } catch (error) {
-    console.error("AI fallback:", error instanceof Error ? error.message : error);
-    const fallback = scriptedReply(ctx, body);
-    return { ...fallback, latencyMs: Date.now() - started };
+    console.error("AI unavailable:", error instanceof Error ? error.message : error);
+    return null;
   }
 }

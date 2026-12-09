@@ -10,7 +10,7 @@ import {
   type InterviewQuestion,
   type VacancyInfo,
 } from "./careers.ts";
-import { generateNpcReply, scriptedReply, takeAiBudget, type AiContext, type ProposedAction } from "./ai.ts";
+import { generateNpcReply, takeAiBudget, type AiContext, type ProposedAction } from "./ai.ts";
 import {
   ALLOCATION_POINTS,
   ATTRIBUTE_KEYS,
@@ -1904,24 +1904,21 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     memories: memories.map((m) => m.summary as string),
   };
 
-  // Alternate the engine: an AI reply is followed by one scripted reply.
-  // This keeps quality high but halves the provider calls.
-  const lastNpc = one(
-    `SELECT meta FROM messages WHERE player_id = ? AND npc_id = ? AND sender = 'npc'
-     ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-    playerId,
-    npcId,
-  );
-  let lastWasAi = false;
-  if (lastNpc?.meta) {
-    try {
-      lastWasAi = (JSON.parse(lastNpc.meta as string) as { provider?: string }).provider === "ai";
-    } catch {
-      lastWasAi = false;
-    }
+  // No scripted replies. Ask the AI; if it is not available, the chat stays quiet.
+  const result = takeAiBudget(playerId) ? await generateNpcReply(context, body) : null;
+
+  if (!result) {
+    const eventId = recordEvent(playerId, "conversation.npc", { npcId, provider: "none", quiet: true }, "simulation");
+    run(
+      `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+       VALUES (?, ?, 'message.sent', ?, ?)`,
+      randomUUID(),
+      playerId,
+      JSON.stringify({ npcId, eventId, provider: "none", quiet: true }),
+      nowIso(),
+    );
+    return { reply: null, now, proposedAction: null };
   }
-  const useAi = !lastWasAi && takeAiBudget(playerId);
-  const result = useAi ? await generateNpcReply(context, body) : scriptedReply(context, body);
 
   const meta = JSON.stringify({
     provider: result.provider,

@@ -45,7 +45,7 @@ export const api = {
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
   sendMessage: (npcId: string, body: string) =>
-    request<{ reply: string; fallback: boolean; state: GameState }>("/api/messages", {
+    request<{ reply: string | null; fallback?: boolean; state: GameState }>("/api/messages", {
       playerKey: getPlayerKey(),
       npcId,
       body,

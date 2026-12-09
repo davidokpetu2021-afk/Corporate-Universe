@@ -40,6 +40,10 @@ if (!aiEnabled) {
 let failures = 0;
 for (const body of cases) {
   const reply = await generateNpcReply(ctx, body);
+  if (!reply) {
+    console.error("No reply (AI unavailable).");
+    process.exit(1);
+  }
   console.log(
     JSON.stringify({
       body,
