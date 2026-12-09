@@ -177,6 +177,7 @@ export interface Relationship {
   personality: string;
   bio: string;
   location_id: string;
+  current_location: string;
   knowledge_scope: string;
   company_id: string | null;
   company_name: string | null;

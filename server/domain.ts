@@ -709,7 +709,7 @@ export function getState(playerId: string) {
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
-  );
+  ).map((r: any) => ({ ...r, current_location: npcLocationAt(r.npc_id, now) }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
     playerId,

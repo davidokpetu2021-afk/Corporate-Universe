@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useGameState } from "../state/GameContext";
+import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Meter, PageHead } from "../components/Bits";
 
 const METRICS = [
@@ -15,6 +15,7 @@ const METRICS = [
 
 export default function PeopleScreen() {
   const state = useGameState();
+  const { config } = useGame();
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -36,6 +37,8 @@ export default function PeopleScreen() {
                 <span className="small muted">
                   {p.role}
                   {p.company_name ? ` · ${p.company_name}` : ""}
+                  {" · "}
+                  {config?.locations?.find((l) => l.id === p.current_location)?.name ?? p.current_location}
                 </span>
               </div>
               <span className="muted" aria-hidden>
