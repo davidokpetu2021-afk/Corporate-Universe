@@ -178,6 +178,7 @@ export interface Relationship {
   bio: string;
   location_id: string;
   current_location: string;
+  current_activity?: string;
   knowledge_scope: string;
   company_id: string | null;
   company_name: string | null;

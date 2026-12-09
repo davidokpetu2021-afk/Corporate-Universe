@@ -39,6 +39,7 @@ export default function PeopleScreen() {
                   {p.company_name ? ` · ${p.company_name}` : ""}
                   {" · "}
                   {config?.locations?.find((l) => l.id === p.current_location)?.name ?? p.current_location}
+                  {p.current_activity ? ` · ${p.current_activity}` : ""}
                 </span>
               </div>
               <span className="muted" aria-hidden>

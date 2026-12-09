@@ -29,6 +29,7 @@ export interface AiContext {
     together: boolean;
     afterHours: boolean;
     workHours: boolean;
+    activity?: string;
   };
   recent: { sender: string; body: string }[];
   memories: string[];
@@ -172,9 +173,11 @@ function momentPrompt(ctx: AiContext): string {
   const where = ctx.moment.together
     ? "You and the player are in the same place: " + ctx.moment.playerLocation + "."
     : "You are at " + ctx.moment.npcLocation + ". The player is at " + ctx.moment.playerLocation + ". You are not together, so this is a remote chat.";
+  const activity = ctx.moment.activity ? `You are currently: ${ctx.moment.activity}.` : "";
   return [
     `Right now: ${ctx.moment.period}, ${ctx.moment.time}, ${ctx.moment.day}.`,
     where,
+    activity,
     ctx.moment.workHours
       ? "This is within work hours (08:00-17:00). You are on duty, so be brief and work-focused."
       : ctx.moment.afterHours

@@ -65,20 +65,193 @@ function transportFare(fromId: unknown, toId: unknown): number {
   return 2500;
 }
 
-// NPCs move through the day: at their workplace during office hours, at home otherwise.
-function npcLocationAt(npc: Row, iso: string): string {
+// ---------------------------------------------------------------------------
+// NPC routine model (Population & Routines spec)
+// ---------------------------------------------------------------------------
+// Public holidays in Lekota (fictional calendar, kept minimal and stable).
+const PUBLIC_HOLIDAYS = new Set([
+  "2026-01-01", "2026-03-06", "2026-05-01", "2026-05-29", "2026-06-12",
+  "2026-10-01", "2026-12-25", "2026-12-26",
+]);
+
+function isHoliday(iso: string): boolean {
+  return PUBLIC_HOLIDAYS.has(iso.slice(0, 10));
+}
+
+// Stable per-NPC seed so variation is deterministic rather than jittery.
+function npcSeed(npcId: string): number {
+  let h = 0;
+  for (let i = 0; i < npcId.length; i++) h = (h * 31 + npcId.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+// Establishment opening hours by location id. When closed, routine visits stop.
+function locationOpen(locationId: string, date: Date): boolean {
+  const day = date.getUTCDay();
+  const hour = date.getUTCHours();
+  const weekend = day === 0 || day === 6;
+  const holiday = PUBLIC_HOLIDAYS.has(date.toISOString().slice(0, 10));
+  switch (locationId) {
+    case "palm-heights":
+      return true;
+    case "crown-district": // offices
+      if (weekend || holiday) return false;
+      return hour >= 8 && hour < 18;
+    case "vault-quarter": // banks
+      if (weekend || holiday) return false;
+      return hour >= 8 && hour < 16;
+    case "civic-square": // government registry
+      if (weekend || holiday) return false;
+      return hour >= 8 && hour < 16;
+    case "foundry-belt": // industrial
+      if (weekend || holiday) return false;
+      return hour >= 7 && hour < 18;
+    case "market-row": // retail / market
+      return hour >= 9 && hour < 20;
+    case "summit-centre": // conference / events
+      if (weekend) return hour >= 10 && hour < 16;
+      if (holiday) return false;
+      return hour >= 9 && hour < 18;
+    case "airport-hub":
+      return hour >= 6 && hour < 22;
+    default:
+      return true;
+  }
+}
+
+// Classify an NPC's routine kind from their role.
+function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" {
+  const role = String(npc.role ?? "").toLowerCase();
+  if (/security|guard|nurse|hospital|driver|transport|hospitality/.test(role)) return "shift";
+  if (/shop|retail|supplier|market|category/.test(role)) return "retail";
+  if (/founder|consultant|talent|freelance|designer|teacher/.test(role)) return "flexible";
+  if (/unemployed|job seeker/.test(role)) return "home";
+  return "office";
+}
+
+// Home location for every resident (residential district).
+const HOME_LOCATION = "palm-heights";
+
+// Determine where an NPC is and what they are doing at a given game time.
+function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
   const date = new Date(iso);
   const hour = date.getUTCHours();
+  const minute = date.getUTCMinutes();
   const day = date.getUTCDay();
-  const base = (npc.location_id as string) || "vault-quarter";
-  const isWeekend = day === 0 || day === 6;
-  if (isWeekend) return "palm-heights";
-  if (hour >= 8 && hour < 18) return base;
-  return "palm-heights";
+  const weekend = day === 0 || day === 6;
+  const holiday = isHoliday(iso);
+  const baseWork = (npc.location_id as string) || "vault-quarter";
+  const id = String(npc.id ?? npc.npc_id ?? "");
+  const seed = npcSeed(id);
+  const kind = npcRoutineKind(npc);
+  const variation = seed % 21; // 0..20 minutes
+
+  // Shift workers: staggered schedules, may work weekends/holidays.
+  if (kind === "shift") {
+    // Three possible shifts, chosen per NPC.
+    const shift = seed % 3;
+    if (shift === 0) {
+      // Day shift 06:00-14:00
+      if (hour >= 6 && hour < 14) return { location: baseWork, activity: "on duty (day shift)" };
+      if (hour >= 5 && hour < 6) return { location: HOME_LOCATION, activity: "getting ready for day shift" };
+      return { location: HOME_LOCATION, activity: "off duty" };
+    }
+    if (shift === 1) {
+      // Evening shift 14:00-22:00
+      if (hour >= 14 && hour < 22) return { location: baseWork, activity: "on duty (evening shift)" };
+      if (hour >= 13 && hour < 14) return { location: HOME_LOCATION, activity: "getting ready for evening shift" };
+      return { location: HOME_LOCATION, activity: "off duty" };
+    }
+    // Night shift 22:00-06:00
+    if (hour >= 22 || hour < 6) return { location: baseWork, activity: "on duty (night shift)" };
+    return { location: HOME_LOCATION, activity: "resting after night shift" };
+  }
+
+  // Retail / market: open daily with shorter weekend hours.
+  if (kind === "retail") {
+    const openHour = weekend ? 10 : 9;
+    const closeHour = weekend ? 17 : 20;
+    if (hour >= openHour && hour < closeHour && locationOpen(baseWork, date)) {
+      if (hour === 12) return { location: baseWork, activity: "lunch break" };
+      return { location: baseWork, activity: "working" };
+    }
+    if (hour >= openHour - 1 && hour < openHour) return { location: HOME_LOCATION, activity: "commuting to work" };
+    if (hour >= closeHour && hour < closeHour + 1) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: weekend ? "weekend off" : "off duty" };
+  }
+
+  // Flexible / self-employed: loose hours, errands midday.
+  if (kind === "flexible") {
+    if (weekend || holiday) {
+      // Leisure / social on weekends.
+      if (hour >= 10 && hour < 13) return { location: "market-row", activity: "weekend errands" };
+      if (hour >= 14 && hour < 18) return { location: "summit-centre", activity: "networking" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    if (hour >= 9 && hour < 12) return { location: baseWork, activity: "working" };
+    if (hour >= 12 && hour < 13) return { location: "market-row", activity: "lunch / errands" };
+    if (hour >= 13 && hour < 17) return { location: baseWork, activity: "working" };
+    if (hour >= 8 && hour < 9) return { location: HOME_LOCATION, activity: "getting ready" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Home-bound (unemployed / retired): errands, social, rest.
+  if (kind === "home") {
+    if (hour >= 9 && hour < 11) return { location: "market-row", activity: "errands" };
+    if (hour >= 11 && hour < 13) return { location: "palm-heights", activity: "at home" };
+    if (hour >= 14 && hour < 16) return { location: "summit-centre", activity: "community activity" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Office workers (default).
+  if (weekend || holiday) {
+    // Weekend: home, with a possible social visit Saturday afternoon.
+    if (day === 6 && hour >= 15 && hour < 19) {
+      const visiting = (seed % 2 === 0);
+      if (visiting) return { location: "market-row", activity: "social visit" };
+    }
+    return { location: HOME_LOCATION, activity: holiday ? "public holiday" : "weekend off" };
+  }
+
+  // Weekday office routine with controlled variation.
+  const wakeHour = 5 + (variation > 15 ? 1 : 0);
+  if (hour < 6) return { location: HOME_LOCATION, activity: "asleep" };
+  if (hour === 6 && minute < 30) return { location: HOME_LOCATION, activity: "waking up" };
+  // Commute to work ~07:15-08:00
+  if (hour === 7 && minute >= 15 - (variation % 10)) {
+    if (hour === 7 && minute < 60) return { location: HOME_LOCATION, activity: "commuting to work" };
+  }
+  if (hour === 7) return { location: HOME_LOCATION, activity: "getting ready" };
+  // At work 08:00-17:00 (establishment must be open)
+  if (hour >= 8 && hour < 17) {
+    if (!locationOpen(baseWork, date)) return { location: HOME_LOCATION, activity: "off duty (closed)" };
+    if (hour === 12) return { location: baseWork, activity: "lunch break" };
+    if (hour === 13 && minute < 15) return { location: baseWork, activity: "returning from lunch" };
+    return { location: baseWork, activity: "working" };
+  }
+  // Commute home 17:00-18:00
+  if (hour === 17) return { location: HOME_LOCATION, activity: "commuting home" };
+  // Evening
+  if (hour >= 18 && hour < 21) {
+    // Occasional errand/social visit
+    if (seed % 5 === 0 && hour === 18) return { location: "market-row", activity: "evening errand" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+  if (hour >= 21) return { location: HOME_LOCATION, activity: "personal time" };
+  if (hour >= 22) return { location: HOME_LOCATION, activity: "asleep" };
+  return { location: HOME_LOCATION, activity: "at home" };
+}
+
+function npcLocationAt(npc: Row, iso: string): string {
+  return npcRoutine(npc, iso).location;
+}
+
+function npcActivityAt(npc: Row, iso: string): string {
+  return npcRoutine(npc, iso).activity;
 }
 
 /** Clock, weekday, place and work-hours state at one game moment. */
-function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown) {
+function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown, npcActivity?: string) {
   const date = new Date(iso);
   const hour = date.getUTCHours();
   return {
@@ -90,6 +263,7 @@ function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown
     together: Boolean(playerLocationId) && playerLocationId === npcLocationId,
     afterHours: hour < 8 || hour >= 18,
     workHours: hour >= 8 && hour < 17,
+    activity: npcActivity ?? "",
   };
 }
 export const addDays = (iso: string, days: number) =>
@@ -709,7 +883,11 @@ export function getState(playerId: string) {
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
-  ).map((r: any) => ({ ...r, current_location: npcLocationAt(r.npc_id, save.now as string) }));
+  ).map((r: any) => ({
+    ...r,
+    current_location: npcLocationAt(r, save.now as string),
+    current_activity: npcActivityAt(r, save.now as string),
+  }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
     playerId,
@@ -2225,7 +2403,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
       rivalry: Number(relationship.rivalry),
     },
     tie: (relationship.kind as string) ?? "colleague",
-    moment: momentAt(now, character.location_id, npcLocationAt(npc, now)),
+    moment: momentAt(now, character.location_id, npcLocationAt(npc, now), npcActivityAt(npc, now)),
     channel: channelKey,
     recent: recent.map((m) => ({
       sender: m.sender as string,
