@@ -5,6 +5,7 @@ import type { GameConfig, GameState } from "../types";
 interface GameContextValue {
   config: GameConfig | null;
   state: GameState | null;
+  syncedAt: number;
   loading: boolean;
   busy: string | null;
   error: string | null;
@@ -43,6 +44,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
+  const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
 
   useEffect(() => {
     const on = () => setOffline(false);
@@ -54,6 +56,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("offline", off);
     };
   }, []);
+
+  // Stamp the real time whenever the saved game state changes so the on-screen
+  // clock can keep ticking at 6x speed between server updates.
+  useEffect(() => {
+    if (state) setSyncedAt(Date.now());
+  }, [state]);
+
+  // Periodically sync with the server so the clock and world events advance
+  // even while the player is not actively doing something.
+  useEffect(() => {
+    if (!state) return;
+    const id = setInterval(() => {
+      void refresh();
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [state]);
 
   const refresh = useCallback(async () => {
     try {
@@ -280,6 +298,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     () => ({
       config,
       state,
+      syncedAt,
       loading,
       busy,
       error,
@@ -305,6 +324,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [
       config,
       state,
+      syncedAt,
       loading,
       busy,
       error,

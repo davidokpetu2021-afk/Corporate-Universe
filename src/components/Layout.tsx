@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { clock, fullDate, relativeTime } from "../lib/format";
+import { clock, fullDate, gameDay, relativeTime } from "../lib/format";
 import { Empty } from "./Bits";
 
 const NAV = [
@@ -13,11 +13,17 @@ const NAV = [
 ];
 
 export default function Layout() {
-  const { state, error, clearError, markRead } = useGame();
+  const { state, syncedAt, error, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
   const location = useLocation();
 
   if (!state) return null;
+  const liveNow = new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString();
   const unread = state.notifications.filter((n) => !n.read).length;
   const nearNotification = state.notifications.slice(0, 12);
 
@@ -27,7 +33,7 @@ export default function Layout() {
         <div className="brand">
           <span className="brand-mark">Corporate Universe</span>
           <span className="brand-sub">
-            {fullDate(state.save.now)} · {clock(state.save.now)} · Lekota · Day {state.save.day}
+            {fullDate(liveNow)} · {clock(liveNow)} · Lekota · Day {gameDay(liveNow)}
           </span>
         </div>
         <button

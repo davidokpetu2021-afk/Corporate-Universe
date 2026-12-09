@@ -1,14 +1,21 @@
 import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, PageHead, SectionLabel, Meter } from "../components/Bits";
-import { clock, naira, relativeTime, shortDate } from "../lib/format";
+import { clock, gameDay, naira, relativeTime, shortDate } from "../lib/format";
 import { WorkTasks } from "../components/Work";
 
 const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
 
 export default function HomeScreen() {
   const state = useGameState();
-  const { eat, busy } = useGame();
+  const { eat, busy, syncedAt } = useGame();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const liveNow = new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString();
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
   const nextEvents = state.calendar
@@ -17,7 +24,7 @@ export default function HomeScreen() {
     .slice(0, 3);
   const people = [...state.relationships].sort((a, b) => b.trust + b.influence - (a.trust + a.influence)).slice(0, 3);
   const news = state.posts.slice(0, 3);
-  const hour = new Date(state.save.now).getUTCHours();
+  const hour = new Date(liveNow).getUTCHours();
   const firstName = state.character.preferred_name || state.character.first_name;
 
   return (
@@ -34,7 +41,7 @@ export default function HomeScreen() {
       <Card className="accent">
         <div className="row between">
           <span className="section-label">Current objective</span>
-          <span className="pill">Day {state.save.day} · {clock(state.save.now)}</span>
+          <span className="pill">Day {gameDay(liveNow)} · {clock(liveNow)}</span>
         </div>
         <p style={{ fontWeight: 600, fontSize: 15.5 }}>{state.save.objective}</p>
         <Meter label="Energy" value={state.character.energy ?? 100} />

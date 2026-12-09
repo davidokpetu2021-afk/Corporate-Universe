@@ -16,6 +16,11 @@ export const fullDate = (iso: string): string =>
     timeZone: "UTC",
   });
 
+export const gameDay = (iso: string): number => {
+  const start = Date.parse("2026-01-05T00:00:00.000Z");
+  return 1 + Math.floor((Date.parse(iso) - start) / 86400_000);
+};
+
 export const clock = (iso: string): string =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
