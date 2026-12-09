@@ -99,11 +99,36 @@ function dayOf(iso: string): number {
   return 1 + Math.floor((Date.parse(iso) - START_DATE_UTC) / 86400_000);
 }
 
+// Run a block of database writes as one transaction. On any failure the changes
+// are rolled back so a save can never be left half-applied.
+export function transaction<T>(fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback errors; the original error is more useful.
+    }
+    throw error;
+  }
+}
+
 // World time runs 6x real time. Advance the game clock by elapsed real time.
 export function tickPlayerTime(playerId: string): void {
-  const save = one("SELECT now, day, last_seen_at FROM saves WHERE player_id = ?", playerId);
+  transaction(() => {
+    const save = one("SELECT now, day, last_seen_at FROM saves WHERE player_id = ?", playerId);
   if (!save) return;
-  const lastSeen = save.last_seen_at ? Date.parse(String(save.last_seen_at)) : Date.now();
+  // Recover a corrupted or interrupted save before advancing time.
+  if (!Number.isFinite(Date.parse(String(save.now)))) {
+    run("UPDATE saves SET now = ?, day = 1, last_seen_at = ? WHERE player_id = ?", START_TIME, nowIso(), playerId);
+    return;
+  }
+  const parsedLastSeen = save.last_seen_at ? Date.parse(String(save.last_seen_at)) : NaN;
+  const lastSeen = Number.isFinite(parsedLastSeen) ? parsedLastSeen : Date.now();
   const realElapsed = Date.now() - lastSeen;
   if (realElapsed <= 0) {
     run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
@@ -138,6 +163,7 @@ export function tickPlayerTime(playerId: string): void {
     nowIso(),
     playerId,
   );
+  });
 }
 
 export type Row = Record<string, unknown>;
@@ -1035,16 +1061,28 @@ function maybeRunReview(playerId: string, now: string) {
     note = `Probation review scored ${score}. Probation continues. Clear your open tasks before the next review.`;
     run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
   } else if (score >= 75) {
-    const raised = Math.round((Number(employment.salary) * 1.08) / 1000) * 1000;
-    outcome = "exceeds";
-    note = `Review score ${score}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`;
+    const PROMOTION_LADDER = ["Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
+    const currentIdx = PROMOTION_LADDER.indexOf(String(employment.role));
+    const nextRole = currentIdx >= 0 && currentIdx < PROMOTION_LADDER.length - 1 ? PROMOTION_LADDER[currentIdx + 1] : null;
+    const promoted = Boolean(nextRole) && score >= 85 && performance >= 70;
+    const newRole = promoted ? (nextRole as string) : String(employment.role);
+    const raiseFactor = promoted ? 1.15 : 1.08;
+    const raised = Math.round((Number(employment.salary) * raiseFactor) / 1000) * 1000;
+    outcome = promoted ? "promotion" : "exceeds";
+    note = promoted
+      ? `Review score ${score}. Promoted to ${newRole}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`
+      : `Review score ${score}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`;
     run(
-      "UPDATE employments SET salary = ?, status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
+      "UPDATE employments SET role = ?, salary = ?, status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
+      newRole,
       raised,
       now,
-      clamp(performance + 2),
+      clamp(performance + (promoted ? 5 : 2)),
       employment.id,
     );
+    if (promoted) {
+      notify(playerId, "mail", `Promotion - ${newRole}`, note, null);
+    }
   } else if (score >= 50) {
     outcome = "meets";
     note = `Review score ${score}. The role continues on the same terms.`;
@@ -1348,6 +1386,16 @@ function nextMonthSameDay(iso: string, targetDay: number): string {
   return new Date(Date.UTC(y, m, day, 9, 0, 0)).toISOString();
 }
 
+function calendarEventExists(playerId: string, title: string, startTime: string): boolean {
+  const row = one(
+    "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
+    playerId,
+    title,
+    startTime,
+  );
+  return Boolean(row);
+}
+
 function processDay(playerId: string, now: string, i: number) {
   const date = new Date(now);
   const dayOfMonth = date.getUTCDate();
@@ -1367,17 +1415,21 @@ function processDay(playerId: string, now: string, i: number) {
       idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
     });
     notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
-    // Schedule the next salary day so it shows in the calendar.
-    run(
-      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
-       VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
-      randomUUID(),
-      playerId,
-      `Salary day - ${employment.role}`,
-      `Monthly salary of ₦${Number(employment.salary).toLocaleString("en-NG")} is paid on the 25th.`,
-      nextMonthSameDay(now, 25),
-      nextMonthSameDay(now, 25),
-    );
+    // Schedule the next salary day so it shows in the calendar, if not already scheduled.
+    const nextSalaryDate = nextMonthSameDay(now, 25);
+    const salaryTitle = `Salary day - ${employment.role}`;
+    if (!calendarEventExists(playerId, salaryTitle, nextSalaryDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        salaryTitle,
+        `Monthly salary of ₦${Number(employment.salary).toLocaleString("en-NG")} is paid on the 25th.`,
+        nextSalaryDate,
+        nextSalaryDate,
+      );
+    }
   }
 
   // Work tasks appear while employed, and late tasks cost performance.
@@ -1403,47 +1455,55 @@ function processDay(playerId: string, now: string, i: number) {
     } catch {
       notify(playerId, "bank", "Rent failed", "Your wallet could not cover the ₦85,000 rent. Sort this out.", null);
     }
-    run(
-      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
-       VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
-      randomUUID(),
-      playerId,
-      "Rent due - Palm Heights",
-      "Monthly rent of ₦85,000 for the Palm Heights flat.",
-      nextMonthSameDay(now, 1),
-      nextMonthSameDay(now, 1),
-    );
+    const nextRentDate = nextMonthSameDay(now, 1);
+    if (!calendarEventExists(playerId, "Rent due - Palm Heights", nextRentDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        "Rent due - Palm Heights",
+        "Monthly rent of ₦85,000 for the Palm Heights flat.",
+        nextRentDate,
+        nextRentDate,
+      );
+    }
   }
 
   // Recurring corporate deadlines: quarterly AGM, annual tax filing.
   if (dayOfMonth === 1 && (month === 0 || month === 3 || month === 6 || month === 9)) {
     const quarter = Math.floor(month / 3) + 1;
     const agmDate = addDays(now, 14);
-    run(
-      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
-       VALUES (?, ?, 'meeting', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
-      randomUUID(),
-      playerId,
-      `AGM - Q${quarter}`,
-      "Annual general meeting. Review performance, budgets and board questions.",
-      agmDate,
-      agmDate,
-    );
-    notify(playerId, "calendar", `AGM scheduled - Q${quarter}`, "The annual general meeting is in two weeks.", null);
+    const agmTitle = `AGM - Q${quarter}`;
+    if (!calendarEventExists(playerId, agmTitle, agmDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'meeting', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
+        randomUUID(),
+        playerId,
+        agmTitle,
+        "Annual general meeting. Review performance, budgets and board questions.",
+        agmDate,
+        agmDate,
+      );
+      notify(playerId, "calendar", `AGM scheduled - Q${quarter}`, "The annual general meeting is in two weeks.", null);
+    }
   }
   if (dayOfMonth === 1 && month === 2) {
     const taxDate = addDays(now, 30);
-    run(
-      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
-       VALUES (?, ?, 'deadline', ?, ?, ?, ?, NULL, 'scheduled')`,
-      randomUUID(),
-      playerId,
-      "Tax filing deadline",
-      "File the annual tax return. Late filing draws penalties.",
-      taxDate,
-      taxDate,
-    );
-    notify(playerId, "mail", "Tax deadline set", "Your annual tax filing is due in 30 days.", null);
+    if (!calendarEventExists(playerId, "Tax filing deadline", taxDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'deadline', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        "Tax filing deadline",
+        "File the annual tax return. Late filing draws penalties.",
+        taxDate,
+        taxDate,
+      );
+      notify(playerId, "mail", "Tax deadline set", "Your annual tax filing is due in 30 days.", null);
+    }
   }
 
   // Keep overdue items current as the clock moves.
@@ -2184,7 +2244,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
         playerId,
         npcId,
         result.memoryCandidate,
-        stamp,
+        now,
       );
     }
   }
