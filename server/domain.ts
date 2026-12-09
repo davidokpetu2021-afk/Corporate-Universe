@@ -17,6 +17,7 @@ import {
   BACKGROUNDS,
   BASE_ATTRIBUTE,
   COMPANIES,
+  DISTRICTS,
   LOCATIONS,
   NPCS,
   PERSONALITIES,
@@ -58,11 +59,21 @@ function locationName(id: unknown): string {
   return LOCATIONS.find((l) => l.id === id)?.name ?? "the city";
 }
 
-// Base transport fare between two locations. Conditions and weather can modify
-// this later; for now it is a simple zone-based flat fare.
+// Transport fare by district distance, per the city geography spec (paid transport,
+// longer journeys and route changes cost more).
+function districtOf(locationId: unknown): string | null {
+  const loc = LOCATIONS.find((l) => l.id === locationId);
+  return loc?.districtId ?? null;
+}
 function transportFare(fromId: unknown, toId: unknown): number {
   if (!fromId || fromId === toId) return 0;
-  return 2500;
+  const fromDistrict = districtOf(fromId);
+  const toDistrict = districtOf(toId);
+  if (!fromDistrict || !toDistrict || fromDistrict === toDistrict) return 1500;
+  const fromIdx = DISTRICTS.findIndex((d) => d.id === fromDistrict);
+  const toIdx = DISTRICTS.findIndex((d) => d.id === toDistrict);
+  const distance = Math.abs(fromIdx - toIdx);
+  return 2000 + distance * 800;
 }
 
 // ---------------------------------------------------------------------------

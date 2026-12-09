@@ -54,10 +54,33 @@ export interface LocationAction {
   detail: string;
 }
 
+export interface DistrictDef {
+  id: string;
+  name: string;
+  identity: string;
+  primaryDestinations: string[];
+}
+
+export interface GatewayDef {
+  id: string;
+  name: string;
+  type: string;
+  connectedLocationId: string;
+}
+
+export interface TransportRouteDef {
+  id: string;
+  name: string;
+  stops: string[];
+  serviceType: string;
+  operatingHours: string;
+}
+
 export interface LocationDef {
   id: string;
   name: string;
   district: string;
+  districtId: string | null;
   blurb: string;
   actions: LocationAction[];
 }
@@ -81,6 +104,9 @@ export interface GameConfig {
   personalities: PersonalityDef[];
   startPaths: PathDef[];
   locations: LocationDef[];
+  districts?: DistrictDef[];
+  gateways?: GatewayDef[];
+  transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
   aiAvailable?: boolean;
 }

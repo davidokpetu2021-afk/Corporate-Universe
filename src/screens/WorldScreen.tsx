@@ -18,6 +18,8 @@ export default function WorldScreen() {
   const { config } = useGame();
   const current = state.character.location_id;
   const locations = config?.locations ?? [];
+  const districts = config?.districts ?? [];
+  const districtName = (id: string | null) => districts.find((d) => d.id === id)?.name ?? "Other";
   const connectedIds = new Set<string>();
   connectedIds.add("palm-heights");
   if (state.employment?.company_location) connectedIds.add(state.employment.company_location);
@@ -34,7 +36,7 @@ export default function WorldScreen() {
             <Link key={l.id} to={`/world/${l.id}`} className="list-item">
               <div className="grow col">
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
-                <span className="small muted">{l.district}</span>
+                <span className="small muted">{districtName(l.districtId)}</span>
               </div>
               {l.id === current ? <span className="pill accent">You are here</span> : null}
             </Link>
@@ -42,8 +44,10 @@ export default function WorldScreen() {
         </div>
       </Card>
 
-      {DISTRICT_ORDER.map((district) => {
-        const group = locations.filter((l) => l.district === district);
+      {(districts.length > 0 ? districts.map((d) => d.name) : DISTRICT_ORDER).map((district) => {
+        const group = districts.length > 0
+          ? locations.filter((l) => districtName(l.districtId) === district)
+          : locations.filter((l) => l.district === district);
         if (group.length === 0) return null;
         return (
           <div key={district} className="col" style={{ gap: 8 }}>
@@ -53,7 +57,7 @@ export default function WorldScreen() {
                 <div className="row between">
                   <div className="col">
                     <span style={{ fontWeight: 650 }}>{l.name}</span>
-                    <span className="small muted">{l.district}</span>
+                    <span className="small muted">{districtName(l.districtId)}</span>
                   </div>
                   {l.id === current ? <span className="pill accent">You are here</span> : <span className="pill">Open</span>}
                 </div>

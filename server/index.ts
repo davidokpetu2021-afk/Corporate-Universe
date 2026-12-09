@@ -32,9 +32,12 @@ import {
   BASE_ATTRIBUTE,
   CITY_NAME,
   CURRENCY,
+  DISTRICTS,
+  GATEWAYS,
   LOCATIONS,
   PERSONALITIES,
   START_PATHS,
+  TRANSPORT_ROUTES,
 } from "./world.ts";
 
 const app = express();
@@ -61,6 +64,9 @@ app.get("/api/config", (_req, res) => {
     personalities: PERSONALITIES,
     startPaths: START_PATHS,
     locations: LOCATIONS,
+    districts: DISTRICTS,
+    gateways: GATEWAYS,
+    transportRoutes: TRANSPORT_ROUTES,
     projectTemplates: listProjectTemplates(),
     aiAvailable: aiEnabled,
   });

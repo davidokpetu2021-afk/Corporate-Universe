@@ -159,19 +159,72 @@ export const START_PATHS: PathDef[] = [
   },
 ];
 
+export interface DistrictDef {
+  id: string;
+  name: string;
+  identity: string;
+  primaryDestinations: string[];
+}
+
+export interface GatewayDef {
+  id: string;
+  name: string;
+  type: string;
+  connectedLocationId: string;
+}
+
+export interface TransportRouteDef {
+  id: string;
+  name: string;
+  stops: string[];
+  serviceType: string;
+  operatingHours: string;
+}
+
 export interface LocationDef {
   id: string;
   name: string;
   district: string;
+  districtId: string | null;
   blurb: string;
   actions: { id: string; name: string; detail: string }[];
 }
+
+export const DISTRICTS: DistrictDef[] = [
+  { id: "cbd", name: "Central Business District", identity: "High-rise corporate and professional core.", primaryDestinations: ["Corporate headquarters", "offices", "banks", "business hotels", "restaurants", "plazas"] },
+  { id: "old-town", name: "Old Town & Market Quarter", identity: "Older, dense, mixed-use urban centre.", primaryDestinations: ["Traditional markets", "shops", "workshops", "food vendors", "older apartments", "transport stops"] },
+  { id: "retail-entertainment", name: "Retail & Entertainment District", identity: "Modern shopping and leisure destination.", primaryDestinations: ["Shopping mall", "cinema", "restaurants", "retail stores", "public square"] },
+  { id: "high-income-residential", name: "High-Income Residential District", identity: "Planned estates and premium housing.", primaryDestinations: ["Gated estates", "detached homes", "apartments", "parks", "private services"] },
+  { id: "middle-income-residential", name: "Middle-Income Residential District", identity: "Mixed family housing and everyday services.", primaryDestinations: ["Apartments", "terraces", "local shops", "schools", "clinics", "neighbourhood parks"] },
+  { id: "high-density-residential", name: "High-Density Residential District", identity: "Compact, busy, lower-cost urban neighbourhoods.", primaryDestinations: ["Rooming houses", "walk-up apartments", "markets", "workshops", "bus stops", "community spaces"] },
+  { id: "industrial-logistics", name: "Industrial & Logistics District", identity: "Warehousing, production and distribution.", primaryDestinations: ["Factories", "depots", "warehouses", "logistics yards", "workshops", "freight access"] },
+  { id: "civic-institutional", name: "Civic & Institutional District", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
+  { id: "waterfront-sports", name: "Waterfront, Sports & Hospitality District", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
+];
+
+export const GATEWAYS: GatewayDef[] = [
+  { id: "gw-highway", name: "Main highway entrance", type: "highway", connectedLocationId: "airport-hub" },
+  { id: "gw-bus-terminal", name: "Regional bus terminal", type: "bus_terminal", connectedLocationId: "market-row" },
+  { id: "gw-freight", name: "Freight access", type: "freight", connectedLocationId: "foundry-belt" },
+  { id: "gw-waterfront", name: "Waterfront / bridge approach", type: "waterfront", connectedLocationId: "summit-centre" },
+  { id: "gw-outer-residential", name: "Outer residential entrance", type: "residential", connectedLocationId: "palm-heights" },
+];
+
+export const TRANSPORT_ROUTES: TransportRouteDef[] = [
+  { id: "rt-cbd-market", name: "CBD to Market Quarter", stops: ["crown-district", "market-row"], serviceType: "bus", operatingHours: "06:00-22:00" },
+  { id: "rt-cbd-industrial", name: "CBD to Industrial District", stops: ["crown-district", "foundry-belt"], serviceType: "bus", operatingHours: "06:00-20:00" },
+  { id: "rt-residential-cbd", name: "Residential to CBD", stops: ["palm-heights", "crown-district"], serviceType: "bus", operatingHours: "05:30-22:30" },
+  { id: "rt-cbd-civic", name: "CBD to Civic District", stops: ["crown-district", "civic-square"], serviceType: "bus", operatingHours: "06:00-21:00" },
+  { id: "rt-cbd-waterfront", name: "CBD to Waterfront & Sports", stops: ["crown-district", "summit-centre"], serviceType: "bus", operatingHours: "06:00-22:00" },
+  { id: "rt-market-retail", name: "Market to Retail District", stops: ["market-row", "crown-district"], serviceType: "bus", operatingHours: "07:00-21:00" },
+];
 
 export const LOCATIONS: LocationDef[] = [
   {
     id: "crown-district",
     name: "Crown District",
     district: "Corporate",
+    districtId: "cbd",
     blurb: "Towers, boardrooms and the offices that decide the city's week.",
     actions: [
       { id: "lobby", name: "Work the lobby", detail: "Nod at the people who matter." },
@@ -182,6 +235,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "market-row",
     name: "Market Row",
     district: "Commercial",
+    districtId: "old-town",
     blurb: "Retail, restaurants and customers with opinions.",
     actions: [
       { id: "walk", name: "Walk the market", detail: "Read demand and prices." },
@@ -192,6 +246,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "vault-quarter",
     name: "Vault Quarter",
     district: "Banking",
+    districtId: "cbd",
     blurb: "Banks, lenders and the credit officers who say no first.",
     actions: [
       { id: "statements", name: "Print statements", detail: "Get your accounts in order." },
@@ -202,6 +257,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "foundry-belt",
     name: "Foundry Belt",
     district: "Industrial",
+    districtId: "industrial-logistics",
     blurb: "Warehouses, production lines and supply contracts.",
     actions: [
       { id: "tour", name: "Plant tour", detail: "See what capacity costs." },
@@ -212,6 +268,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "palm-heights",
     name: "Palm Heights",
     district: "Residential",
+    districtId: "middle-income-residential",
     blurb: "Your flat, your neighbours, your rent.",
     actions: [
       { id: "rest", name: "Rest at home", detail: "Recover energy and discipline." },
@@ -222,6 +279,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "civic-square",
     name: "Civic Square",
     district: "Government",
+    districtId: "civic-institutional",
     blurb: "Licences, permits and tenders with long queues.",
     actions: [
       { id: "registry", name: "Company registry", detail: "File and verify records." },
@@ -232,6 +290,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "summit-centre",
     name: "Summit Centre",
     district: "Conference",
+    districtId: "waterfront-sports",
     blurb: "Industry events, investor meetings and name badges.",
     actions: [
       { id: "event", name: "Join an industry event", detail: "Meet people with budgets." },
@@ -242,6 +301,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "airport-hub",
     name: "Lekota Air Hub",
     district: "Transport",
+    districtId: null,
     blurb: "Regional travel and expansion beyond the city.",
     actions: [
       { id: "board", name: "Check departures", detail: "Plan a regional trip." },
