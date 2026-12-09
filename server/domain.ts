@@ -89,6 +89,7 @@ function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown
     npcLocation: locationName(npcLocationId),
     together: Boolean(playerLocationId) && playerLocationId === npcLocationId,
     afterHours: hour < 8 || hour >= 18,
+    workHours: hour >= 8 && hour < 17,
   };
 }
 export const addDays = (iso: string, days: number) =>
@@ -694,7 +695,7 @@ export function getState(playerId: string) {
     balance: ledgerBalance(playerId, a.id as string),
   }));
   const employment = one(
-    `SELECT e.*, c.name AS company_name, c.industry, c.reputation AS company_reputation
+    `SELECT e.*, c.name AS company_name, c.industry, c.reputation AS company_reputation, c.headquarters AS company_location
      FROM employments e JOIN companies c ON c.id = e.company_id
      WHERE e.person_id = ? AND e.person_kind = 'player' ORDER BY e.start_date DESC LIMIT 1`,
     playerId,
@@ -1534,20 +1535,21 @@ function processDay(playerId: string, now: string, i: number) {
   for (const rel of relationships) {
     const updatedMs = Date.parse(String(rel.updated_at ?? now));
     const daysSince = Number.isFinite(updatedMs) ? (Date.parse(now) - updatedMs) / 86400_000 : 0;
-    if (daysSince < 7) continue;
+    const weeks = Math.floor(daysSince / 7);
+    if (weeks < 1) continue;
+    const step = Math.min(weeks, 3);
     const trust = Number(rel.trust);
     const respect = Number(rel.respect);
-    const newTrust = trust > 50 ? trust - 1 : trust < 50 ? trust + 1 : trust;
-    const newRespect = respect > 50 ? respect - 1 : respect < 50 ? respect + 1 : respect;
-    if (newTrust !== trust || newRespect !== respect) {
-      run(
-        "UPDATE relationships SET trust = ?, respect = ? WHERE player_id = ? AND npc_id = ?",
-        newTrust,
-        newRespect,
-        playerId,
-        rel.npc_id,
-      );
-    }
+    const newTrust = trust > 50 ? Math.max(50, trust - step) : trust < 50 ? Math.min(50, trust + step) : trust;
+    const newRespect = respect > 50 ? Math.max(50, respect - step) : respect < 50 ? Math.min(50, respect + step) : respect;
+    run(
+      "UPDATE relationships SET trust = ?, respect = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      newTrust,
+      newRespect,
+      now,
+      playerId,
+      rel.npc_id,
+    );
   }
 
   // Keep memory stores bounded: retain the 12 most important memories per NPC.

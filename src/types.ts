@@ -151,6 +151,7 @@ export interface Employment {
   company_name: string;
   industry: string;
   company_reputation: number;
+  company_location: string;
 }
 
 export interface Company {

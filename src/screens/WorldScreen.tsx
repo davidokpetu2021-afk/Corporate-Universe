@@ -18,10 +18,29 @@ export default function WorldScreen() {
   const { config } = useGame();
   const current = state.character.location_id;
   const locations = config?.locations ?? [];
+  const connectedIds = new Set<string>();
+  connectedIds.add("palm-heights");
+  if (state.employment?.company_location) connectedIds.add(state.employment.company_location);
+  const connected = locations.filter((l) => connectedIds.has(l.id));
 
   return (
     <div className="page">
       <PageHead title="Lekota" sub="Semi-open corporate city. Select a district to open its interface." />
+
+      <Card className="accent">
+        <span className="section-label">Connected places</span>
+        <div className="list">
+          {connected.map((l) => (
+            <Link key={l.id} to={`/world/${l.id}`} className="list-item">
+              <div className="grow col">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
+                <span className="small muted">{l.district}</span>
+              </div>
+              {l.id === current ? <span className="pill accent">You are here</span> : null}
+            </Link>
+          ))}
+        </div>
+      </Card>
 
       {DISTRICT_ORDER.map((district) => {
         const group = locations.filter((l) => l.district === district);

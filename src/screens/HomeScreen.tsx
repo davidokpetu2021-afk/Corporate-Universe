@@ -71,7 +71,13 @@ export default function HomeScreen() {
         </div>
       </div>
 
-      {state.employment ? <WorkTasks compact /> : null}
+      {state.employment && state.character.location_id === state.employment.company_location ? (
+        <WorkTasks compact />
+      ) : state.employment ? (
+        <Card className="flat">
+          <span className="small muted">Work tasks show here only when you are at your workplace.</span>
+        </Card>
+      ) : null}
 
       <SectionLabel action={<Link className="small muted" to="/phone/calendar">Calendar</Link>}>Agenda</SectionLabel>
       <Card>

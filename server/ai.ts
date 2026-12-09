@@ -28,6 +28,7 @@ export interface AiContext {
     npcLocation: string;
     together: boolean;
     afterHours: boolean;
+    workHours: boolean;
   };
   recent: { sender: string; body: string }[];
   memories: string[];
@@ -174,9 +175,11 @@ function momentPrompt(ctx: AiContext): string {
   return [
     `Right now: ${ctx.moment.period}, ${ctx.moment.time}, ${ctx.moment.day}.`,
     where,
-    ctx.moment.afterHours
-      ? "It is outside normal work hours. Keep this short unless your personality ignores the clock."
-      : "This is during the working day. You are busy, so be brief.",
+    ctx.moment.workHours
+      ? "This is within work hours (08:00-17:00). You are on duty, so be brief and work-focused."
+      : ctx.moment.afterHours
+        ? "It is outside normal work hours. Keep this short unless your personality ignores the clock."
+        : "This is outside the standard work window but not late. Adjust accordingly.",
     "Base your reply on this moment. Do not act as if you are somewhere else or at another time.",
   ].join(" ");
 }
