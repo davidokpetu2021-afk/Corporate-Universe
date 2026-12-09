@@ -87,4 +87,21 @@ export const api = {
     }),
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
+  transfer: (fromAccountId: string, toAccountId: string, amount: number) =>
+    request<{ message: string; state: GameState }>("/api/transfer", {
+      playerKey: getPlayerKey(),
+      fromAccountId,
+      toAccountId,
+      amount,
+    }),
+  requestLoan: (amount: number, termDays?: number) =>
+    request<{ approved: boolean; message: string; state: GameState }>("/api/loans", {
+      playerKey: getPlayerKey(),
+      amount,
+      termDays,
+    }),
+  repayLoan: (loanId: string) =>
+    request<{ message: string; state: GameState }>(`/api/loans/${encodeURIComponent(loanId)}/repay`, {
+      playerKey: getPlayerKey(),
+    }),
 };

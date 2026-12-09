@@ -18,6 +18,9 @@ import {
   startCompanyProject,
   submitInterview,
   togglePostLike,
+  transferFunds,
+  requestLoan,
+  repayLoan,
   visitLocation,
 } from "./domain.ts";
 import { aiEnabled } from "./ai.ts";
@@ -93,6 +96,24 @@ app.post("/api/visit", (req, res) => {
 app.post("/api/eat", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = eatMeal(player.id as string);
+  res.json(result);
+});
+
+app.post("/api/transfer", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = transferFunds(player.id as string, req.body?.fromAccountId, req.body?.toAccountId, req.body?.amount);
+  res.json(result);
+});
+
+app.post("/api/loans", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = requestLoan(player.id as string, req.body?.amount, req.body?.termDays);
+  res.json(result);
+});
+
+app.post("/api/loans/:id/repay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = repayLoan(player.id as string, req.params.id);
   res.json(result);
 });
 

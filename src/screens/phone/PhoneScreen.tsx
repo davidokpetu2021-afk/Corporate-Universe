@@ -5,14 +5,16 @@ import {
   ApplicationDetail,
   BankApp,
   CalendarApp,
+  BoardPortalApp,
   ContactsApp,
+  DealRoomApp,
   LinkedWorkApp,
   MailApp,
   MessageThread,
   MessagesApp,
   MyBusinessApp,
   NewsWireApp,
-  NextStageApp,
+  TradeDeskApp,
   UniConnectApp,
 } from "./apps";
 import { clock, shortDate } from "../../lib/format";
@@ -38,9 +40,11 @@ function AppBody({ appId }: { appId: string }) {
     case "contacts":
       return <ContactsApp />;
     case "tradedesk":
+      return <TradeDeskApp />;
     case "boardportal":
+      return <BoardPortalApp />;
     case "dealroom":
-      return <NextStageApp id={appId} />;
+      return <DealRoomApp />;
     default:
       return null;
   }

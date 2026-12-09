@@ -16,6 +16,9 @@ interface GameContextValue {
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
   eat: () => Promise<string | null>;
+  transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
+  requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
+  repayLoan: (loanId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
   submitInterview: (applicationId: string, answers: string[]) => Promise<string | null>;
@@ -164,6 +167,51 @@ export function GameProvider({ children }: { children: ReactNode }) {
       return result.message;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The meal did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const transfer = useCallback(async (fromAccountId: string, toAccountId: string, amount: number) => {
+    setBusy("transfer");
+    setError(null);
+    try {
+      const result = await api.transfer(fromAccountId, toAccountId, amount);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The transfer did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const requestLoan = useCallback(async (amount: number, termDays?: number) => {
+    setBusy("loan");
+    setError(null);
+    try {
+      const result = await api.requestLoan(amount, termDays);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The loan request did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const repayLoan = useCallback(async (loanId: string) => {
+    setBusy("repay");
+    setError(null);
+    try {
+      const result = await api.repayLoan(loanId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The repayment did not go through.");
       return null;
     } finally {
       setBusy(null);
@@ -320,6 +368,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceTime,
       visit,
       eat,
+      transfer,
+      requestLoan,
+      repayLoan,
       sendMessage,
       applyToJob,
       submitInterview,
@@ -345,6 +396,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceTime,
       visit,
       eat,
+      transfer,
+      requestLoan,
+      repayLoan,
       sendMessage,
       applyToJob,
       submitInterview,

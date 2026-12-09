@@ -343,6 +343,28 @@ export interface PerformanceReview {
   created_at: string;
 }
 
+export interface Loan {
+  id: string;
+  player_id: string;
+  amount: number;
+  interest_rate: number;
+  term_days: number;
+  disbursed_at: string;
+  due_at: string;
+  status: string;
+  repaid_at: string | null;
+}
+
+export interface Shareholding {
+  id: string;
+  company_id: string;
+  shareholder_id: string;
+  share_class: string;
+  quantity: number;
+  pct: number;
+  voting_rights: number;
+}
+
 export interface CompanyDepartment {
   id: string;
   company_id: string;
@@ -385,4 +407,6 @@ export interface GameState {
   departments: CompanyDepartment[];
   projects: CompanyProject[];
   worldEvents: WorldEvent[];
+  loans: Loan[];
+  shareholdings: Shareholding[];
 }

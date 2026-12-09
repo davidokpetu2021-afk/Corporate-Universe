@@ -572,6 +572,35 @@ export function LinkedWorkApp() {
 
 export function BankApp() {
   const state = useGameState();
+  const { transfer, requestLoan, repayLoan, busy, error } = useGame();
+  const [fromId, setFromId] = useState(state.accounts[0]?.id ?? "");
+  const [toId, setToId] = useState(state.accounts[1]?.id ?? state.accounts[0]?.id ?? "");
+  const [amount, setAmount] = useState("");
+  const [loanAmount, setLoanAmount] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const doTransfer = async () => {
+    const value = Number(amount);
+    if (!value || busy) return;
+    setNotice(null);
+    const message = await transfer(fromId, toId, value);
+    if (message) {
+      setNotice(message);
+      setAmount("");
+    }
+  };
+
+  const doLoan = async () => {
+    const value = Number(loanAmount);
+    if (!value || busy) return;
+    setNotice(null);
+    const message = await requestLoan(value, 90);
+    if (message) {
+      setNotice(message);
+      setLoanAmount("");
+    }
+  };
+
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Accounts</span>
@@ -585,6 +614,72 @@ export function BankApp() {
           </div>
         </Card>
       ))}
+
+      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <div className="banner good">{notice}</div> : null}
+
+      <Card className="accent">
+        <span className="section-label">Transfer between accounts</span>
+        <div className="col" style={{ gap: 8 }}>
+          <select className="input" value={fromId} onChange={(e) => setFromId(e.target.value)}>
+            {state.accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          <select className="input" value={toId} onChange={(e) => setToId(e.target.value)}>
+            {state.accounts.map((a) => (
+              <option key={a.id} value={a.id}>{a.label}</option>
+            ))}
+          </select>
+          <input
+            className="input"
+            type="number"
+            placeholder="Amount"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+          />
+          <button className="btn btn-accent btn-block" disabled={busy !== null || !amount} onClick={() => void doTransfer()}>
+            {busy === "transfer" ? "Transferring…" : "Transfer"}
+          </button>
+        </div>
+      </Card>
+
+      <Card>
+        <span className="section-label">Credit</span>
+        <p className="small muted">A personal loan, subject to a credit check on your performance and professionalism.</p>
+        <div className="row" style={{ gap: 8 }}>
+          <input
+            className="input grow"
+            type="number"
+            placeholder="Loan amount"
+            value={loanAmount}
+            onChange={(e) => setLoanAmount(e.target.value)}
+          />
+          <button className="btn btn-accent" disabled={busy !== null || !loanAmount} onClick={() => void doLoan()}>
+            {busy === "loan" ? "…" : "Apply"}
+          </button>
+        </div>
+        {state.loans.length > 0 ? (
+          <div className="list" style={{ marginTop: 10 }}>
+            {state.loans.map((l) => (
+              <div key={l.id} className="list-item">
+                <div className="grow col">
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>
+                    ₦{Math.round(l.amount).toLocaleString("en-NG")} · {l.status}
+                  </span>
+                  <span className="small muted">Due {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest</span>
+                </div>
+                {l.status === "active" ? (
+                  <button className="btn btn-sm" disabled={busy !== null} onClick={() => void repayLoan(l.id)}>
+                    {busy === "repay" ? "…" : "Repay"}
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </Card>
+
       <span className="section-label">Recent transactions</span>
       <Card>
         {state.transactions.slice(0, 12).map((t) => (
@@ -599,7 +694,6 @@ export function BankApp() {
           </div>
         ))}
       </Card>
-      <p className="small muted">Transfers and loans are locked until validation and approval flows are built.</p>
     </div>
   );
 }
@@ -711,6 +805,172 @@ export function ContactsApp() {
           </div>
         </Link>
       ))}
+    </div>
+  );
+}
+
+export function TradeDeskApp() {
+  const state = useGameState();
+  const owned = state.companies.find((c) => c.player_owned);
+  const holdings = state.shareholdings;
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Your holdings</span>
+      {holdings.length === 0 ? <Empty>No shareholdings on file.</Empty> : null}
+      {holdings.map((h) => {
+        const company = state.companies.find((c) => c.id === h.company_id);
+        return (
+          <Card key={h.id}>
+            <div className="row between">
+              <span style={{ fontWeight: 650 }}>{company?.name ?? h.company_id}</span>
+              <span className="pill">{h.pct}%</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Shares</span>
+              <span className="mono">{h.quantity.toLocaleString("en-NG")}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Voting rights</span>
+              <span>{h.voting_rights}%</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Class</span>
+              <span>{h.share_class}</span>
+            </div>
+          </Card>
+        );
+      })}
+      {owned ? (
+        <Card className="accent">
+          <span className="section-label">Company valuation</span>
+          <span style={{ fontSize: 20, fontWeight: 700 }}>{naira(owned.valuation, true)}</span>
+          <p className="small muted">Ownership and dividends are recorded here. Trading with other shareholders opens at senior level.</p>
+        </Card>
+      ) : null}
+    </div>
+  );
+}
+
+export function BoardPortalApp() {
+  const state = useGameState();
+  const owned = state.companies.find((c) => c.player_owned);
+  const upcoming = state.calendar.filter((e) => e.type === "meeting" || e.type === "review");
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Board agenda</span>
+      {owned ? (
+        <Card>
+          <span style={{ fontWeight: 650 }}>{owned.name}</span>
+          <div className="row between small">
+            <span className="muted">Reputation</span>
+            <span>{owned.reputation}/100</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Staff</span>
+            <span>{owned.employees}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Cash</span>
+            <span className="mono">{naira(owned.cash, true)}</span>
+          </div>
+        </Card>
+      ) : (
+        <Empty>No company on file. Board access requires ownership.</Empty>
+      )}
+      <span className="section-label">Departments</span>
+      {state.departments.length === 0 ? <Empty>No departments yet.</Empty> : null}
+      {state.departments.map((d) => (
+        <Card key={d.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650 }}>{d.name}</span>
+            <span className="pill">{d.headcount} staff</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Monthly salary</span>
+            <span className="mono">{naira(d.salary, true)}</span>
+          </div>
+        </Card>
+      ))}
+      <span className="section-label">Active projects</span>
+      {state.projects.filter((p) => p.status === "active").length === 0 ? <Empty>No active contracts.</Empty> : null}
+      {state.projects.filter((p) => p.status === "active").map((p) => (
+        <Card key={p.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650 }}>{p.name}</span>
+            <span className="pill accent">{p.status}</span>
+          </div>
+          <p className="small muted">Ends {shortDate(p.ends_at)} · payout {naira(p.payout, true)}</p>
+        </Card>
+      ))}
+      {upcoming.length > 0 ? (
+        <>
+          <span className="section-label">Upcoming meetings</span>
+          {upcoming.map((e) => (
+            <Card key={e.id}>
+              <div className="row between">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{e.title}</span>
+                <span className="small muted">{shortDate(e.start_time)}</span>
+              </div>
+              <p className="card-text">{e.detail}</p>
+            </Card>
+          ))}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export function DealRoomApp() {
+  const state = useGameState();
+  const owned = state.companies.find((c) => c.player_owned);
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Deal pipeline</span>
+      <Card>
+        <span style={{ fontWeight: 650 }}>Local delivery contract</span>
+        <p className="card-text">Small, fast, low margin. Good for early cash flow.</p>
+        <div className="row between small">
+          <span className="muted">Cost</span>
+          <span className="mono">₦120,000</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Payout</span>
+          <span className="mono">₦210,000</span>
+        </div>
+      </Card>
+      <Card>
+        <span style={{ fontWeight: 650 }}>Retail supply pilot</span>
+        <p className="card-text">Larger volume, longer cycle, higher payout.</p>
+        <div className="row between small">
+          <span className="muted">Cost</span>
+          <span className="mono">₦250,000</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Payout</span>
+          <span className="mono">₦470,000</span>
+        </div>
+      </Card>
+      <Card>
+        <span style={{ fontWeight: 650 }}>Corporate services retainer</span>
+        <p className="card-text">Stable monthly revenue, requires delivery capacity.</p>
+        <div className="row between small">
+          <span className="muted">Cost</span>
+          <span className="mono">₦400,000</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Payout</span>
+          <span className="mono">₦780,000</span>
+        </div>
+      </Card>
+      {owned ? (
+        <Card className="accent">
+          <span className="section-label">Your company</span>
+          <span style={{ fontWeight: 650 }}>{owned.name}</span>
+          <p className="small muted">Use MyBusiness to start contracts. DealRoom tracks term sheets and approvals.</p>
+        </Card>
+      ) : (
+        <p className="small muted">DealRoom opens fully with company ownership.</p>
+      )}
     </div>
   );
 }

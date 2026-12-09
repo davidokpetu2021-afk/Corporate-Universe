@@ -326,6 +326,20 @@ ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
 ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
 ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
 
+db.exec(`
+CREATE TABLE IF NOT EXISTS loans (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  amount REAL NOT NULL,
+  interest_rate REAL NOT NULL DEFAULT 0.12,
+  term_days INTEGER NOT NULL DEFAULT 90,
+  disbursed_at TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  repaid_at TEXT
+);
+`);
+
 export function resetPlayerData(playerId: string) {
   const tables = [
     "messages",

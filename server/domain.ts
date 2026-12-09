@@ -788,6 +788,8 @@ export function getState(playerId: string) {
     "SELECT * FROM game_events WHERE player_id = ? ORDER BY created_at DESC LIMIT 30",
     playerId,
   );
+  const loans = many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+  const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
 
   return {
     player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
@@ -816,6 +818,8 @@ export function getState(playerId: string) {
     departments,
     projects,
     worldEvents,
+    loans,
+    shareholdings,
   };
 }
 
@@ -2342,4 +2346,129 @@ function requestsStateChange(body: string): boolean {
   return /\b(transfer|pay me|send me|promote me|give me money|increase my salary|approve (my|the) loan|hire me)\b/i.test(
     body,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Part 7: transfers and credit
+// ---------------------------------------------------------------------------
+
+export function transferFunds(playerId: string, fromAccountId: unknown, toAccountId: unknown, amountRaw: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof fromAccountId !== "string" || typeof toAccountId !== "string") {
+    throw new GameError("Choose both accounts.");
+  }
+  if (fromAccountId === toAccountId) throw new GameError("Choose two different accounts.");
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Amount must be a positive number.");
+  const from = one("SELECT * FROM ledger_accounts WHERE id = ? AND player_id = ?", fromAccountId, playerId);
+  const to = one("SELECT * FROM ledger_accounts WHERE id = ? AND player_id = ?", toAccountId, playerId);
+  if (!from || !to) throw new GameError("Account not found.", 404);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const reference = `trf-${randomUUID().slice(0, 8)}`;
+  postTransaction({
+    playerId,
+    accountId: fromAccountId,
+    amount: -amount,
+    type: "transfer_out",
+    description: `Transfer to ${to.label}`,
+    reference,
+    timestamp: now,
+  });
+  postTransaction({
+    playerId,
+    accountId: toAccountId,
+    amount,
+    type: "transfer_in",
+    description: `Transfer from ${from.label}`,
+    reference: `${reference}-in`,
+    timestamp: now,
+  });
+  // Keep company cash in sync when a company account is involved.
+  const owned = one("SELECT id FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (owned) {
+    const compAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+    if (compAccount) syncCompanyCash(playerId, owned.id as string, compAccount.id as string);
+  }
+  const eventId = recordEvent(playerId, "finance.transfer", { from: from.label, to: to.label, amount }, "player_action");
+  notify(playerId, "bank", "Transfer complete", `₦${amount.toLocaleString("en-NG")} moved from ${from.label} to ${to.label}.`, eventId);
+  return { message: `Transferred ₦${amount.toLocaleString("en-NG")}.`, state: getState(playerId) };
+}
+
+export function requestLoan(playerId: string, amountRaw: unknown, termDaysRaw: unknown = 90) {
+  tickPlayerTime(playerId);
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Loan amount must be a positive number.");
+  if (amount > 2_000_000) throw new GameError("The bank does not lend more than ₦2,000,000 at once.");
+  const termDays = Math.max(30, Math.min(180, Number(termDaysRaw) || 90));
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) throw new GameError("Character not found.", 404);
+  const employment = activeEmployment(playerId);
+  const performance = employment ? Number(employment.performance) : 40;
+  const score = clamp(performance * 0.5 + (Number(character.discipline) + Number(character.professionalism)) / 4);
+  if (score < 45) throw new GameError("Credit check failed. Build your performance and professionalism first.");
+  const existing = one("SELECT COUNT(*) AS n FROM loans WHERE player_id = ? AND status = 'active'", playerId);
+  if (Number(existing?.n ?? 0) >= 2) throw new GameError("You already have two active loans. Repay one first.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const due = addDays(now, termDays);
+  const interestRate = 0.12;
+  const loanId = randomUUID();
+  run(
+    `INSERT INTO loans (id, player_id, amount, interest_rate, term_days, disbursed_at, due_at, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
+    loanId,
+    playerId,
+    Math.round(amount),
+    interestRate,
+    termDays,
+    now,
+    due,
+  );
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount,
+    type: "loan_disbursement",
+    description: `Loan disbursed - ${termDays} days at ${(interestRate * 100).toFixed(0)}%`,
+    reference: `loan-${loanId.slice(0, 8)}`,
+    timestamp: now,
+  });
+  const eventId = recordEvent(playerId, "finance.loan", { amount, termDays, interestRate }, "player_action");
+  notify(playerId, "bank", "Loan approved", `₦${amount.toLocaleString("en-NG")} credited. Repay by ${dateLabel(due)}.`, eventId);
+  return { approved: true, message: `Loan of ₦${amount.toLocaleString("en-NG")} approved.`, state: getState(playerId) };
+}
+
+export function repayLoan(playerId: string, loanId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof loanId !== "string") throw new GameError("Choose a loan.");
+  const loan = one("SELECT * FROM loans WHERE id = ? AND player_id = ?", loanId, playerId);
+  if (!loan) throw new GameError("Loan not found.", 404);
+  if (loan.status !== "active") throw new GameError("This loan is already closed.");
+  const amount = Number(loan.amount) * (1 + Number(loan.interest_rate));
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < amount) throw new GameError("Insufficient funds to repay.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -amount,
+    type: "loan_repayment",
+    description: `Loan repayment - principal plus interest`,
+    reference: `repay-${String(loanId).slice(0, 8)}`,
+    timestamp: now,
+  });
+  run("UPDATE loans SET status = 'repaid', repaid_at = ? WHERE id = ?", now, loanId);
+  const eventId = recordEvent(playerId, "finance.loan_repaid", { loanId, amount }, "player_action");
+  notify(playerId, "bank", "Loan repaid", `₦${Math.round(amount).toLocaleString("en-NG")} paid.`, eventId);
+  return { message: "Loan repaid.", state: getState(playerId) };
+}
+
+export function listLoans(playerId: string) {
+  return many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
 }
