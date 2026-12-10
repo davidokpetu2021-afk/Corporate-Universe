@@ -358,6 +358,19 @@ ensureColumn("npcs", "sport_interest", "TEXT");
 ensureColumn("npcs", "civic_institution_id", "TEXT");
 ensureColumn("npcs", "corporate_location_id", "TEXT");
 
+// businesses: older volumes predate the business-hours and stock columns.
+ensureColumn("businesses", "owner_npc_id", "TEXT");
+ensureColumn("businesses", "employee_ids", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("businesses", "opening_hours", "TEXT NOT NULL DEFAULT '10:00-21:00'");
+ensureColumn("businesses", "rest_day", "INTEGER");
+ensureColumn("businesses", "holiday_open", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("businesses", "inventory", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("businesses", "condition", "TEXT NOT NULL DEFAULT 'healthy'");
+ensureColumn("businesses", "reputation", "INTEGER NOT NULL DEFAULT 50");
+ensureColumn("businesses", "revenue", "REAL NOT NULL DEFAULT 0");
+ensureColumn("businesses", "expenses", "REAL NOT NULL DEFAULT 0");
+ensureColumn("businesses", "status", "TEXT NOT NULL DEFAULT 'active'");
+
 db.exec(`
 CREATE TABLE IF NOT EXISTS loans (
   id TEXT PRIMARY KEY,
