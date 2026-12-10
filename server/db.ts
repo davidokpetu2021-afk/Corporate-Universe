@@ -347,6 +347,8 @@ ensureColumn("characters", "home_neighbourhood", "TEXT NOT NULL DEFAULT 'new-mar
 ensureColumn("npcs", "neighbourhood_id", "TEXT NOT NULL DEFAULT 'new-market-gardens'");
 ensureColumn("npcs", "school_id", "TEXT");
 ensureColumn("npcs", "education_level", "TEXT");
+ensureColumn("npcs", "health_facility_id", "TEXT");
+ensureColumn("npcs", "health_status", "TEXT NOT NULL DEFAULT 'healthy'");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS loans (

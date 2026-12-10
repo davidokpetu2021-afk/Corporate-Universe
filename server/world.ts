@@ -228,6 +228,21 @@ export interface SchoolDef {
   condition: "good" | "fair" | "neglected" | "closed";
 }
 
+export interface HealthFacilityDef {
+  id: string;
+  name: string;
+  type: "hospital" | "clinic" | "primary_care" | "maternity" | "pharmacy";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  emergency: boolean;
+  openingHours: string;
+  closingHours: string;
+  services: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -395,6 +410,16 @@ export const SCHOOLS: SchoolDef[] = [
   { id: "sch-railway-community", name: "Railway Community Secondary School", level: "secondary", locationId: "railway-community-secondary", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", type: "public", capacity: 500, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "assembly ground"], fee: 20000, condition: "fair" },
   { id: "sch-city-technical", name: "City Technical and Vocational Institute", level: "vocational", locationId: "city-technical-vocational", districtId: "industrial-logistics", neighbourhoodId: null, type: "public", capacity: 300, openingHours: "08:00", closingHours: "17:00", facilities: ["workshops", "training rooms", "computer lab", "equipment storage"], fee: 60000, condition: "fair" },
   { id: "sch-meridian-college", name: "Meridian City College", level: "tertiary", locationId: "meridian-city-college", districtId: "civic-institutional", neighbourhoodId: null, type: "public", capacity: 800, openingHours: "08:00", closingHours: "17:00", facilities: ["lecture halls", "laboratories", "library", "departmental offices", "cafeteria", "recreation areas"], fee: 200000, condition: "good" },
+];
+
+export const HEALTH_FACILITIES: HealthFacilityDef[] = [
+  { id: "hf-meridian-general", name: "Meridian General Hospital", type: "hospital", locationId: "meridian-general-hospital", districtId: "civic-institutional", neighbourhoodId: null, emergency: true, openingHours: "00:00", closingHours: "23:59", services: ["emergency", "inpatient", "surgery", "laboratory", "pharmacy"], fee: 50000, condition: "good" },
+  { id: "hf-palm-grove-clinic", name: "Palm Grove Private Clinic", type: "clinic", locationId: "palm-grove-private-clinic", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", emergency: false, openingHours: "08:00", closingHours: "18:00", services: ["consultation", "laboratory", "pharmacy"], fee: 80000, condition: "good" },
+  { id: "hf-unity-primary-care", name: "Unity Primary Healthcare Centre", type: "primary_care", locationId: "unity-primary-healthcare-centre", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["consultation", "immunisation", "maternal care"], fee: 10000, condition: "fair" },
+  { id: "hf-railway-maternity", name: "Railway Maternity & Child Clinic", type: "maternity", locationId: "railway-maternity-clinic", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["maternity", "child health", "consultation"], fee: 15000, condition: "fair" },
+  { id: "hf-industrial-occupational", name: "Industrial Occupational Health Centre", type: "clinic", locationId: "industrial-occupational-health", districtId: "industrial-logistics", neighbourhoodId: null, emergency: false, openingHours: "07:00", closingHours: "16:00", services: ["occupational health", "first aid", "consultation"], fee: 20000, condition: "fair" },
+  { id: "hf-central-pharmacy", name: "Central Pharmacy", type: "pharmacy", locationId: "central-pharmacy", districtId: "cbd", neighbourhoodId: null, emergency: false, openingHours: "08:00", closingHours: "21:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "good" },
+  { id: "hf-unity-pharmacy", name: "Unity Pharmacy", type: "pharmacy", locationId: "unity-pharmacy", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "20:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "fair" },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -718,6 +743,81 @@ export const LOCATIONS: LocationDef[] = [
       { id: "library", name: "Library", detail: "Use the library." },
     ],
   },
+  // Healthcare
+  {
+    id: "meridian-general-hospital",
+    name: "Meridian General Hospital",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Public general hospital with emergency department and inpatient wards.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the hospital." },
+      { id: "emergency", name: "Emergency", detail: "Emergency department." },
+    ],
+  },
+  {
+    id: "palm-grove-private-clinic",
+    name: "Palm Grove Private Clinic",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Private outpatient clinic serving higher-income residents.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "consult", name: "Consult", detail: "See a doctor." },
+    ],
+  },
+  {
+    id: "unity-primary-healthcare-centre",
+    name: "Unity Primary Healthcare Centre",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Public primary care centre for everyday illness and maternal care.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "consult", name: "Consult", detail: "See a nurse or doctor." },
+    ],
+  },
+  {
+    id: "railway-maternity-clinic",
+    name: "Railway Maternity & Child Clinic",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Maternity and child health clinic for high-density communities.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "maternity", name: "Maternity", detail: "Maternal care." },
+    ],
+  },
+  {
+    id: "industrial-occupational-health",
+    name: "Industrial Occupational Health Centre",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Occupational health clinic for industrial workers.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+    ],
+  },
+  {
+    id: "central-pharmacy",
+    name: "Central Pharmacy",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Retail pharmacy in the central business district.",
+    actions: [
+      { id: "buy", name: "Buy", detail: "Purchase medicine." },
+    ],
+  },
+  {
+    id: "unity-pharmacy",
+    name: "Unity Pharmacy",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Neighbourhood pharmacy near Unity Park.",
+    actions: [
+      { id: "buy", name: "Buy", detail: "Purchase medicine." },
+    ],
+  },
 ];
 
 export interface CompanySeed {
@@ -820,6 +920,8 @@ export interface NpcSeed {
   neighbourhoodId: string;
   schoolId: string | null;
   educationLevel: string | null;
+  healthFacilityId: string | null;
+  healthStatus: string | null;
   knows: string;
   base: {
     trust: number;
@@ -845,6 +947,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "palm-grove-estate",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
     base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
   },
@@ -860,6 +964,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "cedar-heights",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
     base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
   },
@@ -875,6 +981,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "new-market-gardens",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Office gossip, client complaints, who is leaving and why.",
     base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
   },
@@ -890,6 +998,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "cedar-heights",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Valuations, deal terms, which companies are quietly for sale.",
     base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
   },
@@ -905,6 +1015,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "cedar-heights",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Board politics, government access, capital allocation across the group.",
     base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
   },
@@ -920,6 +1032,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "railway-quarters",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Supplier prices, retail payment terms and who owes whom.",
     base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
   },
@@ -935,6 +1049,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "palm-grove-estate",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
     base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
   },
@@ -950,6 +1066,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "railway-quarters",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
     base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
   },
@@ -965,6 +1083,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "unity-park",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Household money, your moods, family plans and the promises you made at dinner.",
     base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
   },
@@ -980,6 +1100,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "unity-park",
     schoolId: null,
     educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Filing requirements, licence delays, which tenders are real.",
     base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
   },
@@ -995,6 +1117,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "unity-park",
     schoolId: "sch-unity-community",
     educationLevel: "primary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Classroom routines, pupil progress, parent concerns.",
     base: { trust: 40, respect: 50, loyalty: 20, affection: 30, fear: 2, rivalry: 2, influence: 35 },
   },
@@ -1010,6 +1134,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "new-market-gardens",
     schoolId: "sch-metropolitan-secondary",
     educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Exam syllabus, student performance, staff room politics.",
     base: { trust: 35, respect: 48, loyalty: 15, affection: 20, fear: 4, rivalry: 3, influence: 40 },
   },
@@ -1025,6 +1151,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "railway-quarters",
     schoolId: "sch-metropolitan-secondary",
     educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Classmates, school gossip, which teachers are lenient.",
     base: { trust: 25, respect: 30, loyalty: 10, affection: 25, fear: 3, rivalry: 5, influence: 12 },
   },
@@ -1040,6 +1168,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "cedar-heights",
     schoolId: "sch-cedar-heights",
     educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Library books, study groups, teacher expectations.",
     base: { trust: 28, respect: 32, loyalty: 12, affection: 22, fear: 2, rivalry: 2, influence: 10 },
   },
@@ -1055,6 +1185,8 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "railway-quarters",
     schoolId: "sch-city-technical",
     educationLevel: "vocational",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Workshop safety, tool inventory, employer demand.",
     base: { trust: 36, respect: 46, loyalty: 18, affection: 24, fear: 2, rivalry: 2, influence: 38 },
   },
@@ -1070,8 +1202,95 @@ export const NPCS: NpcSeed[] = [
     neighbourhoodId: "palm-grove-estate",
     schoolId: "sch-meridian-college",
     educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
     knows: "Course outlines, departmental politics, student prospects.",
     base: { trust: 32, respect: 47, loyalty: 12, affection: 18, fear: 3, rivalry: 2, influence: 42 },
+  },
+  {
+    id: "npc-dr-adaeze",
+    name: "Adaeze Okonkwo",
+    role: "Doctor, Meridian General Hospital",
+    companyId: null,
+    age: 46,
+    personality: "Calm, decisive, overworked.",
+    bio: "Senior medical officer. Lives in Palm Grove Estate.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    knows: "Emergency protocols, ward staffing, referral pathways.",
+    base: { trust: 40, respect: 60, loyalty: 20, affection: 25, fear: 4, rivalry: 2, influence: 50 },
+  },
+  {
+    id: "npc-nurse-ibe",
+    name: "Ibe Okafor",
+    role: "Nurse, Meridian General Hospital",
+    companyId: null,
+    age: 31,
+    personality: "Gentle, efficient, night-shift veteran.",
+    bio: "Ward nurse on rotating shifts. Lives in Unity Park.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    knows: "Patient care, medication rounds, hospital routines.",
+    base: { trust: 38, respect: 45, loyalty: 18, affection: 30, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-pharmacist-tunde",
+    name: "Tunde Bakare",
+    role: "Pharmacist, Central Pharmacy",
+    companyId: null,
+    age: 39,
+    personality: "Methodical, cautious with prescriptions.",
+    bio: "Dispenses medication. Lives in New Market Gardens.",
+    locationId: "central-pharmacy",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-central-pharmacy",
+    healthStatus: "healthy",
+    knows: "Drug interactions, stock levels, repeat prescriptions.",
+    base: { trust: 36, respect: 48, loyalty: 15, affection: 22, fear: 2, rivalry: 2, influence: 35 },
+  },
+  {
+    id: "npc-receptionist-halima",
+    name: "Halima Suleiman",
+    role: "Receptionist, Unity Primary Healthcare Centre",
+    companyId: null,
+    age: 28,
+    personality: "Polite, organised, keeps the queue moving.",
+    bio: "Front desk at the primary care centre. Lives in Unity Park.",
+    locationId: "unity-primary-healthcare-centre",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: "hf-unity-primary-care",
+    healthStatus: "healthy",
+    knows: "Appointment slots, patient records, referral timing.",
+    base: { trust: 34, respect: 40, loyalty: 16, affection: 24, fear: 2, rivalry: 2, influence: 28 },
+  },
+  {
+    id: "npc-ambulance-crew-kola",
+    name: "Kola Adeyemi",
+    role: "Ambulance Crew, Meridian General Hospital",
+    companyId: null,
+    age: 33,
+    personality: "Quick, calm under pressure.",
+    bio: "Emergency responder. Lives in Railway Quarters.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    knows: "Emergency routes, trauma response, hospital admissions.",
+    base: { trust: 35, respect: 46, loyalty: 18, affection: 20, fear: 4, rivalry: 2, influence: 32 },
   },
 ];
 

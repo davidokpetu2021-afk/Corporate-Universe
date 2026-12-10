@@ -23,6 +23,7 @@ import {
   NEIGHBOURHOODS,
   NPCS,
   SCHOOLS,
+  HEALTH_FACILITIES,
   PERSONALITIES,
   START_TIME,
   VACANCIES,
@@ -165,6 +166,18 @@ function locationOpen(locationId: string, date: Date): boolean {
     case "city-technical-vocational":
     case "meridian-city-college":
       return hour >= 8 && hour < 18;
+    case "meridian-general-hospital":
+      return true;
+    case "palm-grove-private-clinic":
+      return hour >= 8 && hour < 18;
+    case "unity-primary-healthcare-centre":
+    case "railway-maternity-clinic":
+    case "industrial-occupational-health":
+      return hour >= 7 && hour < 17;
+    case "central-pharmacy":
+      return hour >= 8 && hour < 21;
+    case "unity-pharmacy":
+      return hour >= 8 && hour < 20;
     case "meridian-galleria":
       return hour >= 10 && hour < 21;
     case "palm-grove-plaza":
@@ -196,8 +209,9 @@ function nearbyParkFor(npc: Row): string {
   return map[nb] ?? "unity-community-park";
 }
 
-function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" {
+function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" | "medical" {
   const role = String(npc.role ?? "").toLowerCase();
+  if (/doctor|nurse|pharmacist|receptionist|ambulance|health/.test(role)) return "medical";
   if (/student/.test(role)) return "student";
   if (/teacher|lecturer|instructor/.test(role)) return "teacher";
   if (/security|guard|nurse|hospital|driver|transport|hospitality/.test(role)) return "shift";
@@ -336,6 +350,30 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     if (hour >= 12.5 && hour < 13.5) return { location: baseWork, activity: "lunch / marking" };
     if (hour >= 13.5 && hour < 15.5) return { location: baseWork, activity: "teaching / admin" };
     if (hour >= 15.5 && hour < 16.5) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Medical staff.
+  if (kind === "medical") {
+    const isPharmacy = /pharmacist/.test(String(npc.role ?? "").toLowerCase());
+    const isAmbulance = /ambulance/.test(String(npc.role ?? "").toLowerCase());
+    if (isAmbulance) {
+      // On-call rotating shifts
+      if (hour >= 7 && hour < 19) return { location: baseWork, activity: "on duty / on call" };
+      return { location: HOME_LOCATION, activity: "off duty" };
+    }
+    if (isPharmacy) {
+      if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+      if (hour >= 8 && hour < 21) return { location: baseWork, activity: "dispensing" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    // Hospital/clinic staff
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 13) return { location: baseWork, activity: "consultations" };
+    if (hour >= 13 && hour < 14) return { location: baseWork, activity: "lunch" };
+    if (hour >= 14 && hour < 17) return { location: baseWork, activity: "rounds / admin" };
+    if (hour >= 17 && hour < 18) return { location: HOME_LOCATION, activity: "commuting home" };
     return { location: HOME_LOCATION, activity: "at home" };
   }
 
@@ -694,8 +732,8 @@ function seedStaticWorld() {
 
   for (const n of NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -708,8 +746,10 @@ function seedStaticWorld() {
       n.neighbourhoodId,
       n.schoolId,
       n.educationLevel,
+      n.healthFacilityId,
+      n.healthStatus ?? "healthy",
     );
-    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.id);
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -1058,6 +1098,8 @@ export function getState(playerId: string) {
     neighbourhood_id: (r.neighbourhood_id as string) ?? null,
     school_id: (r.school_id as string) ?? null,
     education_level: (r.education_level as string) ?? null,
+    health_facility_id: (r.health_facility_id as string) ?? null,
+    health_status: (r.health_status as string) ?? "healthy",
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",

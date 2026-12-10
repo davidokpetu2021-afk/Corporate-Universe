@@ -71,6 +71,21 @@ export interface NeighbourhoodDef {
   rentBand: "premium" | "high" | "mid" | "low";
 }
 
+export interface HealthFacilityDef {
+  id: string;
+  name: string;
+  type: "hospital" | "clinic" | "primary_care" | "maternity" | "pharmacy";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  emergency: boolean;
+  openingHours: string;
+  closingHours: string;
+  services: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface SchoolDef {
   id: string;
   name: string;
@@ -169,6 +184,7 @@ export interface GameConfig {
   districts?: DistrictDef[];
   neighbourhoods?: NeighbourhoodDef[];
   schools?: SchoolDef[];
+  healthFacilities?: HealthFacilityDef[];
   parks?: PublicSpaceDef[];
   businesses?: BusinessDef[];
   gateways?: GatewayDef[];
@@ -273,6 +289,8 @@ export interface Relationship {
   neighbourhood_id?: string;
   school_id?: string | null;
   education_level?: string | null;
+  health_facility_id?: string | null;
+  health_status?: string;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
