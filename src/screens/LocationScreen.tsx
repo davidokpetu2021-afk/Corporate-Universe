@@ -29,6 +29,7 @@ export default function LocationScreen() {
   const school = (config?.schools ?? []).find((s) => s.locationId === location.id);
   const health = (config?.healthFacilities ?? []).find((h) => h.locationId === location.id);
   const religious = (config?.religiousInstitutions ?? []).find((r) => r.locationId === location.id);
+  const sport = (config?.sportFacilities ?? []).find((s) => s.locationId === location.id);
 
   return (
     <div className="page">
@@ -184,6 +185,18 @@ export default function LocationScreen() {
             <span className="small muted">{religious.faith} · {religious.type} · {religious.size} · capacity {religious.capacity}</span>
             <span className="small muted">Hours {religious.openingHours}–{religious.closingHours}</span>
             <span className="small muted">Facilities: {religious.facilities.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {sport ? (
+        <Card>
+          <span className="section-label">Sports facility</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{sport.name}</span>
+            <span className="small muted">{sport.type.replace("_", " ")} · capacity {sport.capacity}</span>
+            <span className="small muted">Hours {sport.openingHours}–{sport.closingHours} · fee ₦{sport.fee.toLocaleString()}</span>
+            <span className="small muted">Facilities: {sport.facilities.join(", ")}</span>
           </div>
         </Card>
       ) : null}
