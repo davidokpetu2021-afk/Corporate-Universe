@@ -43,6 +43,12 @@ import {
   type AttributeKey,
 } from "./world.ts";
 
+export function pruneInPersonMessages(playerId: string, now: string) {
+  const cutoffMs = Date.parse(now) - 24 * 3600_000;
+  if (!Number.isFinite(cutoffMs)) return;
+  run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, new Date(cutoffMs).toISOString());
+}
+
 export class GameError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -653,7 +659,10 @@ export function tickPlayerTime(playerId: string): void {
   });
   // NPC-initiated messages (fire and forget; only close/familiar contacts).
   const save2 = one("SELECT now FROM saves WHERE player_id = ?", playerId);
-  if (save2) scheduleNpcInitiatedMessages(playerId, String(save2.now));
+  if (save2) {
+    pruneInPersonMessages(playerId, String(save2.now));
+    scheduleNpcInitiatedMessages(playerId, String(save2.now));
+  }
 }
 
 export type Row = Record<string, unknown>;
@@ -1316,6 +1325,7 @@ export function getState(playerId: string) {
           )
         : undefined,
   }));
+  pruneInPersonMessages(playerId, String(save.now));
   const messages = many("SELECT * FROM messages WHERE player_id = ? ORDER BY created_at ASC, rowid ASC", playerId);
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
@@ -2177,6 +2187,7 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
   resolveCompanyProjects(playerId, now);
 
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  pruneInPersonMessages(playerId, now);
   run(
     `UPDATE calendar_events SET status = 'overdue'
      WHERE player_id = ? AND status = 'scheduled' AND deadline IS NOT NULL AND deadline < ?`,
@@ -2871,6 +2882,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     playerId,
   );
   const now = save.now as string;
+  pruneInPersonMessages(playerId, now);
 
   run(
     `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'player', ?, ?, ?)`,
@@ -3040,6 +3052,7 @@ export async function suggestReplies(playerId: string, npcId: unknown, channel: 
 
   if (!takeSuggestionBudget(playerId)) return empty;
   const now = save.now as string;
+  pruneInPersonMessages(playerId, now);
   const result = await generateSuggestions(
     dialogueContext(playerId, npc, relationship, character, employment, channelKey, now),
   );
