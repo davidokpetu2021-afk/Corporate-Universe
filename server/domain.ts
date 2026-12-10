@@ -27,6 +27,7 @@ import {
   RELIGIOUS_INSTITUTIONS,
   SPORT_FACILITIES,
   CIVIC_INSTITUTIONS,
+  CORPORATE_LOCATIONS,
   PERSONALITIES,
   START_TIME,
   VACANCIES,
@@ -218,6 +219,18 @@ function locationOpen(locationId: string, date: Date): boolean {
     case "metropolitan-public-works-department":
     case "metropolitan-environmental-services-centre":
       return hour >= 8 && hour < 17;
+    case "meridian-business-tower":
+    case "corporate-square":
+      return hour >= 7 && hour < 19;
+    case "metropolitan-finance-house":
+      return hour >= 8 && hour < 18;
+    case "innovation-hub":
+      return hour >= 7 && hour < 20;
+    case "industrial-business-estate":
+      return hour >= 6 && hour < 18;
+    case "riverside-trade-centre":
+    case "city-professional-centre":
+      return hour >= 8 && hour < 18;
     case "meridian-galleria":
       return hour >= 10 && hour < 21;
     case "palm-grove-plaza":
@@ -832,8 +845,8 @@ function seedStaticWorld() {
 
   for (const n of NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -853,8 +866,9 @@ function seedStaticWorld() {
       n.sportFacilityId,
       n.sportInterest,
       n.civicInstitutionId,
+      n.corporateLocationId,
     );
-    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.id);
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ?, corporate_location_id = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.corporateLocationId, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -1210,6 +1224,7 @@ export function getState(playerId: string) {
     sport_facility_id: (r.sport_facility_id as string) ?? null,
     sport_interest: (r.sport_interest as string) ?? null,
     civic_institution_id: (r.civic_institution_id as string) ?? null,
+    corporate_location_id: (r.corporate_location_id as string) ?? null,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",

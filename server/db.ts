@@ -354,6 +354,7 @@ ensureColumn("npcs", "religious_institution_id", "TEXT");
 ensureColumn("npcs", "sport_facility_id", "TEXT");
 ensureColumn("npcs", "sport_interest", "TEXT");
 ensureColumn("npcs", "civic_institution_id", "TEXT");
+ensureColumn("npcs", "corporate_location_id", "TEXT");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS loans (

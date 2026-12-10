@@ -31,6 +31,7 @@ export default function LocationScreen() {
   const religious = (config?.religiousInstitutions ?? []).find((r) => r.locationId === location.id);
   const sport = (config?.sportFacilities ?? []).find((s) => s.locationId === location.id);
   const civic = (config?.civicInstitutions ?? []).find((c) => c.locationId === location.id);
+  const corporate = (config?.corporateLocations ?? []).find((c) => c.locationId === location.id);
 
   return (
     <div className="page">
@@ -210,6 +211,18 @@ export default function LocationScreen() {
             <span className="small muted">{civic.type.replace("_", " ")} · {civic.emergency ? "24/7 emergency" : "office hours"}</span>
             <span className="small muted">Hours {civic.openingHours}–{civic.closingHours}</span>
             <span className="small muted">Services: {civic.services.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {corporate ? (
+        <Card>
+          <span className="section-label">Corporate location</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{corporate.name}</span>
+            <span className="small muted">{corporate.type.replace("_", " ")} · capacity {corporate.capacity}</span>
+            <span className="small muted">Hours {corporate.openingHours}–{corporate.closingHours}</span>
+            <span className="small muted">Facilities: {corporate.facilities.join(", ")}</span>
           </div>
         </Card>
       ) : null}

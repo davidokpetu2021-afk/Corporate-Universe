@@ -71,6 +71,20 @@ export interface NeighbourhoodDef {
   rentBand: "premium" | "high" | "mid" | "low";
 }
 
+export interface CorporateLocationDef {
+  id: string;
+  name: string;
+  type: "tower" | "square" | "finance_house" | "innovation_hub" | "industrial_estate" | "trade_centre" | "professional_centre";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface CivicInstitutionDef {
   id: string;
   name: string;
@@ -234,6 +248,7 @@ export interface GameConfig {
   religiousInstitutions?: ReligiousInstitutionDef[];
   sportFacilities?: SportFacilityDef[];
   civicInstitutions?: CivicInstitutionDef[];
+  corporateLocations?: CorporateLocationDef[];
   parks?: PublicSpaceDef[];
   businesses?: BusinessDef[];
   gateways?: GatewayDef[];
@@ -345,6 +360,7 @@ export interface Relationship {
   sport_facility_id?: string | null;
   sport_interest?: string | null;
   civic_institution_id?: string | null;
+  corporate_location_id?: string | null;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
