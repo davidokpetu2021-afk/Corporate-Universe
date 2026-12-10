@@ -513,6 +513,8 @@ export interface WorkTask {
   detail: string;
   department: string;
   difficulty: number;
+  priority: "low" | "normal" | "high" | "urgent";
+  estimate_minutes: number;
   status: "open" | "done" | "failed" | "missed" | "cancelled";
   due_at: string;
   created_at: string;

@@ -1391,19 +1391,63 @@ interface TaskTemplate {
   detail: string;
   department: string;
   difficulty: number;
+  priority: "low" | "normal" | "high" | "urgent";
+  estimateMinutes: number;
 }
 
 const TASK_POOL: TaskTemplate[] = [
-  { title: "Close the weekly report", detail: "Pull the numbers, note the two biggest moves and send a one-page summary.", department: "General", difficulty: 1 },
-  { title: "Answer the client query queue", detail: "Clear the open tickets. Escalate anything that needs a credit or pricing call.", department: "General", difficulty: 1 },
-  { title: "Prepare the month-end pack", detail: "Reconcile the figures and flag any line that will not close on time.", department: "Finance", difficulty: 2 },
-  { title: "Review the overdue credit file", detail: "Read the file, write the exposure and the options, and send it to your manager.", department: "Finance", difficulty: 3 },
-  { title: "Fix the release blocker", detail: "Reproduce the fault, write the cause and ship the smallest safe fix.", department: "Technology", difficulty: 2 },
-  { title: "Test the new onboarding flow", detail: "Walk the flow as a new user and log every break with a screenshot.", department: "Technology", difficulty: 1 },
-  { title: "Cover the short shift", detail: "Two people called in sick. Keep the critical posts covered and record the gap.", department: "Operations", difficulty: 2 },
-  { title: "Check the supplier delivery", detail: "Count the delivery against the order and refuse short or damaged stock.", department: "Operations", difficulty: 1 },
-  { title: "Rebuild the pitch deck", detail: "Cut it to ten slides and put the ask on the first one.", department: "Sales", difficulty: 2 },
-  { title: "Call the three quiet accounts", detail: "Find out why they stopped buying and log one next step per account.", department: "Sales", difficulty: 1 },
+  // General office work that fits any role.
+  { title: "Close the weekly report", detail: "Pull the numbers, note the two biggest moves and send a one-page summary to your manager.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 45 },
+  { title: "Answer the client query queue", detail: "Clear the open tickets. Escalate anything that needs a credit or pricing call.", department: "General", difficulty: 1, priority: "high", estimateMinutes: 60 },
+  { title: "Tidy the shared drive", detail: "Rename the loose files, archive last month's folder and leave a short index note.", department: "General", difficulty: 1, priority: "low", estimateMinutes: 30 },
+  { title: "Book the meeting room", detail: "Find a slot that suits both teams and send the invite with an agenda.", department: "General", difficulty: 1, priority: "low", estimateMinutes: 15 },
+  { title: "Update the team roster", detail: "Check leave, training and shift swaps, then post the week's roster.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Draft the weekly stand-up notes", detail: "Three wins, three blockers, three next steps. Keep it to one screen.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 20 },
+  { title: "Chase the missing approvals", detail: "Find who is holding up the three pending sign-offs and get them moving.", department: "General", difficulty: 2, priority: "high", estimateMinutes: 40 },
+  { title: "File the expense claims", detail: "Match receipts to claims, reject the ones without proof, and submit the batch.", department: "General", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Prepare the month-end pack", detail: "Reconcile the figures and flag any line that will not close on time.", department: "Finance", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Review the overdue credit file", detail: "Read the file, write the exposure and the options, and send it to your manager.", department: "Finance", difficulty: 3, priority: "urgent", estimateMinutes: 120 },
+  { title: "Reconcile the suspense account", detail: "Match the stray entries to a ledger line and clear the rest to a holding account.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Run the payroll check", detail: "Compare gross to net, confirm tax and pension, and flag any variance over one percent.", department: "Finance", difficulty: 2, priority: "urgent", estimateMinutes: 75 },
+  { title: "Chase the late invoice", detail: "Call the client, agree a date, and log the promise in the receivables tracker.", department: "Finance", difficulty: 1, priority: "high", estimateMinutes: 30 },
+  { title: "Update the cash-flow forecast", detail: "Refresh the next eight weeks from the latest receipts and payments.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Check the variance report", detail: "Explain the three largest gaps between budget and actual spend.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Fix the release blocker", detail: "Reproduce the fault, write the cause and ship the smallest safe fix.", department: "Technology", difficulty: 2, priority: "urgent", estimateMinutes: 90 },
+  { title: "Test the new onboarding flow", detail: "Walk the flow as a new user and log every break with a screenshot.", department: "Technology", difficulty: 1, priority: "normal", estimateMinutes: 60 },
+  { title: "Clear the bug backlog", detail: "Close the stale tickets, reproduce the rest and tag them by area.", department: "Technology", difficulty: 2, priority: "normal", estimateMinutes: 75 },
+  { title: "Write the API change note", detail: "Document the new endpoint, the breaking change and the migration step.", department: "Technology", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "Review the pull request", detail: "Read the diff, run the tests and leave clear comments on the risky parts.", department: "Technology", difficulty: 2, priority: "normal", estimateMinutes: 40 },
+  { title: "Fix the slow query", detail: "Find the query, add the missing index and check the plan again.", department: "Technology", difficulty: 3, priority: "high", estimateMinutes: 90 },
+  { title: "Update the status page", detail: "Post the incident summary, the cause and the fix. Keep it plain.", department: "Technology", difficulty: 1, priority: "urgent", estimateMinutes: 20 },
+  { title: "Cover the short shift", detail: "Two people called in sick. Keep the critical posts covered and record the gap.", department: "Operations", difficulty: 2, priority: "urgent", estimateMinutes: 120 },
+  { title: "Check the supplier delivery", detail: "Count the delivery against the order and refuse short or damaged stock.", department: "Operations", difficulty: 1, priority: "high", estimateMinutes: 45 },
+  { title: "Recount the warehouse stock", detail: "Spot-check the top twenty lines and log any variance over five percent.", department: "Operations", difficulty: 2, priority: "normal", estimateMinutes: 90 },
+  { title: "Book the courier run", detail: "Group the urgent parcels, weigh them and print the labels before four.", department: "Operations", difficulty: 1, priority: "high", estimateMinutes: 30 },
+  { title: "Fix the broken printer", detail: "Clear the jam, replace the drum and test on three different paper sizes.", department: "Operations", difficulty: 1, priority: "normal", estimateMinutes: 25 },
+  { title: "Update the safety checklist", detail: "Walk the floor, tick the items and log the two things that need fixing.", department: "Operations", difficulty: 1, priority: "normal", estimateMinutes: 40 },
+  { title: "Rebuild the pitch deck", detail: "Cut it to ten slides and put the ask on the first one.", department: "Sales", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Call the three quiet accounts", detail: "Find out why they stopped buying and log one next step per account.", department: "Sales", difficulty: 1, priority: "high", estimateMinutes: 45 },
+  { title: "Update the lead tracker", detail: "Add the new leads, drop the dead ones and note the next action for each.", department: "Sales", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Prepare the quote", detail: "Price the request, check the margin and send it with a clear expiry date.", department: "Sales", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "Follow up the proposal", detail: "Call the contact, ask for the decision date and note any new objection.", department: "Sales", difficulty: 1, priority: "normal", estimateMinutes: 25 },
+  { title: "Log the lost deal", detail: "Record why it was lost and which competitor took it.", department: "Sales", difficulty: 1, priority: "low", estimateMinutes: 15 },
+  { title: "Screen the new CVs", detail: "Shortlist five, reject the rest with a short reason and book the calls.", department: "Human Resources", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Book the training room", detail: "Confirm the trainer, the headcount and the catering, then send the invite.", department: "Human Resources", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Update the staff handbook", detail: "Add the new leave rule and remove the two lines that no longer apply.", department: "Human Resources", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Run the attendance check", detail: "Match the clock-in log to the roster and flag the gaps.", department: "Human Resources", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Draft the job advert", detail: "Write the role, the pay band and the three must-have skills.", department: "Human Resources", difficulty: 2, priority: "high", estimateMinutes: 40 },
+  { title: "Plan the campaign brief", detail: "Set the goal, the audience, the budget and the one number that decides success.", department: "Marketing", difficulty: 2, priority: "high", estimateMinutes: 75 },
+  { title: "Write the newsletter", detail: "One story, one offer, one call to action. Keep it under two hundred words.", department: "Marketing", difficulty: 1, priority: "normal", estimateMinutes: 45 },
+  { title: "Review the ad spend", detail: "Cut the channel that is not paying and move the budget to the one that is.", department: "Marketing", difficulty: 2, priority: "normal", estimateMinutes: 40 },
+  { title: "Update the website copy", detail: "Fix the three typos, update the price and check the links.", department: "Marketing", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Check the contract clause", detail: "Read the termination line and note the notice period and the penalty.", department: "Legal", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "File the compliance return", detail: "Complete the form, attach the supporting documents and submit before the deadline.", department: "Legal", difficulty: 2, priority: "urgent", estimateMinutes: 60 },
+  { title: "Log the customer complaint", detail: "Record the issue, the channel and the promised fix date.", department: "Customer Service", difficulty: 1, priority: "high", estimateMinutes: 20 },
+  { title: "Clear the support backlog", detail: "Answer the oldest twenty tickets and escalate the three that need a refund.", department: "Customer Service", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Write the FAQ entry", detail: "Answer the top recurring question in plain language.", department: "Customer Service", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Review the dashboard numbers", detail: "Check the five headline metrics and note anything that moved more than ten percent.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Fix the broken report", detail: "Find the null in the source data and rerun the extract.", department: "Data", difficulty: 2, priority: "high", estimateMinutes: 60 },
+  { title: "Build the weekly extract", detail: "Pull the records, check the row count and drop the file in the shared folder.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
 ];
 
 function taskPoolFor(department: string): TaskTemplate[] {
@@ -1411,10 +1455,15 @@ function taskPoolFor(department: string): TaskTemplate[] {
   const match = TASK_POOL.filter((t) => {
     if (t.department === "General") return true;
     const d = t.department.toLowerCase();
-    if (d === "finance") return /finance|bank|credit|account|audit/.test(text);
-    if (d === "technology") return /technology|product|platform|software|data|it\b/.test(text);
-    if (d === "operations") return /operation|logistic|supply|warehouse|dispatch/.test(text);
-    if (d === "sales") return /commercial|retail|sales|buying|category|market/.test(text);
+    if (d === "finance") return /finance|bank|credit|account|audit|treasury|risk/.test(text);
+    if (d === "technology") return /technology|product|platform|software|data|it\b|engineering|digital/.test(text);
+    if (d === "operations") return /operation|logistic|supply|warehouse|dispatch|facilit/.test(text);
+    if (d === "sales") return /commercial|retail|sales|buying|category|market|growth/.test(text);
+    if (d === "human resources") return /human resource|people|talent|hr\b/.test(text);
+    if (d === "marketing") return /marketing|brand|communication|content/.test(text);
+    if (d === "legal") return /legal|compliance|governance/.test(text);
+    if (d === "customer service") return /customer|support|service|care/.test(text);
+    if (d === "data") return /data|analytics|reporting/.test(text);
     return false;
   });
   return match.length > 0 ? match : TASK_POOL.filter((t) => t.department === "General");
@@ -1439,8 +1488,8 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
   const id = randomUUID();
   run(
     `INSERT INTO work_tasks
-      (id, player_id, employment_id, company_id, title, detail, department, difficulty, status, due_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+      (id, player_id, employment_id, company_id, title, detail, department, difficulty, priority, estimate_minutes, status, due_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
     id,
     playerId,
     employment.id,
@@ -1449,6 +1498,8 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     template.detail,
     employment.department,
     template.difficulty,
+    template.priority,
+    template.estimateMinutes,
     addDays(now, dueInDays),
     now,
   );
@@ -1458,8 +1509,8 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
 export function seedWorkTasks(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
-  for (let i = 0; i < 2; i++) {
-    if (openTaskCount(playerId) >= 3) break;
+  for (let i = 0; i < 3; i++) {
+    if (openTaskCount(playerId) >= 5) break;
     createWorkTask(playerId, employment, now, i + 1);
   }
 }
@@ -1467,8 +1518,8 @@ export function seedWorkTasks(playerId: string, now: string) {
 function maybeCreateWorkTask(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
-  if (openTaskCount(playerId) >= 3) return;
-  if (Math.random() < 0.5) createWorkTask(playerId, employment, now, 2);
+  if (openTaskCount(playerId) >= 5) return;
+  if (Math.random() < 0.75) createWorkTask(playerId, employment, now, 1 + Math.floor(Math.random() * 3));
 }
 
 function markMissedTasks(playerId: string, now: string) {

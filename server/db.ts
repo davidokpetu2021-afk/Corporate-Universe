@@ -274,6 +274,8 @@ CREATE TABLE IF NOT EXISTS work_tasks (
   detail TEXT NOT NULL,
   department TEXT NOT NULL,
   difficulty INTEGER NOT NULL DEFAULT 1,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  estimate_minutes INTEGER NOT NULL DEFAULT 60,
   status TEXT NOT NULL DEFAULT 'open',
   due_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -339,6 +341,8 @@ ensureColumn("applications", "rejection_stage", "TEXT");
 ensureColumn("employments", "performance", "INTEGER NOT NULL DEFAULT 50");
 ensureColumn("employments", "last_review_at", "TEXT");
 ensureColumn("work_tasks", "score", "INTEGER");
+ensureColumn("work_tasks", "priority", "TEXT NOT NULL DEFAULT 'normal'");
+ensureColumn("work_tasks", "estimate_minutes", "INTEGER NOT NULL DEFAULT 60");
 ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
 ensureColumn("relationships", "stage", "TEXT NOT NULL DEFAULT 'stranger'");

@@ -19,9 +19,17 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const open = state.workTasks.filter((t) => t.status === "open");
-  const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 1 : 3);
+  const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+  const open = state.workTasks
+    .filter((t) => t.status === "open")
+    .sort(
+      (a, b) =>
+        (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9) ||
+        Date.parse(a.due_at) - Date.parse(b.due_at),
+    );
+  const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 2 : 5);
   const performance = state.employment?.performance ?? 0;
+  const openMinutes = open.reduce((sum, t) => sum + (t.estimate_minutes || 0), 0);
 
   const run = async (taskId: string, approach: (typeof APPROACHES)[number]["id"]) => {
     setNotice(null);
@@ -33,7 +41,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
   return (
     <>
       <SectionLabel action={state.employment ? <span className="pill">Performance {performance}</span> : undefined}>
-        Work tasks
+        Work inbox{open.length ? ` · ${open.length} open · ${openMinutes} min` : ""}
       </SectionLabel>
       <Card>
         {notice ? <div className="banner good">{notice}</div> : null}
@@ -47,14 +55,21 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
               <div key={task.id} className="col" style={{ gap: 6 }}>
                 <div className="row between">
                   <span style={{ fontWeight: 650, fontSize: 13.5 }}>{task.title}</span>
-                  <span className="pill">L{task.difficulty}</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    <span className={`pill ${task.priority === "urgent" ? "bad" : task.priority === "high" ? "accent" : ""}`}>
+                      {task.priority}
+                    </span>
+                    <span className="pill">L{task.difficulty}</span>
+                  </div>
                 </div>
                 <span className="small muted">{task.detail}</span>
                 <div className="row between small">
                   <span className="muted">
-                    {task.department} · due {shortDate(task.due_at)}
+                    {task.department} · ~{task.estimate_minutes} min · due {shortDate(task.due_at)}
                   </span>
-                  <span className="muted">{Date.parse(task.due_at) < Date.parse(state.save.now) ? "late" : "on time"}</span>
+                  <span className={`muted ${Date.parse(task.due_at) < Date.parse(state.save.now) ? "bad" : ""}`}>
+                    {Date.parse(task.due_at) < Date.parse(state.save.now) ? "late" : "on time"}
+                  </span>
                 </div>
                 {openId === task.id ? (
                   <div className="col" style={{ gap: 6 }}>
