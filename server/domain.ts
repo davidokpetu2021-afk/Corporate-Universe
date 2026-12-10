@@ -916,6 +916,15 @@ function seedStaticWorld() {
 }
 seedStaticWorld();
 
+// Backfill relationship stages for rows created before the stage column existed.
+run(`UPDATE relationships SET stage = CASE
+  WHEN kind IN ('spouse','wife','husband','partner','family','mother','father','sibling','friend') THEN CASE WHEN trust >= 30 THEN 'close' ELSE 'familiar' END
+  WHEN trust >= 60 AND (affection >= 40 OR loyalty >= 40) AND fear < 30 THEN 'close'
+  WHEN trust >= 40 THEN 'familiar'
+  WHEN trust >= 20 THEN 'acquaintance'
+  ELSE 'stranger'
+END WHERE stage IS NULL OR stage = 'stranger'`);
+
 export interface CharacterInput {
   firstName: string;
   surname: string;
@@ -3118,6 +3127,10 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         const nowMs = Date.parse(now);
         const hoursSince = last ? (nowMs - last) / 3600000 : 999;
         if (hoursSince < 8) continue;
+        const hour = new Date(now).getUTCHours();
+        if (hour < 7 || hour > 21) continue;
+        const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
+        if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
         if (Math.random() > 0.2) continue;
         const npcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
         if (!npcRow) continue;
