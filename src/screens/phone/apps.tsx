@@ -250,38 +250,36 @@ export function MessageThread() {
   };
 
   return (
-    <div className="col thread" style={{ gap: 8 }}>
-      <button className="back-link" onClick={() => navigate("/phone/messages")}>
-        ← Messages
-      </button>
-      <Card className="thread-head">
-        <div className="row" style={{ gap: 10 }}>
-          <Avatar name={rel.name} />
-          <div className="grow col">
-            <span style={{ fontWeight: 650 }}>{rel.name}</span>
-            <span className="small muted">
-              {rel.role}
-              {rel.company_name ? ` · ${rel.company_name}` : ""}
-            </span>
-          </div>
-          <span className="pill">{rel.trust > 50 ? "warm" : "guarded"}</span>
-        </div>
-        <div className="row between small muted">
-          <span className="mono">
-            Trust {rel.trust} · Respect {rel.respect}
-          </span>
-          <span className="scope" title={rel.knowledge_scope}>
-            {rel.knowledge_scope}
+    <div className="col thread wa-thread" style={{ gap: 0 }}>
+      <div className="wa-header">
+        <button className="wa-back" onClick={() => navigate("/phone/messages")} aria-label="Back to messages">
+          ←
+        </button>
+        <Avatar name={rel.name} />
+        <div className="wa-header-info grow col">
+          <span className="wa-name">{rel.name}</span>
+          <span className="wa-status">
+            {rel.role}
+            {rel.company_name ? ` · ${rel.company_name}` : ""}
           </span>
         </div>
-      </Card>
+        <div className="wa-header-actions">
+          <span className="wa-icon" aria-hidden>📞</span>
+          <span className="wa-icon" aria-hidden>⋮</span>
+        </div>
+      </div>
+      <div className="wa-subbar">
+        <span className="mono">Trust {rel.trust} · Respect {rel.respect}</span>
+        <span className="wa-scope" title={rel.knowledge_scope}>{rel.knowledge_scope}</span>
+        <span className="pill" style={{ marginLeft: "auto" }}>{rel.trust > 50 ? "warm" : "guarded"}</span>
+      </div>
 
-      <div className="chat">
+      <div className="wa-messages chat">
         {thread.length === 0 ? <Empty>No messages yet. Say something useful.</Empty> : null}
         {thread.map((m) => {
           const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
           return (
-            <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
+            <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"} wa-bubble`}>
               {m.body}
               {meta?.proposedAction ? (
                 <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
@@ -293,6 +291,10 @@ export function MessageThread() {
                   Scripted reply · AI was not available
                 </span>
               ) : null}
+              <span className="wa-time">
+                {clock(m.created_at)}
+                {m.sender === "player" ? <span className="wa-ticks"> ✓✓</span> : null}
+              </span>
             </div>
           );
         })}
@@ -309,7 +311,8 @@ export function MessageThread() {
         onPick={(line) => void sendLine(line)}
       />
 
-      <div className="composer">
+      <div className="wa-composer composer">
+        <button className="wa-attach" aria-label="Attach" type="button">📎</button>
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -319,8 +322,13 @@ export function MessageThread() {
             if (e.key === "Enter") void send();
           }}
         />
-        <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
-          {busy === "message" ? "…" : "Send"}
+        <button
+          className="wa-send"
+          onClick={send}
+          disabled={busy !== null || draft.trim().length === 0}
+          aria-label="Send"
+        >
+          {busy === "message" ? "…" : draft.trim().length === 0 ? "🎤" : "➤"}
         </button>
       </div>
     </div>
