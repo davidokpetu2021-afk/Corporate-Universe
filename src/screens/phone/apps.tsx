@@ -227,7 +227,12 @@ export function MessageThread() {
   const thread = useMemo(
     () => state.messages
       .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone")
-      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)),
+      .sort((a, b) => {
+        const t = Date.parse(a.created_at) - Date.parse(b.created_at);
+        if (t !== 0) return t;
+        if (a.sender === b.sender) return 0;
+        return a.sender === "player" ? -1 : 1;
+      }),
     [state.messages, npcId],
   );
 

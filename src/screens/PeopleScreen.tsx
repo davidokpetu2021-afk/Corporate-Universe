@@ -60,10 +60,6 @@ export default function PeopleScreen() {
                     />
                   ))}
                 </div>
-                <div className="col" style={{ gap: 4 }}>
-                  <span className="section-label">Knows about</span>
-                  <span className="small muted">{p.knowledge_scope}</span>
-                </div>
                 {p.summary ? (
                   <div className="col" style={{ gap: 4 }}>
                     <span className="section-label">Last impression</span>

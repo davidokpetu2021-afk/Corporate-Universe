@@ -741,9 +741,13 @@ p {
   width: 0;
 }
 
-/* The in-person talk page fills the screen too, so the conversation gets the room. */
+/* The in-person talk page is a fixed-height chat, like the phone thread: the
+   message list scrolls inside the screen instead of growing the page. */
 .page.thread {
-  min-height: calc(100dvh - 96px);
+  flex: 0 0 auto;
+  height: calc(100dvh - 160px);
+  min-height: 420px;
+  overflow: hidden;
 }
 
 /* A phone that shows a conversation uses its full height for that conversation.
