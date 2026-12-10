@@ -341,6 +341,8 @@ ensureColumn("employments", "last_review_at", "TEXT");
 ensureColumn("work_tasks", "score", "INTEGER");
 ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
+ensureColumn("relationships", "stage", "TEXT NOT NULL DEFAULT 'stranger'");
+ensureColumn("relationships", "last_npc_message_at", "TEXT");
 ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
 ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "home_neighbourhood", "TEXT NOT NULL DEFAULT 'new-market-gardens'");

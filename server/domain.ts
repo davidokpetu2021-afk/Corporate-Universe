@@ -46,6 +46,16 @@ export class GameError extends Error {
 
 const nowIso = () => new Date().toISOString();
 const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
+function computeRelationshipStage(trust: number, affection: number, loyalty: number, fear: number, kind?: string | null) {
+  const k = String(kind ?? "").toLowerCase();
+  if (k === "spouse" || k === "wife" || k === "husband" || k === "partner" || k === "family" || k === "mother" || k === "father" || k === "sibling" || k === "friend") {
+    return trust >= 30 ? "close" : "familiar";
+  }
+  if (trust >= 60 && (affection >= 40 || loyalty >= 40) && fear < 30) return "close";
+  if (trust >= 40) return "familiar";
+  if (trust >= 20) return "acquaintance";
+  return "stranger";
+}
 const addHours = (iso: string, hours: number) =>
   new Date(Date.parse(iso) + hours * 3600_000).toISOString();
 const dateLabel = (iso: string) =>
@@ -634,6 +644,9 @@ export function tickPlayerTime(playerId: string): void {
     playerId,
   );
   });
+  // NPC-initiated messages (fire and forget; only close/familiar contacts).
+  const save2 = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (save2) scheduleNpcInitiatedMessages(playerId, String(save2.now));
 }
 
 export type Row = Record<string, unknown>;
@@ -1042,8 +1055,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   for (const npc of NPCS) {
     if (personalIds.has(npc.id)) continue;
     run(
-      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       randomUUID(),
       playerId,
       npc.id,
@@ -1056,6 +1069,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
       clamp(npc.base.influence),
       "",
       startTime,
+      computeRelationshipStage(clamp(npc.base.trust + networkBonus), clamp(npc.base.affection), clamp(npc.base.loyalty), clamp(npc.base.fear), null),
     );
   }
 
@@ -1063,8 +1077,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     const seed = NPCS.find((n) => n.id === member.id);
     if (!seed) continue;
     run(
-      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       randomUUID(),
       playerId,
       seed.id,
@@ -1078,6 +1092,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
       member.kind === "friend" ? "Grew up together in Lekota." : "Shares your home in Palm Heights.",
       startTime,
       member.kind,
+      computeRelationshipStage(clamp(seed.base.trust + Math.round(networkBonus / 3)), clamp(seed.base.affection), clamp(seed.base.loyalty), clamp(seed.base.fear), member.kind),
     );
   }
 
@@ -1225,6 +1240,8 @@ export function getState(playerId: string) {
     sport_interest: (r.sport_interest as string) ?? null,
     civic_institution_id: (r.civic_institution_id as string) ?? null,
     corporate_location_id: (r.corporate_location_id as string) ?? null,
+    stage: (r.stage as string) ?? "stranger",
+    last_npc_message_at: (r.last_npc_message_at as string) ?? null,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
@@ -2089,10 +2106,11 @@ function processDay(playerId: string, now: string, i: number) {
     const newTrust = trust > 50 ? Math.max(50, trust - step) : trust < 50 ? Math.min(50, trust + step) : trust;
     const newRespect = respect > 50 ? Math.max(50, respect - step) : respect < 50 ? Math.min(50, respect + step) : respect;
     run(
-      "UPDATE relationships SET trust = ?, respect = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      "UPDATE relationships SET trust = ?, respect = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
       newTrust,
       newRespect,
       now,
+      computeRelationshipStage(newTrust, Number(rel.affection), Number(rel.loyalty), Number(rel.fear), rel.kind as string),
       playerId,
       rel.npc_id,
     );
@@ -2875,13 +2893,16 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   const trustDelta = asked || result.intent === "refuse" || result.intent === "warn" ? 0 : 1;
   const respectDelta = asked || result.intent === "refuse" ? -2 : result.intent === "warn" ? 0 : 1;
   const summary = result.memoryCandidate ?? (relationship.summary as string) ?? "";
+  const newTrust = clamp(Number(relationship.trust) + trustDelta);
+  const newRespect = clamp(Number(relationship.respect) + respectDelta);
   run(
-    `UPDATE relationships SET trust = ?, respect = ?, summary = ?, updated_at = ?
+    `UPDATE relationships SET trust = ?, respect = ?, summary = ?, updated_at = ?, stage = ?
      WHERE player_id = ? AND npc_id = ?`,
-    clamp(Number(relationship.trust) + trustDelta),
-    clamp(Number(relationship.respect) + respectDelta),
+    newTrust,
+    newRespect,
     summary.slice(0, 300),
     now,
+    computeRelationshipStage(newTrust, Number(relationship.affection), Number(relationship.loyalty), Number(relationship.fear), relationship.kind as string),
     playerId,
     npcId,
   );
@@ -3073,4 +3094,94 @@ export function repayLoan(playerId: string, loanId: unknown) {
 
 export function listLoans(playerId: string) {
   return many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+}
+
+export function scheduleNpcInitiatedMessages(playerId: string, now: string): void {
+  void (async () => {
+    try {
+      const player = one("SELECT * FROM players WHERE id = ?", playerId);
+      if (!player) return;
+      const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+      if (!character) return;
+      const employment = one(
+        `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+         WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+         ORDER BY e.start_date DESC LIMIT 1`,
+        playerId,
+      );
+      const rels = many(
+        "SELECT * FROM relationships WHERE player_id = ? AND stage IN ('familiar','close')",
+        playerId,
+      );
+      for (const rel of rels) {
+        const last = rel.last_npc_message_at ? Date.parse(String(rel.last_npc_message_at)) : 0;
+        const nowMs = Date.parse(now);
+        const hoursSince = last ? (nowMs - last) / 3600000 : 999;
+        if (hoursSince < 8) continue;
+        if (Math.random() > 0.2) continue;
+        const npcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
+        if (!npcRow) continue;
+        if (!takeAiBudget(playerId)) continue;
+        const company = npcRow.company_id ? one("SELECT name FROM companies WHERE id = ?", npcRow.company_id) : undefined;
+        const recent = many(
+          `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 6`,
+          playerId,
+          rel.npc_id,
+        ).reverse();
+        const memories = many(
+          `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 4`,
+          playerId,
+          rel.npc_id,
+        );
+        const context: AiContext = {
+          npc: {
+            id: npcRow.id as string,
+            name: npcRow.name as string,
+            role: npcRow.role as string,
+            company: (company?.name as string) ?? null,
+            personality: npcRow.personality as string,
+            bio: npcRow.bio as string,
+            knowledge: npcRow.knowledge_scope as string,
+          },
+          player: {
+            name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+            role: (employment?.role as string) ?? null,
+            company: (employment?.company_name as string) ?? null,
+            date: now.slice(0, 10),
+          },
+          relationship: {
+            trust: Number(rel.trust),
+            respect: Number(rel.respect),
+            loyalty: Number(rel.loyalty),
+            rivalry: Number(rel.rivalry),
+          },
+          tie: (rel.kind as string) ?? "colleague",
+          moment: momentAt(now, character.location_id as string, npcLocationAt(npcRow, now), npcActivityAt(npcRow, now)),
+          channel: "phone",
+          recent: recent.map((m) => ({ sender: m.sender as string, body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}` })),
+          memories: memories.map((m) => m.summary as string),
+        };
+        const result = await generateNpcReply(context, "");
+        if (!result || !result.dialogue) continue;
+        run(
+          `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?)`,
+          randomUUID(),
+          playerId,
+          rel.npc_id,
+          result.dialogue,
+          now,
+          JSON.stringify({ proposedAction: result.proposedAction, referencedFacts: result.referencedFacts, uncertainty: result.uncertainty, safetyFlags: result.safetyFlags, fallback: false, provider: result.provider, model: result.model, latencyMs: result.latencyMs }),
+          "phone",
+        );
+        run(
+          "UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ? AND npc_id = ?",
+          now,
+          playerId,
+          rel.npc_id,
+        );
+      }
+    } catch (error) {
+      console.error("NPC initiate failed:", error instanceof Error ? error.message : error);
+    }
+  })();
 }

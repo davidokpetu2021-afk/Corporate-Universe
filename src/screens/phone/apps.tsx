@@ -145,6 +145,15 @@ export function MessageThread() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
+  const isStranger = (rel?.stage ?? "stranger") === "stranger";
+  const presets = [
+    "Hello, how are you?",
+    "Can I ask you something?",
+    "Do you work here?",
+    "Are you from around here?",
+    "Excuse me, please.",
+    "Goodbye.",
+  ];
   const thread = useMemo(
     () => state.messages
       .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone")
@@ -214,20 +223,38 @@ export function MessageThread() {
 
       {error ? <div className="banner bad">{error}</div> : null}
 
-      <div className="composer">
-        <input
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder="Message…"
-          maxLength={500}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void send();
-          }}
-        />
-        <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
-          {busy === "message" ? "…" : "Send"}
-        </button>
-      </div>
+      {isStranger ? (
+        <Card>
+          <span className="section-label">What would you like to say?</span>
+          <div className="col" style={{ gap: 6 }}>
+            {presets.map((p) => (
+              <button
+                key={p}
+                className="btn btn-secondary btn-sm"
+                disabled={busy !== null}
+                onClick={() => void sendMessage(rel!.npc_id, p)}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+        </Card>
+      ) : (
+        <div className="composer">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Message…"
+            maxLength={500}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void send();
+            }}
+          />
+          <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
+            {busy === "message" ? "…" : "Send"}
+          </button>
+        </div>
+      )}
       <p className="small muted">
         Time no longer moves per message. The server owns money and roles. Chat can suggest an action, but cannot complete
         one.

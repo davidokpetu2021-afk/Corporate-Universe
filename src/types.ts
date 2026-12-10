@@ -361,6 +361,8 @@ export interface Relationship {
   sport_interest?: string | null;
   civic_institution_id?: string | null;
   corporate_location_id?: string | null;
+  stage?: "stranger" | "acquaintance" | "familiar" | "close";
+  last_npc_message_at?: string | null;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
