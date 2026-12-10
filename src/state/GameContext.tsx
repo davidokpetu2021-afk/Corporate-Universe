@@ -16,6 +16,7 @@ interface GameContextValue {
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
   eat: () => Promise<string | null>;
+  purchase: (businessId: string, category: string, quantity?: number) => Promise<void>;
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
   repayLoan: (loanId: string) => Promise<string | null>;
@@ -172,6 +173,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setBusy(null);
     }
   }, []);
+
+  const purchase = useCallback(
+    (businessId: string, category: string, quantity: number = 1) =>
+      wrap("purchase", async () => (await api.purchase(businessId, category, quantity)).state),
+    [wrap],
+  );
 
   const transfer = useCallback(async (fromAccountId: string, toAccountId: string, amount: number) => {
     setBusy("transfer");
@@ -368,6 +375,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceTime,
       visit,
       eat,
+      purchase,
       transfer,
       requestLoan,
       repayLoan,
@@ -396,6 +404,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       advanceTime,
       visit,
       eat,
+      purchase,
       transfer,
       requestLoan,
       repayLoan,

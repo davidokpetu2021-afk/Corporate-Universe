@@ -45,6 +45,8 @@ export const api = {
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
   eat: () => request<{ message: string; state: GameState }>("/api/eat", { playerKey: getPlayerKey() }),
+  purchase: (businessId: string, category: string, quantity: number) =>
+    request<{ message: string; state: GameState }>("/api/purchase", { playerKey: getPlayerKey(), businessId, category, quantity }),
   sendMessage: (npcId: string, body: string, channel: "phone" | "face_to_face" = "phone") =>
     request<{ reply: string | null; fallback?: boolean; state: GameState }>("/api/messages", {
       playerKey: getPlayerKey(),

@@ -16,6 +16,7 @@ import {
   ATTRIBUTE_KEYS,
   BACKGROUNDS,
   BASE_ATTRIBUTE,
+  BUSINESSES,
   COMPANIES,
   DISTRICTS,
   LOCATIONS,
@@ -153,6 +154,18 @@ function locationOpen(locationId: string, date: Date): boolean {
       return hour >= 8 && hour < 18;
     case "lagoonfront-promenade":
       return hour >= 6 && hour < 22;
+    case "meridian-galleria":
+      return hour >= 10 && hour < 21;
+    case "palm-grove-plaza":
+    case "unity-shopping-arcade":
+      return hour >= 8 && hour < 21;
+    case "old-town-market":
+    case "railway-market-square":
+    case "riverside-market-square":
+      return hour >= 7 && hour < 18;
+    case "central-arcade":
+      if (weekend || holiday) return false;
+      return hour >= 8 && hour < 17;
     default:
       return true;
   }
@@ -183,6 +196,27 @@ function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | 
 
 // Home location for every resident (residential district).
 const HOME_LOCATION = "palm-heights";
+
+function parseHours(h: string): { open: number; close: number } {
+  const [o, c] = h.split("-");
+  const toMin = (t: string) => {
+    const [hh, mm] = t.split(":").map(Number);
+    return hh * 60 + mm;
+  };
+  return { open: toMin(o), close: toMin(c) };
+}
+
+function businessOpen(b: any, iso: string): boolean {
+  const date = new Date(iso);
+  const day = date.getUTCDay();
+  const holiday = isHoliday(iso);
+  if (b.rest_day !== null && b.rest_day === day) return false;
+  if (holiday && !b.holiday_open) return false;
+  if (b.condition === "suspended" || b.condition === "closed") return false;
+  const mins = date.getUTCHours() * 60 + date.getUTCMinutes();
+  const { open, close } = parseHours(b.opening_hours);
+  return mins >= open && mins < close;
+}
 
 // Determine where an NPC is and what they are doing at a given game time.
 function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
@@ -588,6 +622,26 @@ function seedStaticWorld() {
       c.employees,
     );
   }
+  for (const b of BUSINESSES) {
+    run(
+      `INSERT OR IGNORE INTO businesses (id, name, type, centre_id, owner_npc_id, employee_ids, opening_hours, rest_day, holiday_open, inventory, condition, reputation)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.id,
+      b.name,
+      b.type,
+      b.centreId,
+      b.ownerNpcId,
+      JSON.stringify(b.employeeNpcIds),
+      b.openingHours,
+      b.restDay,
+      b.holidayOpen ? 1 : 0,
+      JSON.stringify(b.inventory),
+      b.condition,
+      b.reputation,
+    );
+    run(`UPDATE businesses SET inventory = ? WHERE id = ?`, JSON.stringify(b.inventory), b.id);
+  }
+
   for (const n of NPCS) {
     run(
       `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id)
@@ -941,7 +995,7 @@ export function getState(playerId: string) {
     playerId,
   );
   const relationships = many(
-    `SELECT r.*, n.name, n.role, n.personality, n.bio, n.location_id, n.knowledge_scope, n.company_id, c.name AS company_name
+    `SELECT r.*, n.name, n.role, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, c.name AS company_name
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
@@ -1682,6 +1736,30 @@ function processDay(playerId: string, now: string, i: number) {
   maybeCreateWorkTask(playerId, now);
   maybeRunReview(playerId, now);
 
+  // Simulate NPC commerce demand for open businesses.
+  const bizRows = many("SELECT id, opening_hours, rest_day, holiday_open, condition, inventory FROM businesses WHERE status = 'active'");
+  for (const b of bizRows) {
+    if (!businessOpen(b, now)) continue;
+    const inv = JSON.parse((b.inventory as string) || "[]");
+    let changed = false;
+    let addedRevenue = 0;
+    for (const item of inv) {
+      if (item.quantity <= item.minThreshold) continue;
+      if (Math.random() < 0.35) {
+        const sell = 1 + Math.floor(Math.random() * 3);
+        const amt = Math.min(sell, item.quantity - item.minThreshold);
+        if (amt > 0) {
+          item.quantity -= amt;
+          addedRevenue += amt * item.price;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      run("UPDATE businesses SET inventory = ?, revenue = revenue + ? WHERE id = ?", JSON.stringify(inv), addedRevenue, b.id);
+    }
+  }
+
   if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
 
   if (personalAccount && dayOfMonth === 1) {
@@ -1944,6 +2022,66 @@ export function eatMeal(playerId: string) {
   const eventId = recordEvent(playerId, "life.ate", { cost }, "player_action");
   notify(playerId, "world", "Meal", "You ate and recovered energy.", eventId);
   return { message: "You ate. Energy recovered.", state: getState(playerId) };
+}
+
+// ---------------------------------------------------------------------------
+// Shopping: businesses, inventory, purchases
+// ---------------------------------------------------------------------------
+
+export function listBusinesses(centreId?: unknown) {
+  const rows = centreId
+    ? many("SELECT * FROM businesses WHERE centre_id = ? AND status = 'active'", centreId)
+    : many("SELECT * FROM businesses WHERE status = 'active'");
+  return rows.map((r: any) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    centreId: r.centre_id,
+    ownerNpcId: r.owner_npc_id,
+    openingHours: r.opening_hours,
+    restDay: r.rest_day,
+    holidayOpen: Boolean(r.holiday_open),
+    condition: r.condition,
+    reputation: Number(r.reputation),
+    revenue: Number(r.revenue),
+    expenses: Number(r.expenses),
+    openNow: businessOpen(r, nowIso()),
+    inventory: JSON.parse(r.inventory || "[]"),
+  }));
+}
+
+export function purchaseFromBusiness(playerId: string, businessId: unknown, category: unknown, quantity: unknown) {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const biz = one("SELECT * FROM businesses WHERE id = ?", businessId);
+  if (!biz) throw new GameError("Business not found.", 404);
+  if (!businessOpen(biz, save.now as string)) throw new GameError("This business is closed.");
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const inventory = JSON.parse((biz.inventory as string) || "[]");
+  const item = inventory.find((i: any) => i.category === category);
+  if (!item) throw new GameError("That item is not sold here.");
+  if (item.quantity < qty) throw new GameError("Not enough stock.");
+  const total = Number(item.price) * qty;
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personalAccount) throw new GameError("No personal wallet.");
+  if (ledgerBalance(playerId, personalAccount.id as string) < total) {
+    throw new GameError("You cannot afford this purchase.");
+  }
+  postTransaction({
+    playerId,
+    accountId: personalAccount.id as string,
+    amount: -total,
+    type: "purchase",
+    description: `${biz.name} - ${category} x${qty}`,
+    reference: `purchase-${randomUUID().slice(0, 8)}`,
+    timestamp: save.now as string,
+  });
+  item.quantity -= qty;
+  run("UPDATE businesses SET inventory = ?, revenue = revenue + ? WHERE id = ?", JSON.stringify(inventory), total, businessId);
+  const eventId = recordEvent(playerId, "commerce.purchase", { businessId, category, quantity: qty, total }, "player_action");
+  notify(playerId, "bank", "Purchase", `₦${total.toLocaleString()} spent at ${biz.name}.`, eventId);
+  return { message: `Purchased ${category} x${qty} for ₦${total.toLocaleString()}.`, state: getState(playerId) };
 }
 
 // ---------------------------------------------------------------------------

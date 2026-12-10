@@ -6,7 +6,7 @@ import { naira } from "../lib/format";
 
 export default function LocationScreen() {
   const { locationId } = useParams();
-  const { config, visit, busy, error } = useGame();
+  const { config, visit, purchase, busy, error } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<string | null>(null);
@@ -25,6 +25,7 @@ export default function LocationScreen() {
   const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
+  const shops = (config?.businesses ?? []).filter((b) => b.centreId === location.id);
 
   return (
     <div className="page">
@@ -109,6 +110,40 @@ export default function LocationScreen() {
                 </span>
               </div>
               <span className="pill">Rep {c.reputation}</span>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {shops.length > 0 ? (
+        <Card>
+          <span className="section-label">Shops here</span>
+          {shops.map((shop) => (
+            <div key={shop.id} className="col" style={{ gap: 6, marginBottom: 10 }}>
+              <div className="row between">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{shop.name}</span>
+                <span className={`pill ${shop.condition === "healthy" ? "good" : ""}`}>{shop.condition}</span>
+              </div>
+              <span className="small muted">{shop.type} · {shop.openingHours}</span>
+              <div className="list">
+                {shop.inventory.map((item) => (
+                  <div key={item.category} className="row between small" style={{ gap: 8 }}>
+                    <span>
+                      {item.category} · {naira(item.price)}
+                      <span className="muted"> ({item.quantity} in stock)</span>
+                    </span>
+                    <button
+                      className="btn btn-sm btn-accent"
+                      disabled={busy !== null || item.quantity <= 0}
+                      onClick={async () => {
+                        await purchase(shop.id, item.category, 1);
+                      }}
+                    >
+                      Buy
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           ))}
         </Card>

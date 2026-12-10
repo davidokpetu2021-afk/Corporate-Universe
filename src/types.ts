@@ -85,6 +85,28 @@ export interface PublicSpaceDef {
   condition: "good" | "fair" | "neglected" | "closed";
 }
 
+export interface BusinessInventoryItem {
+  category: string;
+  quantity: number;
+  price: number;
+  minThreshold: number;
+}
+
+export interface BusinessDef {
+  id: string;
+  name: string;
+  type: string;
+  centreId: string;
+  ownerNpcId: string | null;
+  employeeNpcIds: string[];
+  openingHours: string;
+  restDay: number | null;
+  holidayOpen: boolean;
+  inventory: BusinessInventoryItem[];
+  condition: "healthy" | "struggling" | "suspended" | "closed";
+  reputation: number;
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -131,6 +153,7 @@ export interface GameConfig {
   districts?: DistrictDef[];
   neighbourhoods?: NeighbourhoodDef[];
   parks?: PublicSpaceDef[];
+  businesses?: BusinessDef[];
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];

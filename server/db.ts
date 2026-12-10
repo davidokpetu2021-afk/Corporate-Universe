@@ -71,6 +71,24 @@ CREATE TABLE IF NOT EXISTS companies (
   player_owned INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS businesses (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  centre_id TEXT NOT NULL,
+  owner_npc_id TEXT,
+  employee_ids TEXT NOT NULL DEFAULT '[]',
+  opening_hours TEXT NOT NULL,
+  rest_day INTEGER,
+  holiday_open INTEGER NOT NULL DEFAULT 0,
+  inventory TEXT NOT NULL DEFAULT '[]',
+  condition TEXT NOT NULL DEFAULT 'healthy',
+  reputation INTEGER NOT NULL DEFAULT 50,
+  revenue REAL NOT NULL DEFAULT 0,
+  expenses REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active'
+);
+
 CREATE TABLE IF NOT EXISTS employments (
   id TEXT PRIMARY KEY,
   company_id TEXT NOT NULL REFERENCES companies(id),

@@ -190,6 +190,28 @@ export interface PublicSpaceDef {
   condition: "good" | "fair" | "neglected" | "closed";
 }
 
+export interface BusinessInventoryItem {
+  category: string;
+  quantity: number;
+  price: number;
+  minThreshold: number;
+}
+
+export interface BusinessDef {
+  id: string;
+  name: string;
+  type: string;
+  centreId: string;
+  ownerNpcId: string | null;
+  employeeNpcIds: string[];
+  openingHours: string;
+  restDay: number | null;
+  holidayOpen: boolean;
+  inventory: BusinessInventoryItem[];
+  condition: "healthy" | "struggling" | "suspended" | "closed";
+  reputation: number;
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -246,6 +268,107 @@ export const PUBLIC_SPACES: PublicSpaceDef[] = [
   { id: "metropolitan-botanical-garden", name: "Metropolitan Botanical Garden", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Large destination garden with themed planting, walking loops and water features.", facilities: ["themed planting", "walking loops", "water features", "kiosks"], openingHours: "08:00-18:00", weekendHours: "08:00-18:00", fee: 500, condition: "good" },
   { id: "lagoonfront-promenade", name: "Lagoonfront Promenade", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Walkway, seating, viewpoints, food kiosks and evening leisure.", facilities: ["walkway", "seating", "viewpoints", "kiosks"], openingHours: "06:00-22:00", weekendHours: "06:00-23:00", fee: 0, condition: "good" },
   { id: "city-recreation-grounds", name: "City Recreation Grounds", type: "district", districtId: "middle-income-residential", neighbourhoodId: null, character: "Open multipurpose field for informal football, fitness and community tournaments.", facilities: ["multipurpose field", "fitness stations"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+];
+
+export const BUSINESSES: BusinessDef[] = [
+  // Meridian Galleria
+  { id: "biz-mg-supermarket", name: "Galleria Supermarket", type: "supermarket", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 200, price: 3500, minThreshold: 30 },
+    { category: "drinks", quantity: 150, price: 800, minThreshold: 20 },
+    { category: "toiletries", quantity: 120, price: 2500, minThreshold: 15 },
+    { category: "cleaning products", quantity: 90, price: 1800, minThreshold: 10 },
+    { category: "household supplies", quantity: 80, price: 4200, minThreshold: 10 },
+  ], condition: "healthy", reputation: 70 },
+  { id: "biz-mg-pharmacy", name: "Galleria Pharmacy", type: "pharmacy", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "medicines", quantity: 100, price: 5000, minThreshold: 15 },
+    { category: "personal care", quantity: 80, price: 3000, minThreshold: 10 },
+  ], condition: "healthy", reputation: 65 },
+  { id: "biz-mg-fashion", name: "Galleria Fashion House", type: "fashion", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: 1, holidayOpen: true, inventory: [
+    { category: "clothing", quantity: 60, price: 15000, minThreshold: 8 },
+    { category: "footwear", quantity: 40, price: 22000, minThreshold: 5 },
+    { category: "accessories", quantity: 50, price: 6000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 60 },
+  { id: "biz-mg-electronics", name: "TechPoint Electronics", type: "electronics", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "mobile phones", quantity: 25, price: 180000, minThreshold: 3 },
+    { category: "accessories", quantity: 60, price: 5000, minThreshold: 8 },
+    { category: "repair components", quantity: 30, price: 8000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 62 },
+  { id: "biz-mg-restaurant", name: "Galleria Food Court", type: "restaurant", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-22:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 100, price: 6500, minThreshold: 15 },
+    { category: "drinks", quantity: 120, price: 1500, minThreshold: 20 },
+  ], condition: "healthy", reputation: 58 },
+  // Palm Grove Plaza
+  { id: "biz-pgp-supermarket", name: "Palm Grove Supermarket", type: "supermarket", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 150, price: 3600, minThreshold: 25 },
+    { category: "drinks", quantity: 100, price: 850, minThreshold: 15 },
+    { category: "toiletries", quantity: 90, price: 2600, minThreshold: 12 },
+    { category: "household supplies", quantity: 60, price: 4300, minThreshold: 8 },
+  ], condition: "healthy", reputation: 66 },
+  { id: "biz-pgp-pharmacy", name: "Palm Grove Pharmacy", type: "pharmacy", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-20:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "medicines", quantity: 80, price: 5200, minThreshold: 12 },
+    { category: "personal care", quantity: 60, price: 3100, minThreshold: 8 },
+  ], condition: "healthy", reputation: 63 },
+  { id: "biz-pgp-salon", name: "Palm Grove Salon & Spa", type: "salon", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "09:00-20:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "services", quantity: 50, price: 8000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 60 },
+  // Unity Shopping Arcade
+  { id: "biz-usa-grocery", name: "Unity Grocery", type: "grocery", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-20:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "food staples", quantity: 100, price: 3400, minThreshold: 20 },
+    { category: "drinks", quantity: 80, price: 800, minThreshold: 12 },
+    { category: "toiletries", quantity: 60, price: 2400, minThreshold: 8 },
+  ], condition: "healthy", reputation: 55 },
+  { id: "biz-usa-pharmacy", name: "Unity Pharmacy", type: "pharmacy", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-19:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "medicines", quantity: 60, price: 4800, minThreshold: 10 },
+    { category: "personal care", quantity: 50, price: 2800, minThreshold: 6 },
+  ], condition: "healthy", reputation: 54 },
+  { id: "biz-usa-kiosk", name: "Unity Convenience Kiosk", type: "kiosk", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-22:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "snacks", quantity: 80, price: 500, minThreshold: 15 },
+    { category: "drinks", quantity: 90, price: 700, minThreshold: 15 },
+    { category: "phone accessories", quantity: 40, price: 3500, minThreshold: 6 },
+  ], condition: "healthy", reputation: 50 },
+  // Old Town Market
+  { id: "biz-otm-produce", name: "Old Town Produce Stalls", type: "market stall", centreId: "old-town-market", ownerNpcId: "npc-kunle", employeeNpcIds: [], openingHours: "07:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "fresh produce", quantity: 150, price: 2500, minThreshold: 25 },
+    { category: "meat and fish", quantity: 60, price: 6000, minThreshold: 10 },
+  ], condition: "healthy", reputation: 58 },
+  { id: "biz-otm-clothing", name: "Old Town Clothing Vendors", type: "market stall", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "clothing", quantity: 80, price: 8000, minThreshold: 12 },
+    { category: "accessories", quantity: 60, price: 4000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 52 },
+  { id: "biz-otm-electronics", name: "Old Town Electronics & Repairs", type: "repair shop", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "repair components", quantity: 40, price: 7000, minThreshold: 6 },
+    { category: "phone accessories", quantity: 50, price: 3000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 56 },
+  { id: "biz-otm-food", name: "Old Town Food Vendors", type: "food vendor", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-18:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 120, price: 2500, minThreshold: 20 },
+    { category: "drinks", quantity: 100, price: 600, minThreshold: 15 },
+  ], condition: "healthy", reputation: 60 },
+  // Railway Market Square
+  { id: "biz-rms-grocery", name: "Railway Daily Goods", type: "grocery", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 90, price: 3300, minThreshold: 15 },
+    { category: "toiletries", quantity: 50, price: 2300, minThreshold: 8 },
+    { category: "household supplies", quantity: 40, price: 4000, minThreshold: 6 },
+  ], condition: "healthy", reputation: 50 },
+  { id: "biz-rms-food", name: "Railway Food Stalls", type: "food vendor", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 100, price: 2000, minThreshold: 15 },
+    { category: "drinks", quantity: 80, price: 500, minThreshold: 12 },
+  ], condition: "healthy", reputation: 48 },
+  // Riverside Market Square
+  { id: "biz-rvs-grocery", name: "Riverside Convenience", type: "grocery", centreId: "riverside-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 70, price: 3350, minThreshold: 12 },
+    { category: "toiletries", quantity: 40, price: 2350, minThreshold: 6 },
+  ], condition: "healthy", reputation: 47 },
+  // Central Arcade
+  { id: "biz-ca-print", name: "Central Print & Copy", type: "printing", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-17:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "printing services", quantity: 200, price: 500, minThreshold: 30 },
+  ], condition: "healthy", reputation: 60 },
+  { id: "biz-ca-lunch", name: "Central Lunch Spot", type: "restaurant", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-16:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 80, price: 4500, minThreshold: 12 },
+    { category: "drinks", quantity: 60, price: 1200, minThreshold: 10 },
+  ], condition: "healthy", reputation: 57 },
+  { id: "biz-ca-bank", name: "Meridian Bank Branch (CBD)", type: "bank branch", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-16:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "banking services", quantity: 100, price: 0, minThreshold: 10 },
+  ], condition: "healthy", reputation: 65 },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -412,6 +535,84 @@ export const LOCATIONS: LocationDef[] = [
       { id: "walk", name: "Walk", detail: "Stroll the promenade." },
       { id: "buy", name: "Buy refreshment", detail: "Buy a drink or snack." },
       { id: "meet", name: "Meet", detail: "Meet someone here." },
+    ],
+  },
+  {
+    id: "meridian-galleria",
+    name: "Meridian Galleria",
+    district: "Commercial",
+    districtId: "retail-entertainment",
+    blurb: "The city's major regional mall: shops, food court, cinema and services.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the mall." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+      { id: "eat", name: "Eat", detail: "Visit the food court or a cafe." },
+    ],
+  },
+  {
+    id: "palm-grove-plaza",
+    name: "Palm Grove Plaza",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Medium commercial centre serving Palm Grove Estate and New Market Gardens.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the plaza." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+    ],
+  },
+  {
+    id: "unity-shopping-arcade",
+    name: "Unity Shopping Arcade",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Smaller neighbourhood commercial centre focused on essentials and affordability.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the arcade." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+    ],
+  },
+  {
+    id: "old-town-market",
+    name: "Old Town Market & Trade Row",
+    district: "Commercial",
+    districtId: "old-town",
+    blurb: "Traditional market: produce, meat, fish, clothing, household goods, repairs.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market rows." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "railway-market-square",
+    name: "Railway Market Square",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "High-density neighbourhood market with affordable daily goods.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "riverside-market-square",
+    name: "Riverside Market Square",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller market and commercial cluster for fresh produce and neighbourhood services.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "central-arcade",
+    name: "Central Arcade",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "CBD convenience: restaurants, printing, banking access, lunch outlets.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around." },
+      { id: "buy", name: "Buy", detail: "Purchase or pay for a service." },
     ],
   },
 ];

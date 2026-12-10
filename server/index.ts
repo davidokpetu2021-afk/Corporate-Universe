@@ -7,6 +7,8 @@ import {
   applyToVacancy,
   completeWorkTask,
   eatMeal,
+  listBusinesses,
+  purchaseFromBusiness,
   createCharacter,
   createPlayerPost,
   getState,
@@ -34,6 +36,7 @@ import {
   CURRENCY,
   DISTRICTS,
   GATEWAYS,
+  BUSINESSES,
   LOCATIONS,
   NEIGHBOURHOODS,
   PUBLIC_SPACES,
@@ -69,6 +72,7 @@ app.get("/api/config", (_req, res) => {
     districts: DISTRICTS,
     neighbourhoods: NEIGHBOURHOODS,
     parks: PUBLIC_SPACES,
+    businesses: BUSINESSES,
     gateways: GATEWAYS,
     transportRoutes: TRANSPORT_ROUTES,
     projectTemplates: listProjectTemplates(),
@@ -106,6 +110,17 @@ app.post("/api/visit", (req, res) => {
 app.post("/api/eat", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = eatMeal(player.id as string);
+  res.json(result);
+});
+
+app.get("/api/businesses", (req, res) => {
+  const centreId = typeof req.query.centreId === "string" ? req.query.centreId : undefined;
+  res.json({ businesses: listBusinesses(centreId) });
+});
+
+app.post("/api/purchase", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = purchaseFromBusiness(player.id as string, req.body?.businessId, req.body?.category, req.body?.quantity);
   res.json(result);
 });
 
