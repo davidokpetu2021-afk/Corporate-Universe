@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, Meter } from "../components/Bits";
-import { parseMeta } from "../screens/phone/apps";
+import { parseMeta, SuggestionChips } from "../screens/phone/apps";
 
 export default function TalkScreen() {
   const { npcId } = useParams();
@@ -23,20 +23,29 @@ export default function TalkScreen() {
 
   if (!rel) return <Empty>Contact not found.</Empty>;
 
+  const presets = ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
+  const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+
   const send = async () => {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
     await sendMessage(rel.npc_id, text, "face_to_face");
-    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+    scrollDown();
+  };
+
+  const sendLine = async (text: string) => {
+    if (busy) return;
+    await sendMessage(rel.npc_id, text, "face_to_face");
+    scrollDown();
   };
 
   return (
-    <div className="page">
+    <div className="page thread">
       <button className="back-link" onClick={() => navigate("/people")}>
         ← People
       </button>
-      <Card>
+      <Card className="thread-head">
         <div className="row" style={{ gap: 10 }}>
           <Avatar name={rel.name} />
           <div className="grow col">
@@ -52,7 +61,7 @@ export default function TalkScreen() {
           <Meter label="Trust" value={rel.trust} />
           <Meter label="Respect" value={rel.respect} />
         </div>
-        <p className="small muted">{rel.knowledge_scope}</p>
+        <p className="small muted scope">{rel.knowledge_scope}</p>
         <span className="small" style={{ color: "var(--muted-2)" }}>
           {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "AI unavailable · chat stays quiet"}
         </span>
@@ -77,6 +86,14 @@ export default function TalkScreen() {
       </div>
 
       {error ? <div className="banner bad">{error}</div> : null}
+
+      <SuggestionChips
+        npcId={rel.npc_id}
+        channel="face_to_face"
+        presets={presets}
+        disabled={busy !== null}
+        onPick={(line) => void sendLine(line)}
+      />
 
       <div className="composer">
         <input

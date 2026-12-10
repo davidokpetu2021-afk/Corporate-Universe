@@ -65,7 +65,7 @@ export default function PhoneScreen() {
 
   return (
     <div className="page">
-      <div className="phone">
+      <div className={npcId && appId === "messages" ? "phone chat-mode" : "phone"}>
         <div className="phone-status">
           <span>{clock(state.save.now)}</span>
           <span>Lekota · {state.character.preferred_name ?? state.character.first_name}</span>

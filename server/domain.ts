@@ -10,7 +10,14 @@ import {
   type InterviewQuestion,
   type VacancyInfo,
 } from "./careers.ts";
-import { generateNpcReply, takeAiBudget, type AiContext, type ProposedAction } from "./ai.ts";
+import {
+  generateNpcReply,
+  generateSuggestions,
+  takeAiBudget,
+  takeSuggestionBudget,
+  type AiContext,
+  type ProposedAction,
+} from "./ai.ts";
 import {
   ALLOCATION_POINTS,
   ATTRIBUTE_KEYS,
@@ -2789,49 +2796,30 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
 // Messages (AI with scripted fallback)
 // ---------------------------------------------------------------------------
 
-export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
-  if (typeof npcId !== "string") throw new GameError("Choose a contact.");
-  tickPlayerTime(playerId);
-  const body = typeof rawBody === "string" ? rawBody.trim() : "";
-  if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
-  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
-
-  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
-  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
-  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
-  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
-  const employment = one(
-    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
-     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
-     ORDER BY e.start_date DESC LIMIT 1`,
-    playerId,
-  );
-  const now = save.now as string;
-
-  run(
-    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'player', ?, ?, ?)`,
-    randomUUID(),
-    playerId,
-    npcId,
-    body,
-    now,
-    channelKey,
-  );
-
+// One place that turns a contact and the present moment into an AI context.
+// The reply and the suggested lines must see the same facts and history.
+function dialogueContext(
+  playerId: string,
+  npc: Row,
+  relationship: Row,
+  character: Row,
+  employment: Row | undefined,
+  channelKey: "phone" | "face_to_face",
+  now: string,
+): AiContext {
   const recent = many(
     `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 8`,
     playerId,
-    npcId,
+    npc.id as string,
   ).reverse();
   const memories = many(
     `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 6`,
     playerId,
-    npcId,
+    npc.id as string,
   );
   const company = npc.company_id ? one("SELECT name FROM companies WHERE id = ?", npc.company_id) : undefined;
 
-  const context: AiContext = {
+  return {
     npc: {
       id: npc.id as string,
       name: npc.name as string,
@@ -2862,6 +2850,39 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     })),
     memories: memories.map((m) => m.summary as string),
   };
+}
+
+export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
+  if (typeof npcId !== "string") throw new GameError("Choose a contact.");
+  tickPlayerTime(playerId);
+  const body = typeof rawBody === "string" ? rawBody.trim() : "";
+  if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
+  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
+
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const employment = one(
+    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+     ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+  const now = save.now as string;
+
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'player', ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    npcId,
+    body,
+    now,
+    channelKey,
+  );
+
+  const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
 
   // No scripted replies. Ask the AI; if it is not available, the chat stays quiet.
   const result = takeAiBudget(playerId) ? await generateNpcReply(context, body) : null;
@@ -2972,6 +2993,60 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     fallback: result.provider === "scripted",
     proposedAction: result.proposedAction as ProposedAction | null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Suggested lines for the player
+// ---------------------------------------------------------------------------
+
+interface SuggestionBody {
+  suggestions: string[];
+  provider: "ai" | "scripted";
+}
+
+// Suggestions cost money too. Cache them per conversation state and per surface.
+const suggestionCache = new Map<string, { at: number; body: SuggestionBody }>();
+const SUGGEST_TTL_MS = 10 * 60_000;
+
+/** Short lines the player can send next. Built from the same memory the reply uses. */
+export async function suggestReplies(playerId: string, npcId: unknown, channel: unknown = "phone"): Promise<SuggestionBody> {
+  if (typeof npcId !== "string") throw new GameError("Choose a contact.");
+  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+
+  const last = one(
+    `SELECT id FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ?
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    playerId,
+    npcId,
+    channelKey,
+  );
+  const cacheKey = `${playerId}:${npcId}:${channelKey}:${(last?.id as string) ?? "none"}`;
+  const cached = suggestionCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < SUGGEST_TTL_MS) return cached.body;
+
+  const empty: SuggestionBody = { suggestions: [], provider: "scripted" };
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!save || !character) return empty;
+  const employment = one(
+    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+     ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+
+  if (!takeSuggestionBudget(playerId)) return empty;
+  const now = save.now as string;
+  const result = await generateSuggestions(
+    dialogueContext(playerId, npc, relationship, character, employment, channelKey, now),
+  );
+  const body: SuggestionBody = result ? { suggestions: result.suggestions, provider: "ai" } : empty;
+  if (suggestionCache.size > 200) suggestionCache.clear();
+  suggestionCache.set(cacheKey, { at: Date.now(), body });
+  return body;
 }
 
 function requestsStateChange(body: string): boolean {

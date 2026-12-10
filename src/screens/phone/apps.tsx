@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
-import { Avatar, Card, Empty, Meter } from "../../components/Bits";
+import { Avatar, Card, Empty } from "../../components/Bits";
+import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MessageMeta } from "../../types";
 import { CompanyOps } from "../../components/Work";
@@ -13,6 +14,77 @@ export function parseMeta(raw: string | null): MessageMeta | null {
   } catch {
     return null;
   }
+}
+
+// Short lines the player can send next. A small AI call reads the history;
+// the fixed presets stay as the fallback when AI is off or slow.
+export function SuggestionChips({
+  npcId,
+  channel,
+  presets,
+  disabled,
+  onPick,
+}: {
+  npcId: string;
+  channel: "phone" | "face_to_face";
+  presets: string[];
+  disabled: boolean;
+  onPick: (line: string) => void;
+}) {
+  const state = useGameState();
+  const { config } = useGame();
+  const [lines, setLines] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  // Every new message changes the turn count, which asks for fresh lines.
+  const turn = state.messages.filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === channel).length;
+
+  useEffect(() => {
+    if (!config?.aiAvailable) {
+      setLines([]);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    api
+      .suggestions(npcId, channel)
+      .then((result) => {
+        if (!cancelled) setLines(result.suggestions);
+      })
+      .catch(() => {
+        if (!cancelled) setLines([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [npcId, channel, config?.aiAvailable, turn, attempt]);
+
+  const shown = lines.length > 0 ? lines : presets.slice(0, 3);
+
+  return (
+    <div className="suggest">
+      <div className="row between">
+        <span className="section-label">{lines.length > 0 ? "Suggested lines" : "What you could say"}</span>
+        <button
+          className="btn btn-sm btn-ghost"
+          disabled={disabled || loading || !config?.aiAvailable}
+          onClick={() => setAttempt((n) => n + 1)}
+        >
+          {loading ? "…" : "New"}
+        </button>
+      </div>
+      <div className="chips">
+        {shown.map((line) => (
+          <button key={line} className="chip" disabled={disabled} onClick={() => onPick(line)}>
+            {line}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function UniConnectApp() {
@@ -145,7 +217,6 @@ export function MessageThread() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
-  const isStranger = (rel?.stage ?? "stranger") === "stranger";
   const presets = [
     "Hello, how are you?",
     "Can I ask you something?",
@@ -163,20 +234,28 @@ export function MessageThread() {
 
   if (!rel) return <Empty>Contact not found.</Empty>;
 
+  const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+
   const send = async () => {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
     await sendMessage(rel.npc_id, text);
-    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+    scrollDown();
+  };
+
+  const sendLine = async (text: string) => {
+    if (busy) return;
+    await sendMessage(rel.npc_id, text);
+    scrollDown();
   };
 
   return (
-    <div className="col" style={{ gap: 8 }}>
+    <div className="col thread" style={{ gap: 8 }}>
       <button className="back-link" onClick={() => navigate("/phone/messages")}>
         ← Messages
       </button>
-      <Card>
+      <Card className="thread-head">
         <div className="row" style={{ gap: 10 }}>
           <Avatar name={rel.name} />
           <div className="grow col">
@@ -188,14 +267,14 @@ export function MessageThread() {
           </div>
           <span className="pill">{rel.trust > 50 ? "warm" : "guarded"}</span>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <Meter label="Trust" value={rel.trust} />
-          <Meter label="Respect" value={rel.respect} />
+        <div className="row between small muted">
+          <span className="mono">
+            Trust {rel.trust} · Respect {rel.respect}
+          </span>
+          <span className="scope" title={rel.knowledge_scope}>
+            {rel.knowledge_scope}
+          </span>
         </div>
-        <p className="small muted">{rel.knowledge_scope}</p>
-        <span className="small" style={{ color: "var(--muted-2)" }}>
-          {config?.aiAvailable ? "AI dialogue with memory" : "AI unavailable · messages stay quiet"}
-        </span>
       </Card>
 
       <div className="chat">
@@ -223,42 +302,28 @@ export function MessageThread() {
 
       {error ? <div className="banner bad">{error}</div> : null}
 
-      {isStranger ? (
-        <Card>
-          <span className="section-label">What would you like to say?</span>
-          <div className="col" style={{ gap: 6 }}>
-            {presets.map((p) => (
-              <button
-                key={p}
-                className="btn btn-secondary btn-sm"
-                disabled={busy !== null}
-                onClick={() => void sendMessage(rel!.npc_id, p)}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        </Card>
-      ) : (
-        <div className="composer">
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="Message…"
-            maxLength={500}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void send();
-            }}
-          />
-          <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
-            {busy === "message" ? "…" : "Send"}
-          </button>
-        </div>
-      )}
-      <p className="small muted">
-        Time no longer moves per message. The server owns money and roles. Chat can suggest an action, but cannot complete
-        one.
-      </p>
+      <SuggestionChips
+        npcId={rel.npc_id}
+        channel="phone"
+        presets={presets}
+        disabled={busy !== null}
+        onPick={(line) => void sendLine(line)}
+      />
+
+      <div className="composer">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Message…"
+          maxLength={500}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void send();
+          }}
+        />
+        <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
+          {busy === "message" ? "…" : "Send"}
+        </button>
+      </div>
     </div>
   );
 }

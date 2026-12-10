@@ -54,6 +54,12 @@ export const api = {
       body,
       channel,
     }),
+  suggestions: (npcId: string, channel: "phone" | "face_to_face" = "phone") =>
+    request<{ suggestions: string[]; provider: "ai" | "scripted" }>("/api/suggestions", {
+      playerKey: getPlayerKey(),
+      npcId,
+      channel,
+    }),
   applyToJob: (vacancyId: string) =>
     request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),
   submitInterview: (applicationId: string, answers: string[]) =>

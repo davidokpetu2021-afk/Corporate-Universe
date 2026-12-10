@@ -367,3 +367,124 @@ export async function generateNpcReply(ctx: AiContext, body: string): Promise<Ai
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Suggested lines for the player. A small, cheap model writes apart from dialogue.
+// ---------------------------------------------------------------------------
+
+export interface SuggestionResult {
+  suggestions: string[];
+  provider: "ai";
+  model: string;
+}
+
+const SUGGEST_MODEL = process.env.AI_SUGGEST_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lite" : "gpt-4o-mini");
+const MAX_SUGGESTIONS_PER_HOUR = Number(process.env.AI_MAX_SUGGESTIONS_PER_HOUR ?? 240);
+
+const suggestionCalls = new Map<string, number[]>();
+
+/** A separate, higher limit. Suggestions are short and cheap, but still bounded. */
+export function takeSuggestionBudget(playerId: string): boolean {
+  if (!aiEnabled) return false;
+  const now = Date.now();
+  const recent = (suggestionCalls.get(playerId) ?? []).filter((t) => now - t < 3600_000);
+  if (recent.length >= MAX_SUGGESTIONS_PER_HOUR) {
+    suggestionCalls.set(playerId, recent);
+    return false;
+  }
+  recent.push(now);
+  suggestionCalls.set(playerId, recent);
+  return true;
+}
+
+const SUGGEST_SYSTEM = [
+  "You help the player pick their next line in a conversation inside THE CORPORATE UNIVERSE, a fictional corporate-life simulation in the city of Lekota, Aderia.",
+  "You write only the player's possible lines. You never write the other person's reply.",
+  "Return one JSON object: {\"suggestions\": string[]} with exactly 3 lines.",
+  "Rules:",
+  "- Each line is the player's own words, first person, 3 to 8 words, short enough for a chat bubble.",
+  "- Follow the conversation history and the present moment. The first line must answer or follow the last thing said, not the start of the chat.",
+  "- Fit the player's role and the relationship. Do not repeat a line the player already sent.",
+  "- Plain text only. No lists, no quotation marks, no stage directions, no emoji.",
+  "- Never suggest asking for money to be sent, a loan or budget to be approved, a salary to be fixed, a role change, or a contract to be signed in chat.",
+].join("\n");
+
+function suggestionPrompt(ctx: AiContext): string {
+  return JSON.stringify({
+    npc: { name: ctx.npc.name, role: ctx.npc.role, company: ctx.npc.company, personality: ctx.npc.personality },
+    player: ctx.player,
+    relationship: ctx.relationship,
+    tie: ctx.tie ?? null,
+    moment: ctx.moment,
+    channel: ctx.channel ?? "phone",
+    recent_conversation: ctx.recent,
+    memories: ctx.memories,
+  });
+}
+
+async function callSuggestionModel(ctx: AiContext, model: string): Promise<unknown> {
+  const controller = new AbortController();
+  // Suggestions take a little longer than a reply on the small model. The client
+  // shows the fallback lines while this runs, so a slow call costs no wait.
+  const timer = setTimeout(() => controller.abort(), 14_000);
+  try {
+    const response = await fetch(`${BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0.9,
+        max_tokens: 220,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: SUGGEST_SYSTEM },
+          { role: "user", content: suggestionPrompt(ctx) },
+        ],
+      }),
+    });
+    if (!response.ok) throw Object.assign(new Error(`AI provider returned ${response.status}`), { status: response.status });
+    const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const parsed = firstJson(data.choices?.[0]?.message?.content ?? "");
+    if (!parsed) throw new Error("AI provider returned no JSON object.");
+    return parsed.suggestions;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Keep only short, clean player lines. Drop anything that claims a transaction or repeats a line. */
+export function cleanSuggestions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const line = cleanText(item, 120)
+      .replace(/^[-*\u2022\d.)\s]+/, "")
+      .replace(/^["'\u201c\u201d]+|["'\u201c\u201d]+$/g, "")
+      .trim();
+    if (line.length < 3 || line.length > 48) continue;
+    if (claimsCompletedState(line) || askedForState(line)) continue;
+    const key = line.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(line);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export async function generateSuggestions(ctx: AiContext): Promise<SuggestionResult | null> {
+  if (!aiEnabled) return null;
+  try {
+    const suggestions = cleanSuggestions(await callSuggestionModel(ctx, SUGGEST_MODEL));
+    if (suggestions.length === 0) return null;
+    return { suggestions, provider: "ai", model: SUGGEST_MODEL };
+  } catch (error) {
+    console.error("AI suggestions unavailable:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}

@@ -6,3 +6,9 @@ server/data
 *.db-wal
 .DS_Store
 backup/
+
+# local preview helper and test artefacts
+vite.preview.config.ts
+*.log
+shot-*.png
+testkey.txt
