@@ -27,7 +27,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
         (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9) ||
         Date.parse(a.due_at) - Date.parse(b.due_at),
     );
-  const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 2 : 5);
+  const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 1 : 3);
   const performance = state.employment?.performance ?? 0;
   const openMinutes = open.reduce((sum, t) => sum + (t.estimate_minutes || 0), 0);
 

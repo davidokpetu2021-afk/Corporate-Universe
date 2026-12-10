@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
@@ -12,6 +12,15 @@ export default function LocationScreen() {
   const [summary, setSummary] = useState<string | null>(null);
 
   const location = config?.locations.find((l) => l.id === locationId);
+
+  useEffect(() => {
+    if (!location) return;
+    const hour = new Date(state.save.now).getUTCHours();
+    if (location.id !== "palm-heights" && (hour < 8 || hour >= 18)) {
+      navigate("/world", { replace: true });
+    }
+  }, [location, state.save.now, navigate]);
+
   if (!location) {
     return (
       <div className="page">

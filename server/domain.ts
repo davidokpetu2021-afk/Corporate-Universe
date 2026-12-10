@@ -662,6 +662,7 @@ export function tickPlayerTime(playerId: string): void {
   if (save2) {
     pruneInPersonMessages(playerId, String(save2.now));
     scheduleNpcInitiatedMessages(playerId, String(save2.now));
+    maybePostNews(playerId, String(save2.now));
   }
 }
 
@@ -1639,6 +1640,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const taskNow = addHours(save.now as string, 4);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
+  maybePostNews(playerId, taskNow);
 
   return {
     status: success ? ("done" as const) : ("failed" as const),
@@ -1986,6 +1988,21 @@ const WORLD_EVENTS = [
   { title: "Adunni Retail renegotiates supplier terms", source: "Market Row", body: "Small suppliers report 60-day payment terms." },
   { title: "Summit Centre hosts the Lekota Capital Forum", source: "Summit Centre", body: "Investors are looking for services and logistics deals." },
   { title: "Bastion Construction faces a labour dispute", source: "NewsWire", body: "Two sites slow down. Contract penalties are possible." },
+  { title: "Lekota inflation ticks up to 14.4%", source: "NewsWire", body: "Lenders keep consumer credit tight. Retail volumes are flat." },
+  { title: "Lekota inflation eases to 13.9%", source: "NewsWire", body: "A small break for borrowers. Prices are still high." },
+  { title: "Rainstorm floods two market roads", source: "NewsWire", body: "Traffic slows. Some shops close early." },
+  { title: "Heatwave warning for Lekota", source: "NewsWire", body: "Stay hydrated. Outdoor work slows in the afternoon." },
+  { title: "Cooler weather expected this week", source: "NewsWire", body: "A break from the heat. Foot traffic improves." },
+  { title: "Road works on the ring road", source: "NewsWire", body: "Expect delays. Plan extra travel time." },
+  { title: "Power outage in Industrial district", source: "NewsWire", body: "Factories pause. Generators run." },
+  { title: "New bus route to Waterfront", source: "NewsWire", body: "Commutes get easier for evening events." },
+  { title: "Market prices rise for staple foods", source: "NewsWire", body: "Household budgets feel the squeeze." },
+  { title: "Fuel price adjusted upward", source: "NewsWire", body: "Transport costs rise across the city." },
+  { title: "Fuel price drops slightly", source: "NewsWire", body: "A small relief for commuters and hauliers." },
+  { title: "City registry reopens fully", source: "NewsWire", body: "Company filings move faster again." },
+  { title: "Bank rates hold steady", source: "NewsWire", body: "Borrowers see no change this month." },
+  { title: "School term begins", source: "NewsWire", body: "Traffic is heavier in the mornings." },
+  { title: "Public holiday announced", source: "NewsWire", body: "Offices close. Shops keep reduced hours." },
 ];
 
 function nextMonthSameDay(iso: string, targetDay: number): string {
@@ -2009,6 +2026,15 @@ function calendarEventExists(playerId: string, title: string, startTime: string)
     startTime,
   );
   return Boolean(row);
+}
+
+function maybePostNews(playerId: string, now: string) {
+  const last = one("SELECT created_at FROM posts WHERE player_id = ? ORDER BY created_at DESC LIMIT 1", playerId);
+  if (last && Date.parse(now) - Date.parse(String(last.created_at)) < 3600000) return;
+  const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
+  const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
+  addPost(playerId, pick.source, "News account", pick.body, eventId, now);
+  if (Math.random() < 0.35) notify(playerId, "newswire", pick.title, pick.body, eventId);
 }
 
 function processDay(playerId: string, now: string, i: number) {
@@ -2162,12 +2188,7 @@ function processDay(playerId: string, now: string, i: number) {
     now,
   );
 
-  if (i % 3 === 1) {
-    const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
-    const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
-    addPost(playerId, pick.source, "News account", pick.body, eventId, now);
-    if (Math.random() < 0.5) notify(playerId, "newswire", pick.title, pick.body, eventId);
-  }
+  maybePostNews(playerId, now);
 
   // Part 2 (relationships): trust and respect drift toward baseline when there
   // has been no contact for a week, so relationships need upkeep.
@@ -2304,6 +2325,7 @@ export function visitLocation(playerId: string, locationId: unknown) {
   const summary = tone[location.id] ?? "You spend two hours at the location.";
   const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
   notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
+  maybePostNews(playerId, now);
   return { now, summary };
 }
 

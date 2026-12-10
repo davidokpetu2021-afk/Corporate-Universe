@@ -71,7 +71,7 @@ const BASE_URL = (process.env.AI_BASE_URL?.trim() || (KEY_LOOKS_GEMINI ? GEMINI_
 );
 const IS_GEMINI = BASE_URL.includes("generativelanguage.googleapis.com");
 const MODEL = process.env.AI_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lite" : "gpt-4o-mini");
-const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 120);
+const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 10000);
 
 export const aiEnabled = API_KEY.length > 0;
 
