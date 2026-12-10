@@ -270,7 +270,6 @@ export function MessageThread() {
       </div>
       <div className="wa-subbar">
         <span className="mono">Trust {rel.trust} · Respect {rel.respect}</span>
-        <span className="wa-scope" title={rel.knowledge_scope}>{rel.knowledge_scope}</span>
         <span className="pill" style={{ marginLeft: "auto" }}>{rel.trust > 50 ? "warm" : "guarded"}</span>
       </div>
 

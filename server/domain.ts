@@ -1316,7 +1316,7 @@ export function getState(playerId: string) {
           )
         : undefined,
   }));
-  const messages = many("SELECT * FROM messages WHERE player_id = ? ORDER BY created_at ASC, id ASC", playerId);
+  const messages = many("SELECT * FROM messages WHERE player_id = ? ORDER BY created_at ASC, rowid ASC", playerId);
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
      ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_at ASC LIMIT 30`,
@@ -2808,7 +2808,7 @@ function dialogueContext(
   now: string,
 ): AiContext {
   const recent = many(
-    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 8`,
+    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
     playerId,
     npc.id as string,
   ).reverse();
