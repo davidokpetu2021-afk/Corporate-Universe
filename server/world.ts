@@ -1,0 +1,2256 @@
+// Static world definition. Shared by the server (seeding + rules) and served to
+// the client through /api/config so both sides agree on ids and labels.
+
+export type AttributeKey =
+  | "intelligence"
+  | "communication"
+  | "leadership"
+  | "negotiation"
+  | "creativity"
+  | "networking"
+  | "discipline"
+  | "professionalism";
+
+export const ATTRIBUTE_KEYS: AttributeKey[] = [
+  "intelligence",
+  "communication",
+  "leadership",
+  "negotiation",
+  "creativity",
+  "networking",
+  "discipline",
+  "professionalism",
+];
+
+export const WORLD_ID = "world.lekota.1";
+export const CITY_NAME = "Lekota";
+export const CURRENCY = "NGN";
+export const START_TIME = "2026-01-05T08:00:00.000Z";
+export const BASE_ATTRIBUTE = 38;
+export const ALLOCATION_POINTS = 14;
+
+export interface PersonalityDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+}
+
+export const PERSONALITIES: PersonalityDef[] = [
+  {
+    id: "ambitious",
+    name: "Ambitious",
+    blurb: "You chase the next rung. Titles and targets drive you.",
+    bonuses: { leadership: 3, negotiation: 2, discipline: 1 },
+  },
+  {
+    id: "diplomatic",
+    name: "Diplomatic",
+    blurb: "You keep rooms calm and doors open.",
+    bonuses: { communication: 3, professionalism: 2, networking: 1 },
+  },
+  {
+    id: "analytical",
+    name: "Analytical",
+    blurb: "You trust the numbers before the room.",
+    bonuses: { intelligence: 3, discipline: 2, professionalism: 1 },
+  },
+  {
+    id: "bold",
+    name: "Bold",
+    blurb: "You move first and argue later.",
+    bonuses: { negotiation: 3, leadership: 2, creativity: 1 },
+  },
+  {
+    id: "cautious",
+    name: "Cautious",
+    blurb: "You protect the downside before the upside.",
+    bonuses: { discipline: 3, intelligence: 2, professionalism: 1 },
+  },
+  {
+    id: "charismatic",
+    name: "Charismatic",
+    blurb: "People remember you after one meeting.",
+    bonuses: { networking: 3, communication: 2, creativity: 1 },
+  },
+  {
+    id: "disciplined",
+    name: "Disciplined",
+    blurb: "You deliver, on time, every time.",
+    bonuses: { professionalism: 3, discipline: 2, intelligence: 1 },
+  },
+];
+
+export interface BackgroundDef {
+  id: string;
+  name: string;
+  blurb: string;
+  bonuses: Partial<Record<AttributeKey, number>>;
+  network: number;
+}
+
+export const BACKGROUNDS: BackgroundDef[] = [
+  {
+    id: "state-university",
+    name: "State university graduate",
+    blurb: "Solid degree, no family connections, high drive.",
+    bonuses: { intelligence: 4, discipline: 2 },
+    network: 1,
+  },
+  {
+    id: "polytechnic",
+    name: "Polytechnic technician",
+    blurb: "Hands-on training and a trade network.",
+    bonuses: { professionalism: 4, discipline: 2 },
+    network: 2,
+  },
+  {
+    id: "overseas-mba",
+    name: "Overseas MBA",
+    blurb: "Expensive education, wide professional circle.",
+    bonuses: { intelligence: 3, networking: 4, communication: 2 },
+    network: 4,
+  },
+  {
+    id: "family-business",
+    name: "Family business heir",
+    blurb: "You grew up in a trading house and know the market.",
+    bonuses: { negotiation: 4, networking: 3, leadership: 1 },
+    network: 3,
+  },
+  {
+    id: "self-taught",
+    name: "Self-taught technologist",
+    blurb: "You learned by shipping, not by lectures.",
+    bonuses: { creativity: 4, intelligence: 3 },
+    network: 1,
+  },
+];
+
+export interface PathDef {
+  id: string;
+  name: string;
+  blurb: string;
+  cash: number;
+  objective: string;
+}
+
+export const START_PATHS: PathDef[] = [
+  {
+    id: "graduate",
+    name: "Graduate / job seeker",
+    blurb: "No role yet. ₦45,000 in savings and a LinkedWork profile.",
+    cash: 45000,
+    objective: "Get your first corporate role in Lekota.",
+  },
+  {
+    id: "employed",
+    name: "Employed junior professional",
+    blurb: "Junior Officer at Meridian Capital Bank. Salary, rent, pressure.",
+    cash: 120000,
+    objective: "Survive probation and get your first performance review.",
+  },
+  {
+    id: "founder",
+    name: "Small-business founder",
+    blurb: "A registered company, one employee and a thin runway.",
+    cash: 60000,
+    objective: "Win your first client contract and reach positive cash flow.",
+  },
+];
+
+export interface DistrictDef {
+  id: string;
+  name: string;
+  identity: string;
+  primaryDestinations: string[];
+}
+
+export interface NeighbourhoodDef {
+  id: string;
+  name: string;
+  districtId: string;
+  character: string;
+  capacity: number;
+  occupiedResidents: number;
+  rentBand: "premium" | "high" | "mid" | "low";
+}
+
+export interface PublicSpaceDef {
+  id: string;
+  name: string;
+  type: "neighbourhood" | "district" | "citywide";
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  character: string;
+  facilities: string[];
+  openingHours: string;
+  weekendHours: string;
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface BusinessInventoryItem {
+  category: string;
+  quantity: number;
+  price: number;
+  minThreshold: number;
+}
+
+export interface BusinessDef {
+  id: string;
+  name: string;
+  type: string;
+  centreId: string;
+  ownerNpcId: string | null;
+  employeeNpcIds: string[];
+  openingHours: string;
+  restDay: number | null;
+  holidayOpen: boolean;
+  inventory: BusinessInventoryItem[];
+  condition: "healthy" | "struggling" | "suspended" | "closed";
+  reputation: number;
+}
+
+export interface SchoolDef {
+  id: string;
+  name: string;
+  level: "nursery" | "primary" | "secondary" | "vocational" | "tertiary";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  type: "public" | "private";
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface CorporateLocationDef {
+  id: string;
+  name: string;
+  type: "tower" | "square" | "finance_house" | "innovation_hub" | "industrial_estate" | "trade_centre" | "professional_centre";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface CivicInstitutionDef {
+  id: string;
+  name: string;
+  type: "city_hall" | "police" | "fire" | "registry" | "public_works" | "environmental" | "emergency_coordination" | "licensing";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  openingHours: string;
+  closingHours: string;
+  emergency: boolean;
+  services: string[];
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface SportFacilityDef {
+  id: string;
+  name: string;
+  type: "stadium" | "complex" | "ground" | "indoor" | "private_club" | "fitness";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface ReligiousInstitutionDef {
+  id: string;
+  name: string;
+  faith: "christian" | "muslim";
+  type: "church" | "mosque";
+  size: "small" | "medium" | "large";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface HealthFacilityDef {
+  id: string;
+  name: string;
+  type: "hospital" | "clinic" | "primary_care" | "maternity" | "pharmacy";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  emergency: boolean;
+  openingHours: string;
+  closingHours: string;
+  services: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
+export interface GatewayDef {
+  id: string;
+  name: string;
+  type: string;
+  connectedLocationId: string;
+}
+
+export interface TransportRouteDef {
+  id: string;
+  name: string;
+  stops: string[];
+  serviceType: string;
+  operatingHours: string;
+}
+
+export interface LocationDef {
+  id: string;
+  name: string;
+  district: string;
+  districtId: string | null;
+  blurb: string;
+  actions: { id: string; name: string; detail: string }[];
+}
+
+export const DISTRICTS: DistrictDef[] = [
+  { id: "cbd", name: "Central Business District", identity: "High-rise corporate and professional core.", primaryDestinations: ["Corporate headquarters", "offices", "banks", "business hotels", "restaurants", "plazas"] },
+  { id: "old-town", name: "Old Town & Market Quarter", identity: "Older, dense, mixed-use urban centre.", primaryDestinations: ["Traditional markets", "shops", "workshops", "food vendors", "older apartments", "transport stops"] },
+  { id: "retail-entertainment", name: "Retail & Entertainment District", identity: "Modern shopping and leisure destination.", primaryDestinations: ["Shopping mall", "cinema", "restaurants", "retail stores", "public square"] },
+  { id: "high-income-residential", name: "High-Income Residential District", identity: "Planned estates and premium housing.", primaryDestinations: ["Gated estates", "detached homes", "apartments", "parks", "private services"] },
+  { id: "middle-income-residential", name: "Middle-Income Residential District", identity: "Mixed family housing and everyday services.", primaryDestinations: ["Apartments", "terraces", "local shops", "schools", "clinics", "neighbourhood parks"] },
+  { id: "high-density-residential", name: "High-Density Residential District", identity: "Compact, busy, lower-cost urban neighbourhoods.", primaryDestinations: ["Rooming houses", "walk-up apartments", "markets", "workshops", "bus stops", "community spaces"] },
+  { id: "industrial-logistics", name: "Industrial & Logistics District", identity: "Warehousing, production and distribution.", primaryDestinations: ["Factories", "depots", "warehouses", "logistics yards", "workshops", "freight access"] },
+  { id: "civic-institutional", name: "Civic & Institutional District", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
+  { id: "waterfront-sports", name: "Waterfront, Sports & Hospitality District", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
+];
+
+export const NEIGHBOURHOODS: NeighbourhoodDef[] = [
+  { id: "cedar-heights", name: "Cedar Heights", districtId: "high-income-residential", character: "Gated estates, detached houses, premium duplexes, luxury apartments.", capacity: 110, occupiedResidents: 100, rentBand: "premium" },
+  { id: "palm-grove-estate", name: "Palm Grove Estate", districtId: "high-income-residential", character: "Planned family estate, terraces, semi-detached homes, apartment blocks.", capacity: 155, occupiedResidents: 140, rentBand: "high" },
+  { id: "new-market-gardens", name: "New Market Gardens", districtId: "middle-income-residential", character: "Mixed apartments, terraces, modest detached houses, family compounds.", capacity: 285, occupiedResidents: 260, rentBand: "mid" },
+  { id: "unity-park", name: "Unity Park", districtId: "middle-income-residential", character: "Older and newer apartment blocks, affordable family homes, walkable streets.", capacity: 265, occupiedResidents: 240, rentBand: "mid" },
+  { id: "railway-quarters", name: "Railway Quarters", districtId: "high-density-residential", character: "Compact walk-up flats, shared compounds, room rentals, workshops.", capacity: 265, occupiedResidents: 240, rentBand: "low" },
+  { id: "riverside-community", name: "Riverside Community", districtId: "high-density-residential", character: "Dense mixed housing, subdivided properties, low-cost rentals.", capacity: 240, occupiedResidents: 220, rentBand: "low" },
+];
+
+export const PUBLIC_SPACES: PublicSpaceDef[] = [
+  { id: "cedar-green-park", name: "Cedar Green Park", type: "neighbourhood", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", character: "Landscaped estate park with walking paths, shaded seating and quiet recreation.", facilities: ["walking paths", "shaded seating", "fitness stations"], openingHours: "06:00-20:00", weekendHours: "06:00-21:00", fee: 0, condition: "good" },
+  { id: "palm-grove-family-park", name: "Palm Grove Family Park", type: "neighbourhood", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", character: "Family-focused park with playground, picnic lawns and open gathering areas.", facilities: ["playground", "picnic lawns", "benches"], openingHours: "06:00-20:00", weekendHours: "06:00-21:00", fee: 0, condition: "good" },
+  { id: "unity-community-park", name: "Unity Community Park", type: "neighbourhood", districtId: "middle-income-residential", neighbourhoodId: "unity-park", character: "Everyday neighbourhood park with benches, play space and a small multipurpose court.", facilities: ["benches", "playground", "multipurpose court"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "good" },
+  { id: "new-market-pocket-gardens", name: "New Market Pocket Gardens", type: "neighbourhood", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", character: "Several small green pockets and shaded pedestrian rest points.", facilities: ["shaded seating", "green pockets"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "railway-recreation-ground", name: "Railway Recreation Ground", type: "neighbourhood", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", character: "Compact, robust public space with open play area, seating and community sports.", facilities: ["open play area", "seating", "community sports"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "riverside-community-green", name: "Riverside Community Green", type: "neighbourhood", districtId: "high-density-residential", neighbourhoodId: "riverside-community", character: "Local green, shaded gathering space and simple outdoor recreation.", facilities: ["shaded gathering space", "green"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+  { id: "central-civic-gardens", name: "Central Civic Gardens", type: "district", districtId: "civic-institutional", neighbourhoodId: null, character: "Formal public gardens and plaza for lunch breaks, civic gatherings and public events.", facilities: ["gardens", "plaza", "benches"], openingHours: "07:00-19:00", weekendHours: "08:00-18:00", fee: 0, condition: "good" },
+  { id: "metropolitan-botanical-garden", name: "Metropolitan Botanical Garden", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Large destination garden with themed planting, walking loops and water features.", facilities: ["themed planting", "walking loops", "water features", "kiosks"], openingHours: "08:00-18:00", weekendHours: "08:00-18:00", fee: 500, condition: "good" },
+  { id: "lagoonfront-promenade", name: "Lagoonfront Promenade", type: "citywide", districtId: "waterfront-sports", neighbourhoodId: null, character: "Walkway, seating, viewpoints, food kiosks and evening leisure.", facilities: ["walkway", "seating", "viewpoints", "kiosks"], openingHours: "06:00-22:00", weekendHours: "06:00-23:00", fee: 0, condition: "good" },
+  { id: "city-recreation-grounds", name: "City Recreation Grounds", type: "district", districtId: "middle-income-residential", neighbourhoodId: null, character: "Open multipurpose field for informal football, fitness and community tournaments.", facilities: ["multipurpose field", "fitness stations"], openingHours: "06:00-20:00", weekendHours: "06:00-20:00", fee: 0, condition: "fair" },
+];
+
+export const BUSINESSES: BusinessDef[] = [
+  // Meridian Galleria
+  { id: "biz-mg-supermarket", name: "Galleria Supermarket", type: "supermarket", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 200, price: 3500, minThreshold: 30 },
+    { category: "drinks", quantity: 150, price: 800, minThreshold: 20 },
+    { category: "toiletries", quantity: 120, price: 2500, minThreshold: 15 },
+    { category: "cleaning products", quantity: 90, price: 1800, minThreshold: 10 },
+    { category: "household supplies", quantity: 80, price: 4200, minThreshold: 10 },
+  ], condition: "healthy", reputation: 70 },
+  { id: "biz-mg-pharmacy", name: "Galleria Pharmacy", type: "pharmacy", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "medicines", quantity: 100, price: 5000, minThreshold: 15 },
+    { category: "personal care", quantity: 80, price: 3000, minThreshold: 10 },
+  ], condition: "healthy", reputation: 65 },
+  { id: "biz-mg-fashion", name: "Galleria Fashion House", type: "fashion", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: 1, holidayOpen: true, inventory: [
+    { category: "clothing", quantity: 60, price: 15000, minThreshold: 8 },
+    { category: "footwear", quantity: 40, price: 22000, minThreshold: 5 },
+    { category: "accessories", quantity: 50, price: 6000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 60 },
+  { id: "biz-mg-electronics", name: "TechPoint Electronics", type: "electronics", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-21:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "mobile phones", quantity: 25, price: 180000, minThreshold: 3 },
+    { category: "accessories", quantity: 60, price: 5000, minThreshold: 8 },
+    { category: "repair components", quantity: 30, price: 8000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 62 },
+  { id: "biz-mg-restaurant", name: "Galleria Food Court", type: "restaurant", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-22:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 100, price: 6500, minThreshold: 15 },
+    { category: "drinks", quantity: 120, price: 1500, minThreshold: 20 },
+  ], condition: "healthy", reputation: 58 },
+  // Palm Grove Plaza
+  { id: "biz-pgp-supermarket", name: "Palm Grove Supermarket", type: "supermarket", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 150, price: 3600, minThreshold: 25 },
+    { category: "drinks", quantity: 100, price: 850, minThreshold: 15 },
+    { category: "toiletries", quantity: 90, price: 2600, minThreshold: 12 },
+    { category: "household supplies", quantity: 60, price: 4300, minThreshold: 8 },
+  ], condition: "healthy", reputation: 66 },
+  { id: "biz-pgp-pharmacy", name: "Palm Grove Pharmacy", type: "pharmacy", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-20:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "medicines", quantity: 80, price: 5200, minThreshold: 12 },
+    { category: "personal care", quantity: 60, price: 3100, minThreshold: 8 },
+  ], condition: "healthy", reputation: 63 },
+  { id: "biz-pgp-salon", name: "Palm Grove Salon & Spa", type: "salon", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "09:00-20:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "services", quantity: 50, price: 8000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 60 },
+  // Unity Shopping Arcade
+  { id: "biz-usa-grocery", name: "Unity Grocery", type: "grocery", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-20:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "food staples", quantity: 100, price: 3400, minThreshold: 20 },
+    { category: "drinks", quantity: 80, price: 800, minThreshold: 12 },
+    { category: "toiletries", quantity: 60, price: 2400, minThreshold: 8 },
+  ], condition: "healthy", reputation: 55 },
+  { id: "biz-usa-pharmacy", name: "Unity Pharmacy", type: "pharmacy", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-19:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "medicines", quantity: 60, price: 4800, minThreshold: 10 },
+    { category: "personal care", quantity: 50, price: 2800, minThreshold: 6 },
+  ], condition: "healthy", reputation: 54 },
+  { id: "biz-usa-kiosk", name: "Unity Convenience Kiosk", type: "kiosk", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-22:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "snacks", quantity: 80, price: 500, minThreshold: 15 },
+    { category: "drinks", quantity: 90, price: 700, minThreshold: 15 },
+    { category: "phone accessories", quantity: 40, price: 3500, minThreshold: 6 },
+  ], condition: "healthy", reputation: 50 },
+  // Old Town Market
+  { id: "biz-otm-produce", name: "Old Town Produce Stalls", type: "market stall", centreId: "old-town-market", ownerNpcId: "npc-kunle", employeeNpcIds: [], openingHours: "07:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "fresh produce", quantity: 150, price: 2500, minThreshold: 25 },
+    { category: "meat and fish", quantity: 60, price: 6000, minThreshold: 10 },
+  ], condition: "healthy", reputation: 58 },
+  { id: "biz-otm-clothing", name: "Old Town Clothing Vendors", type: "market stall", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "clothing", quantity: 80, price: 8000, minThreshold: 12 },
+    { category: "accessories", quantity: 60, price: 4000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 52 },
+  { id: "biz-otm-electronics", name: "Old Town Electronics & Repairs", type: "repair shop", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-18:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "repair components", quantity: 40, price: 7000, minThreshold: 6 },
+    { category: "phone accessories", quantity: 50, price: 3000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 56 },
+  { id: "biz-otm-food", name: "Old Town Food Vendors", type: "food vendor", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-18:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 120, price: 2500, minThreshold: 20 },
+    { category: "drinks", quantity: 100, price: 600, minThreshold: 15 },
+  ], condition: "healthy", reputation: 60 },
+  // Railway Market Square
+  { id: "biz-rms-grocery", name: "Railway Daily Goods", type: "grocery", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 90, price: 3300, minThreshold: 15 },
+    { category: "toiletries", quantity: 50, price: 2300, minThreshold: 8 },
+    { category: "household supplies", quantity: 40, price: 4000, minThreshold: 6 },
+  ], condition: "healthy", reputation: 50 },
+  { id: "biz-rms-food", name: "Railway Food Stalls", type: "food vendor", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 100, price: 2000, minThreshold: 15 },
+    { category: "drinks", quantity: 80, price: 500, minThreshold: 12 },
+  ], condition: "healthy", reputation: 48 },
+  // Riverside Market Square
+  { id: "biz-rvs-grocery", name: "Riverside Convenience", type: "grocery", centreId: "riverside-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "food staples", quantity: 70, price: 3350, minThreshold: 12 },
+    { category: "toiletries", quantity: 40, price: 2350, minThreshold: 6 },
+  ], condition: "healthy", reputation: 47 },
+  // Central Arcade
+  { id: "biz-ca-print", name: "Central Print & Copy", type: "printing", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-17:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "printing services", quantity: 200, price: 500, minThreshold: 30 },
+  ], condition: "healthy", reputation: 60 },
+  { id: "biz-ca-lunch", name: "Central Lunch Spot", type: "restaurant", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-16:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 80, price: 4500, minThreshold: 12 },
+    { category: "drinks", quantity: 60, price: 1200, minThreshold: 10 },
+  ], condition: "healthy", reputation: 57 },
+  { id: "biz-ca-bank", name: "Meridian Bank Branch (CBD)", type: "bank branch", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-16:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "banking services", quantity: 100, price: 0, minThreshold: 10 },
+  ], condition: "healthy", reputation: 65 },
+];
+
+export const SCHOOLS: SchoolDef[] = [
+  { id: "sch-little-steps", name: "Little Steps Nursery & Primary School", level: "primary", locationId: "little-steps-nursery-primary", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", type: "private", capacity: 240, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "library", "assembly area", "toilets"], fee: 120000, condition: "good" },
+  { id: "sch-unity-community", name: "Unity Community Primary School", level: "primary", locationId: "unity-community-primary", districtId: "middle-income-residential", neighbourhoodId: "unity-park", type: "public", capacity: 300, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "assembly area", "toilets"], fee: 15000, condition: "fair" },
+  { id: "sch-cedar-heights", name: "Cedar Heights Academy", level: "secondary", locationId: "cedar-heights-academy", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", type: "private", capacity: 400, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "sports field", "cafeteria"], fee: 350000, condition: "good" },
+  { id: "sch-metropolitan-secondary", name: "Metropolitan Secondary School", level: "secondary", locationId: "metropolitan-secondary", districtId: "civic-institutional", neighbourhoodId: null, type: "public", capacity: 600, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "sports field", "assembly ground"], fee: 25000, condition: "fair" },
+  { id: "sch-railway-community", name: "Railway Community Secondary School", level: "secondary", locationId: "railway-community-secondary", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", type: "public", capacity: 500, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "assembly ground"], fee: 20000, condition: "fair" },
+  { id: "sch-city-technical", name: "City Technical and Vocational Institute", level: "vocational", locationId: "city-technical-vocational", districtId: "industrial-logistics", neighbourhoodId: null, type: "public", capacity: 300, openingHours: "08:00", closingHours: "17:00", facilities: ["workshops", "training rooms", "computer lab", "equipment storage"], fee: 60000, condition: "fair" },
+  { id: "sch-meridian-college", name: "Meridian City College", level: "tertiary", locationId: "meridian-city-college", districtId: "civic-institutional", neighbourhoodId: null, type: "public", capacity: 800, openingHours: "08:00", closingHours: "17:00", facilities: ["lecture halls", "laboratories", "library", "departmental offices", "cafeteria", "recreation areas"], fee: 200000, condition: "good" },
+];
+
+export const HEALTH_FACILITIES: HealthFacilityDef[] = [
+  { id: "hf-meridian-general", name: "Meridian General Hospital", type: "hospital", locationId: "meridian-general-hospital", districtId: "civic-institutional", neighbourhoodId: null, emergency: true, openingHours: "00:00", closingHours: "23:59", services: ["emergency", "inpatient", "surgery", "laboratory", "pharmacy"], fee: 50000, condition: "good" },
+  { id: "hf-palm-grove-clinic", name: "Palm Grove Private Clinic", type: "clinic", locationId: "palm-grove-private-clinic", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", emergency: false, openingHours: "08:00", closingHours: "18:00", services: ["consultation", "laboratory", "pharmacy"], fee: 80000, condition: "good" },
+  { id: "hf-unity-primary-care", name: "Unity Primary Healthcare Centre", type: "primary_care", locationId: "unity-primary-healthcare-centre", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["consultation", "immunisation", "maternal care"], fee: 10000, condition: "fair" },
+  { id: "hf-railway-maternity", name: "Railway Maternity & Child Clinic", type: "maternity", locationId: "railway-maternity-clinic", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["maternity", "child health", "consultation"], fee: 15000, condition: "fair" },
+  { id: "hf-industrial-occupational", name: "Industrial Occupational Health Centre", type: "clinic", locationId: "industrial-occupational-health", districtId: "industrial-logistics", neighbourhoodId: null, emergency: false, openingHours: "07:00", closingHours: "16:00", services: ["occupational health", "first aid", "consultation"], fee: 20000, condition: "fair" },
+  { id: "hf-central-pharmacy", name: "Central Pharmacy", type: "pharmacy", locationId: "central-pharmacy", districtId: "cbd", neighbourhoodId: null, emergency: false, openingHours: "08:00", closingHours: "21:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "good" },
+  { id: "hf-unity-pharmacy", name: "Unity Pharmacy", type: "pharmacy", locationId: "unity-pharmacy", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "20:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "fair" },
+];
+
+export const RELIGIOUS_INSTITUTIONS: ReligiousInstitutionDef[] = [
+  { id: "ri-gracefield-church", name: "Gracefield Community Church", faith: "christian", type: "church", size: "medium", locationId: "gracefield-community-church", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", capacity: 300, openingHours: "07:00", closingHours: "13:00", facilities: ["auditorium", "offices", "children room", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-unity-christian", name: "Unity Christian Assembly", faith: "christian", type: "church", size: "medium", locationId: "unity-christian-assembly", districtId: "middle-income-residential", neighbourhoodId: "unity-park", capacity: 250, openingHours: "07:00", closingHours: "13:00", facilities: ["auditorium", "meeting room", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-cedar-chapel", name: "Cedar Heights Chapel", faith: "christian", type: "church", size: "small", locationId: "cedar-heights-chapel", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", capacity: 120, openingHours: "08:00", closingHours: "12:00", facilities: ["chapel", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-metropolitan-central-church", name: "Metropolitan Central Church", faith: "christian", type: "church", size: "large", locationId: "metropolitan-central-church", districtId: "civic-institutional", neighbourhoodId: null, capacity: 800, openingHours: "07:00", closingHours: "14:00", facilities: ["auditorium", "offices", "multipurpose hall", "children room", "toilets", "parking"], fee: 0, condition: "good" },
+  { id: "ri-railway-community-church", name: "Railway Community Church", faith: "christian", type: "church", size: "small", locationId: "railway-community-church", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", capacity: 180, openingHours: "07:00", closingHours: "12:00", facilities: ["auditorium", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-al-noor-central", name: "Al-Noor Central Mosque", faith: "muslim", type: "mosque", size: "large", locationId: "al-noor-central-mosque", districtId: "civic-institutional", neighbourhoodId: null, capacity: 1000, openingHours: "05:00", closingHours: "21:00", facilities: ["prayer hall", "ablution", "imam office", "community hall", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-unity-neighbourhood-mosque", name: "Unity Neighbourhood Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "unity-neighbourhood-mosque", districtId: "middle-income-residential", neighbourhoodId: "unity-park", capacity: 200, openingHours: "05:00", closingHours: "20:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-railway-community-mosque", name: "Railway Community Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "railway-community-mosque", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", capacity: 220, openingHours: "05:00", closingHours: "20:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-riverside-community-mosque", name: "Riverside Community Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "riverside-community-mosque", districtId: "high-density-residential", neighbourhoodId: "riverside-community", capacity: 180, openingHours: "05:00", closingHours: "19:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
+];
+
+export const SPORT_FACILITIES: SportFacilityDef[] = [
+  { id: "sf-metropolitan-stadium", name: "Metropolitan City Stadium", type: "stadium", locationId: "metropolitan-city-stadium", districtId: "waterfront-sports", neighbourhoodId: null, capacity: 12000, openingHours: "07:00", closingHours: "20:00", facilities: ["football pitch", "stands", "dressing rooms", "medical room", "ticketing", "parking", "floodlights"], fee: 0, condition: "good" },
+  { id: "sf-unity-sports-ground", name: "Unity Community Sports Ground", type: "ground", locationId: "unity-community-sports-ground", districtId: "middle-income-residential", neighbourhoodId: "unity-park", capacity: 500, openingHours: "06:00", closingHours: "20:00", facilities: ["football pitch", "basketball court", "volleyball area", "jogging circuit", "seating"], fee: 0, condition: "fair" },
+  { id: "sf-railway-recreation", name: "Railway Recreation Ground", type: "ground", locationId: "railway-recreation-ground-sports", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", capacity: 300, openingHours: "06:00", closingHours: "20:00", facilities: ["football pitch", "basketball court", "fitness equipment", "children area"], fee: 0, condition: "fair" },
+  { id: "sf-cedar-heights-club", name: "Cedar Heights Sports Club", type: "private_club", locationId: "cedar-heights-sports-club", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", capacity: 400, openingHours: "06:00", closingHours: "22:00", facilities: ["tennis courts", "swimming pool", "gym", "indoor recreation", "multipurpose pitch"], fee: 50000, condition: "good" },
+  { id: "sf-metropolitan-indoor", name: "Metropolitan Indoor Sports Centre", type: "indoor", locationId: "metropolitan-indoor-sports-centre", districtId: "civic-institutional", neighbourhoodId: null, capacity: 600, openingHours: "07:00", closingHours: "21:00", facilities: ["basketball court", "volleyball court", "badminton courts", "table tennis", "fitness area"], fee: 5000, condition: "good" },
+  { id: "sf-riverside-fitness-park", name: "Riverside Fitness and Recreation Park", type: "ground", locationId: "riverside-fitness-recreation-park", districtId: "high-density-residential", neighbourhoodId: "riverside-community", capacity: 400, openingHours: "06:00", closingHours: "20:00", facilities: ["football area", "jogging path", "exercise stations", "multipurpose court"], fee: 0, condition: "fair" },
+  { id: "sf-meridian-fitness-club", name: "Meridian Fitness Club", type: "fitness", locationId: "meridian-fitness-club", districtId: "retail-entertainment", neighbourhoodId: null, capacity: 300, openingHours: "06:00", closingHours: "22:00", facilities: ["gym", "fitness classes", "changing rooms", "equipment"], fee: 40000, condition: "good" },
+];
+
+export const CIVIC_INSTITUTIONS: CivicInstitutionDef[] = [
+  { id: "ci-city-hall", name: "Metropolitan City Hall", type: "city_hall", locationId: "metropolitan-city-hall", districtId: "civic-institutional", neighbourhoodId: null, openingHours: "08:00", closingHours: "17:00", emergency: false, services: ["administration", "planning", "public reception"], condition: "good" },
+  { id: "ci-police-station", name: "Metropolitan Police Station", type: "police", locationId: "metropolitan-police-station", districtId: "civic-institutional", neighbourhoodId: null, openingHours: "00:00", closingHours: "23:59", emergency: true, services: ["reports", "patrols", "investigations"], condition: "good" },
+  { id: "ci-railway-police-outpost", name: "Railway Police Outpost", type: "police", locationId: "railway-police-outpost", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", openingHours: "00:00", closingHours: "23:59", emergency: true, services: ["local patrols", "reports"], condition: "fair" },
+  { id: "ci-fire-rescue", name: "Metropolitan Fire and Rescue Station", type: "fire", locationId: "metropolitan-fire-rescue-station", districtId: "civic-institutional", neighbourhoodId: null, openingHours: "00:00", closingHours: "23:59", emergency: true, services: ["fire response", "rescue", "hazard response"], condition: "good" },
+  { id: "ci-civil-registry", name: "Metropolitan Civil Registry", type: "registry", locationId: "metropolitan-civil-registry", districtId: "civic-institutional", neighbourhoodId: null, openingHours: "08:00", closingHours: "16:00", emergency: false, services: ["birth registration", "death registration", "civil records"], condition: "fair" },
+  { id: "ci-public-works", name: "Metropolitan Public Works Department", type: "public_works", locationId: "metropolitan-public-works-department", districtId: "industrial-logistics", neighbourhoodId: null, openingHours: "08:00", closingHours: "17:00", emergency: false, services: ["road maintenance", "drainage", "streetlights"], condition: "fair" },
+  { id: "ci-environmental-services", name: "Metropolitan Environmental Services Centre", type: "environmental", locationId: "metropolitan-environmental-services-centre", districtId: "industrial-logistics", neighbourhoodId: null, openingHours: "08:00", closingHours: "17:00", emergency: false, services: ["waste collection", "street cleaning", "sanitation"], condition: "fair" },
+  { id: "ci-emergency-coordination", name: "Metropolitan Emergency Coordination Centre", type: "emergency_coordination", locationId: "metropolitan-emergency-coordination-centre", districtId: "civic-institutional", neighbourhoodId: null, openingHours: "00:00", closingHours: "23:59", emergency: true, services: ["dispatch", "coordination", "emergency communication"], condition: "good" },
+  { id: "ci-licensing-office", name: "Metropolitan Licensing and Business Office", type: "licensing", locationId: "metropolitan-licensing-business-office", districtId: "cbd", neighbourhoodId: null, openingHours: "08:00", closingHours: "16:00", emergency: false, services: ["business registration", "permits", "licence renewals"], condition: "fair" },
+];
+
+export const CORPORATE_LOCATIONS: CorporateLocationDef[] = [
+  { id: "cl-meridian-tower", name: "Meridian Business Tower", type: "tower", locationId: "meridian-business-tower", districtId: "cbd", neighbourhoodId: null, capacity: 1200, openingHours: "07:00", closingHours: "19:00", facilities: ["reception", "office floors", "meeting rooms", "elevators", "security", "parking"], condition: "good" },
+  { id: "cl-corporate-square", name: "Corporate Square", type: "square", locationId: "corporate-square", districtId: "cbd", neighbourhoodId: null, capacity: 600, openingHours: "07:00", closingHours: "19:00", facilities: ["reception", "offices", "meeting rooms"], condition: "fair" },
+  { id: "cl-finance-house", name: "Metropolitan Finance House", type: "finance_house", locationId: "metropolitan-finance-house", districtId: "cbd", neighbourhoodId: null, capacity: 800, openingHours: "08:00", closingHours: "18:00", facilities: ["banking halls", "offices", "meeting rooms", "security"], condition: "good" },
+  { id: "cl-innovation-hub", name: "Innovation Hub", type: "innovation_hub", locationId: "innovation-hub", districtId: "retail-entertainment", neighbourhoodId: null, capacity: 500, openingHours: "07:00", closingHours: "20:00", facilities: ["coworking", "meeting rooms", "labs", "cafeteria"], condition: "good" },
+  { id: "cl-industrial-estate", name: "Industrial Business Estate", type: "industrial_estate", locationId: "industrial-business-estate", districtId: "industrial-logistics", neighbourhoodId: null, capacity: 900, openingHours: "06:00", closingHours: "18:00", facilities: ["warehouses", "workshops", "offices", "loading bays"], condition: "fair" },
+  { id: "cl-riverside-trade", name: "Riverside Trade Centre", type: "trade_centre", locationId: "riverside-trade-centre", districtId: "high-density-residential", neighbourhoodId: "riverside-community", capacity: 300, openingHours: "08:00", closingHours: "18:00", facilities: ["shops", "offices", "storage"], condition: "fair" },
+  { id: "cl-city-professional", name: "City Professional Centre", type: "professional_centre", locationId: "city-professional-centre", districtId: "civic-institutional", neighbourhoodId: null, capacity: 400, openingHours: "08:00", closingHours: "18:00", facilities: ["offices", "meeting rooms", "reception"], condition: "good" },
+];
+
+export const GATEWAYS: GatewayDef[] = [
+  { id: "gw-highway", name: "Main highway entrance", type: "highway", connectedLocationId: "airport-hub" },
+  { id: "gw-bus-terminal", name: "Regional bus terminal", type: "bus_terminal", connectedLocationId: "market-row" },
+  { id: "gw-freight", name: "Freight access", type: "freight", connectedLocationId: "foundry-belt" },
+  { id: "gw-waterfront", name: "Waterfront / bridge approach", type: "waterfront", connectedLocationId: "summit-centre" },
+  { id: "gw-outer-residential", name: "Outer residential entrance", type: "residential", connectedLocationId: "palm-heights" },
+];
+
+export const TRANSPORT_ROUTES: TransportRouteDef[] = [
+  { id: "rt-cbd-market", name: "CBD to Market Quarter", stops: ["crown-district", "market-row"], serviceType: "bus", operatingHours: "06:00-22:00" },
+  { id: "rt-cbd-industrial", name: "CBD to Industrial District", stops: ["crown-district", "foundry-belt"], serviceType: "bus", operatingHours: "06:00-20:00" },
+  { id: "rt-residential-cbd", name: "Residential to CBD", stops: ["palm-heights", "crown-district"], serviceType: "bus", operatingHours: "05:30-22:30" },
+  { id: "rt-cbd-civic", name: "CBD to Civic District", stops: ["crown-district", "civic-square"], serviceType: "bus", operatingHours: "06:00-21:00" },
+  { id: "rt-cbd-waterfront", name: "CBD to Waterfront & Sports", stops: ["crown-district", "summit-centre"], serviceType: "bus", operatingHours: "06:00-22:00" },
+  { id: "rt-market-retail", name: "Market to Retail District", stops: ["market-row", "crown-district"], serviceType: "bus", operatingHours: "07:00-21:00" },
+];
+
+export const LOCATIONS: LocationDef[] = [
+  {
+    id: "crown-district",
+    name: "Crown District",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Towers, boardrooms and the offices that decide the city's week.",
+    actions: [
+      { id: "lobby", name: "Work the lobby", detail: "Nod at the people who matter." },
+      { id: "drop-cv", name: "Drop a CV", detail: "Hand a printed CV to reception." },
+    ],
+  },
+  {
+    id: "market-row",
+    name: "Market Row",
+    district: "Commercial",
+    districtId: "old-town",
+    blurb: "Retail, restaurants and customers with opinions.",
+    actions: [
+      { id: "walk", name: "Walk the market", detail: "Read demand and prices." },
+      { id: "lunch", name: "Business lunch", detail: "Take a contact out to eat." },
+    ],
+  },
+  {
+    id: "vault-quarter",
+    name: "Vault Quarter",
+    district: "Banking",
+    districtId: "cbd",
+    blurb: "Banks, lenders and the credit officers who say no first.",
+    actions: [
+      { id: "statements", name: "Print statements", detail: "Get your accounts in order." },
+      { id: "credit-chat", name: "Ask about credit", detail: "Learn what a lender needs." },
+    ],
+  },
+  {
+    id: "foundry-belt",
+    name: "Foundry Belt",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Warehouses, production lines and supply contracts.",
+    actions: [
+      { id: "tour", name: "Plant tour", detail: "See what capacity costs." },
+      { id: "supplier", name: "Meet a supplier", detail: "Price your inputs." },
+    ],
+  },
+  {
+    id: "palm-heights",
+    name: "Palm Heights",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Your flat, your neighbours, your rent.",
+    actions: [
+      { id: "rest", name: "Rest at home", detail: "Recover energy and discipline." },
+      { id: "neighbours", name: "See the neighbours", detail: "Keep the peace." },
+    ],
+  },
+  {
+    id: "civic-square",
+    name: "Civic Square",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Licences, permits and tenders with long queues.",
+    actions: [
+      { id: "registry", name: "Company registry", detail: "File and verify records." },
+      { id: "tender", name: "Tender board", detail: "Read public contract notices." },
+    ],
+  },
+  {
+    id: "summit-centre",
+    name: "Summit Centre",
+    district: "Conference",
+    districtId: "waterfront-sports",
+    blurb: "Industry events, investor meetings and name badges.",
+    actions: [
+      { id: "event", name: "Join an industry event", detail: "Meet people with budgets." },
+      { id: "pitch", name: "Pitch corner", detail: "Practise your story." },
+    ],
+  },
+  {
+    id: "airport-hub",
+    name: "Lekota Air Hub",
+    district: "Transport",
+    districtId: null,
+    blurb: "Regional travel and expansion beyond the city.",
+    actions: [
+      { id: "board", name: "Check departures", detail: "Plan a regional trip." },
+      { id: "lounge", name: "Business lounge", detail: "Work between flights." },
+    ],
+  },
+  {
+    id: "cedar-green-park",
+    name: "Cedar Green Park",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Landscaped estate park with walking paths, shaded seating and quiet recreation.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Take a walk along the paths." },
+      { id: "sit", name: "Sit and rest", detail: "Rest on a shaded bench." },
+      { id: "exercise", name: "Exercise", detail: "Jog or use fitness stations." },
+    ],
+  },
+  {
+    id: "unity-community-park",
+    name: "Unity Community Park",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Everyday neighbourhood park with benches, play space and a small multipurpose court.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Take a walk." },
+      { id: "play", name: "Play", detail: "Use the court or play area." },
+      { id: "sit", name: "Sit and rest", detail: "Rest on a bench." },
+    ],
+  },
+  {
+    id: "central-civic-gardens",
+    name: "Central Civic Gardens",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Formal public gardens and plaza for lunch breaks, civic gatherings and public events.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Stroll through the gardens." },
+      { id: "sit", name: "Sit and rest", detail: "Rest in the shade." },
+      { id: "meet", name: "Meet", detail: "Meet someone here." },
+    ],
+  },
+  {
+    id: "metropolitan-botanical-garden",
+    name: "Metropolitan Botanical Garden",
+    district: "Conference",
+    districtId: "waterfront-sports",
+    blurb: "Large destination garden with themed planting, walking loops and water features.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Walk the loops." },
+      { id: "sightsee", name: "Sightsee", detail: "View the themed planting." },
+      { id: "date", name: "Date outing", detail: "Spend time with a companion." },
+    ],
+  },
+  {
+    id: "lagoonfront-promenade",
+    name: "Lagoonfront Promenade",
+    district: "Conference",
+    districtId: "waterfront-sports",
+    blurb: "Walkway, seating, viewpoints, food kiosks and evening leisure.",
+    actions: [
+      { id: "walk", name: "Walk", detail: "Stroll the promenade." },
+      { id: "buy", name: "Buy refreshment", detail: "Buy a drink or snack." },
+      { id: "meet", name: "Meet", detail: "Meet someone here." },
+    ],
+  },
+  {
+    id: "meridian-galleria",
+    name: "Meridian Galleria",
+    district: "Commercial",
+    districtId: "retail-entertainment",
+    blurb: "The city's major regional mall: shops, food court, cinema and services.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the mall." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+      { id: "eat", name: "Eat", detail: "Visit the food court or a cafe." },
+    ],
+  },
+  {
+    id: "palm-grove-plaza",
+    name: "Palm Grove Plaza",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Medium commercial centre serving Palm Grove Estate and New Market Gardens.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the plaza." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+    ],
+  },
+  {
+    id: "unity-shopping-arcade",
+    name: "Unity Shopping Arcade",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Smaller neighbourhood commercial centre focused on essentials and affordability.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around the arcade." },
+      { id: "buy", name: "Buy", detail: "Purchase from a shop." },
+    ],
+  },
+  {
+    id: "old-town-market",
+    name: "Old Town Market & Trade Row",
+    district: "Commercial",
+    districtId: "old-town",
+    blurb: "Traditional market: produce, meat, fish, clothing, household goods, repairs.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market rows." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "railway-market-square",
+    name: "Railway Market Square",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "High-density neighbourhood market with affordable daily goods.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "riverside-market-square",
+    name: "Riverside Market Square",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller market and commercial cluster for fresh produce and neighbourhood services.",
+    actions: [
+      { id: "browse", name: "Browse stalls", detail: "Walk the market." },
+      { id: "buy", name: "Buy", detail: "Purchase from a stall." },
+    ],
+  },
+  {
+    id: "central-arcade",
+    name: "Central Arcade",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "CBD convenience: restaurants, printing, banking access, lunch outlets.",
+    actions: [
+      { id: "browse", name: "Browse shops", detail: "Look around." },
+      { id: "buy", name: "Buy", detail: "Purchase or pay for a service." },
+    ],
+  },
+  // Schools
+  {
+    id: "little-steps-nursery-primary",
+    name: "Little Steps Nursery & Primary School",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Private nursery and primary school serving nearby middle-income families.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the grounds." },
+      { id: "library", name: "Library", detail: "Use the reading area." },
+    ],
+  },
+  {
+    id: "unity-community-primary",
+    name: "Unity Community Primary School",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Public primary school serving Unity Park and neighbouring areas.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the grounds." },
+      { id: "assembly", name: "Assembly", detail: "Attend assembly." },
+    ],
+  },
+  {
+    id: "cedar-heights-academy",
+    name: "Cedar Heights Academy",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Private primary and secondary school in the high-income district.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "library", name: "Library", detail: "Use the library." },
+    ],
+  },
+  {
+    id: "metropolitan-secondary",
+    name: "Metropolitan Secondary School",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Public secondary school serving several neighbourhoods.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "sports", name: "Sports field", detail: "Use the sports field." },
+    ],
+  },
+  {
+    id: "railway-community-secondary",
+    name: "Railway Community Secondary School",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Accessible secondary school serving high-density communities.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+    ],
+  },
+  {
+    id: "city-technical-vocational",
+    name: "City Technical and Vocational Institute",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Vocational institute offering technical and professional skills training.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the workshops." },
+      { id: "enrol", name: "Enrol", detail: "Enrol in a course." },
+    ],
+  },
+  {
+    id: "meridian-city-college",
+    name: "Meridian City College",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Modest tertiary institution offering selected academic and professional programmes.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "library", name: "Library", detail: "Use the library." },
+    ],
+  },
+  // Healthcare
+  {
+    id: "meridian-general-hospital",
+    name: "Meridian General Hospital",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Public general hospital with emergency department and inpatient wards.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the hospital." },
+      { id: "emergency", name: "Emergency", detail: "Emergency department." },
+    ],
+  },
+  {
+    id: "palm-grove-private-clinic",
+    name: "Palm Grove Private Clinic",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Private outpatient clinic serving higher-income residents.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "consult", name: "Consult", detail: "See a doctor." },
+    ],
+  },
+  {
+    id: "unity-primary-healthcare-centre",
+    name: "Unity Primary Healthcare Centre",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Public primary care centre for everyday illness and maternal care.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "consult", name: "Consult", detail: "See a nurse or doctor." },
+    ],
+  },
+  {
+    id: "railway-maternity-clinic",
+    name: "Railway Maternity & Child Clinic",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Maternity and child health clinic for high-density communities.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+      { id: "maternity", name: "Maternity", detail: "Maternal care." },
+    ],
+  },
+  {
+    id: "industrial-occupational-health",
+    name: "Industrial Occupational Health Centre",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Occupational health clinic for industrial workers.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk in." },
+    ],
+  },
+  {
+    id: "central-pharmacy",
+    name: "Central Pharmacy",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Retail pharmacy in the central business district.",
+    actions: [
+      { id: "buy", name: "Buy", detail: "Purchase medicine." },
+    ],
+  },
+  {
+    id: "unity-pharmacy",
+    name: "Unity Pharmacy",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Neighbourhood pharmacy near Unity Park.",
+    actions: [
+      { id: "buy", name: "Buy", detail: "Purchase medicine." },
+    ],
+  },
+  // Religious institutions
+  {
+    id: "gracefield-community-church",
+    name: "Gracefield Community Church",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Medium-sized neighbourhood church serving surrounding communities.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }, { id: "worship", name: "Worship", detail: "Attend service." }],
+  },
+  {
+    id: "unity-christian-assembly",
+    name: "Unity Christian Assembly",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Community church with worship, youth activities and outreach.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "cedar-heights-chapel",
+    name: "Cedar Heights Chapel",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Smaller church serving Cedar Heights and nearby neighbourhoods.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the chapel." }],
+  },
+  {
+    id: "metropolitan-central-church",
+    name: "Metropolitan Central Church",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Larger church with auditorium, offices and multipurpose hall.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "railway-community-church",
+    name: "Railway Community Church",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Neighbourhood church serving the high-density community.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "al-noor-central-mosque",
+    name: "Al-Noor Central Mosque",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Central mosque with main prayer hall and community spaces.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }, { id: "pray", name: "Pray", detail: "Join prayer." }],
+  },
+  {
+    id: "unity-neighbourhood-mosque",
+    name: "Unity Neighbourhood Mosque",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Local mosque serving nearby residents.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
+  {
+    id: "railway-community-mosque",
+    name: "Railway Community Mosque",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Neighbourhood mosque serving Railway Quarters.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
+  {
+    id: "riverside-community-mosque",
+    name: "Riverside Community Mosque",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller community mosque serving Riverside neighbourhood.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
+  // Sports facilities
+  {
+    id: "metropolitan-city-stadium",
+    name: "Metropolitan City Stadium",
+    district: "Waterfront",
+    districtId: "waterfront-sports",
+    blurb: "Primary stadium for football, athletics and major city events.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk the stadium." }, { id: "tickets", name: "Tickets", detail: "Buy event tickets." }],
+  },
+  {
+    id: "unity-community-sports-ground",
+    name: "Unity Community Sports Ground",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Community football pitch, basketball court and jogging circuit.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "play", name: "Play", detail: "Join a game." }],
+  },
+  {
+    id: "railway-recreation-ground-sports",
+    name: "Railway Recreation Ground",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Small football pitch, basketball court and outdoor fitness.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "cedar-heights-sports-club",
+    name: "Cedar Heights Sports Club",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Private sports club with tennis, pool, gym and multipurpose pitch.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "membership", name: "Membership", detail: "Join the club." }],
+  },
+  {
+    id: "metropolitan-indoor-sports-centre",
+    name: "Metropolitan Indoor Sports Centre",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Indoor basketball, volleyball, badminton and fitness centre.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "riverside-fitness-recreation-park",
+    name: "Riverside Fitness and Recreation Park",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Outdoor football, jogging path and exercise stations.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "meridian-fitness-club",
+    name: "Meridian Fitness Club",
+    district: "Retail",
+    districtId: "retail-entertainment",
+    blurb: "Commercial gym and fitness centre with memberships.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "membership", name: "Membership", detail: "Join the gym." }],
+  },
+  // Civic institutions
+  {
+    id: "metropolitan-city-hall",
+    name: "Metropolitan City Hall",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Central administrative headquarters of the city.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "services", name: "Services", detail: "Public services." }],
+  },
+  {
+    id: "metropolitan-police-station",
+    name: "Metropolitan Police Station",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Central police facility with 24-hour reception.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "report", name: "Report", detail: "Report an incident." }],
+  },
+  {
+    id: "railway-police-outpost",
+    name: "Railway Police Outpost",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller police presence serving high-density areas.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-fire-rescue-station",
+    name: "Metropolitan Fire and Rescue Station",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Fire and rescue services with 24-hour emergency response.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-civil-registry",
+    name: "Metropolitan Civil Registry",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Civil registration and documentation services.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-public-works-department",
+    name: "Metropolitan Public Works Department",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Road, drainage and infrastructure maintenance.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-environmental-services-centre",
+    name: "Metropolitan Environmental Services Centre",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Waste collection and sanitation coordination.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-emergency-coordination-centre",
+    name: "Metropolitan Emergency Coordination Centre",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Coordinates police, fire and ambulance dispatch.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-licensing-business-office",
+    name: "Metropolitan Licensing and Business Office",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Business registration, permits and licence renewals.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "register", name: "Register", detail: "Register a business." }],
+  },
+  // Corporate offices
+  {
+    id: "meridian-business-tower",
+    name: "Meridian Business Tower",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Major office building with multiple corporate tenants.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "offices", name: "Offices", detail: "Visit offices." }],
+  },
+  {
+    id: "corporate-square",
+    name: "Corporate Square",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Medium-sized corporate complex with professional offices.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "metropolitan-finance-house",
+    name: "Metropolitan Finance House",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Financial services building with banking and insurance offices.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "innovation-hub",
+    name: "Innovation Hub",
+    district: "Retail",
+    districtId: "retail-entertainment",
+    blurb: "Technology and creative business centre.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "industrial-business-estate",
+    name: "Industrial Business Estate",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Warehouses, manufacturing and engineering businesses.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "riverside-trade-centre",
+    name: "Riverside Trade Centre",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller commercial cluster serving local businesses.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+  {
+    id: "city-professional-centre",
+    name: "City Professional Centre",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Professional services, consultants and administrative businesses.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
+  },
+];
+
+export interface CompanySeed {
+  id: string;
+  name: string;
+  industry: string;
+  valuation: number;
+  cash: number;
+  debt: number;
+  reputation: number;
+  hq: string;
+  founded: number;
+  employees: number;
+}
+
+export const COMPANIES: CompanySeed[] = [
+  {
+    id: "co-meridian",
+    name: "Meridian Capital Bank",
+    industry: "Finance",
+    valuation: 940_000_000,
+    cash: 120_000_000,
+    debt: 380_000_000,
+    reputation: 78,
+    hq: "vault-quarter",
+    founded: 1994,
+    employees: 2140,
+  },
+  {
+    id: "co-halcyon",
+    name: "Halcyon Energy",
+    industry: "Energy",
+    valuation: 2_100_000_000,
+    cash: 90_000_000,
+    debt: 940_000_000,
+    reputation: 64,
+    hq: "crown-district",
+    founded: 1978,
+    employees: 5400,
+  },
+  {
+    id: "co-orbit",
+    name: "Orbit Technologies",
+    industry: "Technology",
+    valuation: 310_000_000,
+    cash: 42_000_000,
+    debt: 26_000_000,
+    reputation: 81,
+    hq: "crown-district",
+    founded: 2012,
+    employees: 610,
+  },
+  {
+    id: "co-vantage",
+    name: "Vantage Logistics",
+    industry: "Logistics",
+    valuation: 175_000_000,
+    cash: 18_000_000,
+    debt: 61_000_000,
+    reputation: 57,
+    hq: "foundry-belt",
+    founded: 2005,
+    employees: 880,
+  },
+  {
+    id: "co-adunni",
+    name: "Adunni Retail Group",
+    industry: "Retail",
+    valuation: 88_000_000,
+    cash: 9_400_000,
+    debt: 21_000_000,
+    reputation: 62,
+    hq: "market-row",
+    founded: 2010,
+    employees: 430,
+  },
+  {
+    id: "co-bastion",
+    name: "Bastion Construction",
+    industry: "Construction",
+    valuation: 120_000_000,
+    cash: 7_100_000,
+    debt: 88_000_000,
+    reputation: 45,
+    hq: "foundry-belt",
+    founded: 1999,
+    employees: 1200,
+  },
+];
+
+export interface NpcSeed {
+  id: string;
+  name: string;
+  role: string;
+  companyId: string | null;
+  age: number;
+  personality: string;
+  bio: string;
+  locationId: string;
+  neighbourhoodId: string;
+  schoolId: string | null;
+  educationLevel: string | null;
+  healthFacilityId: string | null;
+  healthStatus: string | null;
+  religion: string | null;
+  religiousInstitutionId: string | null;
+  sportFacilityId: string | null;
+  sportInterest: string | null;
+  civicInstitutionId: string | null;
+  corporateLocationId: string | null;
+  knows: string;
+  base: {
+    trust: number;
+    respect: number;
+    loyalty: number;
+    affection: number;
+    fear: number;
+    rivalry: number;
+    influence: number;
+  };
+}
+
+export const NPCS: NpcSeed[] = [
+  {
+    id: "npc-adaeze",
+    name: "Adaeze Nwosu",
+    role: "Head of Human Resources",
+    companyId: "co-meridian",
+    age: 44,
+    personality: "Prefers process, distrusts shortcuts, remembers promises.",
+    bio: "Ran HR for two banks before Meridian. Reads files before meetings and expects you to do the same.",
+    locationId: "vault-quarter",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
+    base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
+  },
+  {
+    id: "npc-tunde",
+    name: "Tunde Bakare",
+    role: "Senior Manager, Platforms",
+    companyId: "co-orbit",
+    age: 37,
+    personality: "Fast, impatient, rewards delivery over status.",
+    bio: "Built Orbit's payments platform. Openly recruiting people who can ship.",
+    locationId: "crown-district",
+    neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
+    base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
+  },
+  {
+    id: "npc-zainab",
+    name: "Zainab Yusuf",
+    role: "Officer, Corporate Banking",
+    companyId: "co-meridian",
+    age: 29,
+    personality: "Warm, watchful, keeps a mental ledger of favours.",
+    bio: "Your closest colleague at Meridian. Knows every corridor rumour first.",
+    locationId: "vault-quarter",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Office gossip, client complaints, who is leaving and why.",
+    base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
+  },
+  {
+    id: "npc-ifeoma",
+    name: "Ifeoma Eze",
+    role: "Investment Analyst",
+    companyId: "co-halcyon",
+    age: 33,
+    personality: "Sharp, competitive, protects her deal flow.",
+    bio: "Runs numbers for Halcyon's investment committee. Sees you as competition.",
+    locationId: "crown-district",
+    neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Valuations, deal terms, which companies are quietly for sale.",
+    base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
+  },
+  {
+    id: "npc-emeka",
+    name: "Chief Emeka Obi",
+    role: "Group Chairman",
+    companyId: "co-halcyon",
+    age: 61,
+    personality: "Courtly, indirect, decides long before the meeting starts.",
+    bio: "Thirty years in energy. Sponsors one young professional every year.",
+    locationId: "summit-centre",
+    neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Board politics, government access, capital allocation across the group.",
+    base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
+  },
+  {
+    id: "npc-kunle",
+    name: "Kunle Adeyemi",
+    role: "Founder, Adeyemi Supplies",
+    companyId: "co-adunni",
+    age: 35,
+    personality: "Hustler's optimism, thin margins, always open to a deal.",
+    bio: "Supplies Adunni Retail and wants a bigger contract. Useful ally, unreliable payer.",
+    locationId: "market-row",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Supplier prices, retail payment terms and who owes whom.",
+    base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
+  },
+  {
+    id: "npc-ngozi",
+    name: "Ngozi Balogun",
+    role: "Principal Consultant, Balogun Talent",
+    companyId: null,
+    age: 40,
+    personality: "Transactional, well connected, charges for access.",
+    bio: "Places mid-level managers across the city. Knows every open role before it is posted.",
+    locationId: "summit-centre",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
+    base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
+  },
+  {
+    id: "npc-bisi",
+    name: "Bisi Adekunle",
+    role: "Childhood friend · Designer",
+    companyId: null,
+    age: 27,
+    personality: "Loyal, blunt, jokes when things get heavy.",
+    bio: "Grew up on the same street as you in Lekota. Freelance designer, always short on rent, never on stories.",
+    locationId: "market-row",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
+    base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
+  },
+  {
+    id: "npc-kemi",
+    name: "Kemi Okonkwo",
+    role: "Teacher, Palm Heights Primary",
+    companyId: null,
+    age: 29,
+    personality: "Steady, warm, notices when you are pretending to be fine.",
+    bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
+    locationId: "palm-heights",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Household money, your moods, family plans and the promises you made at dinner.",
+    base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
+  },
+  {
+    id: "npc-segun",
+    name: "Segun Adeleke",
+    role: "Compliance Officer, City Registry",
+    companyId: null,
+    age: 47,
+    personality: "Rule-bound, tired, will help you if the paperwork is correct.",
+    bio: "Approves company filings and permit applications at Civic Square.",
+    locationId: "civic-square",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Filing requirements, licence delays, which tenders are real.",
+    base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
+  },
+  {
+    id: "npc-teacher-amaka",
+    name: "Amaka Okafor",
+    role: "Teacher, Unity Community Primary",
+    companyId: null,
+    age: 34,
+    personality: "Patient, structured, believes every child can learn.",
+    bio: "Teaches primary three. Lives near Unity Park.",
+    locationId: "unity-community-primary",
+    neighbourhoodId: "unity-park",
+    schoolId: "sch-unity-community",
+    educationLevel: "primary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Classroom routines, pupil progress, parent concerns.",
+    base: { trust: 40, respect: 50, loyalty: 20, affection: 30, fear: 2, rivalry: 2, influence: 35 },
+  },
+  {
+    id: "npc-teacher-chidi",
+    name: "Chidi Nnamani",
+    role: "Mathematics Teacher, Metropolitan Secondary",
+    companyId: null,
+    age: 41,
+    personality: "Strict, fair, expects punctuality.",
+    bio: "Senior mathematics teacher. Commutes from New Market Gardens.",
+    locationId: "metropolitan-secondary",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: "sch-metropolitan-secondary",
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Exam syllabus, student performance, staff room politics.",
+    base: { trust: 35, respect: 48, loyalty: 15, affection: 20, fear: 4, rivalry: 3, influence: 40 },
+  },
+  {
+    id: "npc-student-tolu",
+    name: "Tolu Adebayo",
+    role: "Student, Metropolitan Secondary",
+    companyId: null,
+    age: 15,
+    personality: "Curious, talkative, late with homework.",
+    bio: "Junior secondary student. Lives in Railway Quarters.",
+    locationId: "metropolitan-secondary",
+    neighbourhoodId: "railway-quarters",
+    schoolId: "sch-metropolitan-secondary",
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Classmates, school gossip, which teachers are lenient.",
+    base: { trust: 25, respect: 30, loyalty: 10, affection: 25, fear: 3, rivalry: 5, influence: 12 },
+  },
+  {
+    id: "npc-student-zara",
+    name: "Zara Mohammed",
+    role: "Student, Cedar Heights Academy",
+    companyId: null,
+    age: 13,
+    personality: "Quiet, diligent, reads ahead.",
+    bio: "Secondary student. Lives in Cedar Heights.",
+    locationId: "cedar-heights-academy",
+    neighbourhoodId: "cedar-heights",
+    schoolId: "sch-cedar-heights",
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Library books, study groups, teacher expectations.",
+    base: { trust: 28, respect: 32, loyalty: 12, affection: 22, fear: 2, rivalry: 2, influence: 10 },
+  },
+  {
+    id: "npc-instructor-bola",
+    name: "Bola Fashola",
+    role: "Instructor, City Technical Institute",
+    companyId: null,
+    age: 38,
+    personality: "Practical, hands-on, patient with mistakes.",
+    bio: "Teaches electrical installation. Lives near the industrial district.",
+    locationId: "city-technical-vocational",
+    neighbourhoodId: "railway-quarters",
+    schoolId: "sch-city-technical",
+    educationLevel: "vocational",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Workshop safety, tool inventory, employer demand.",
+    base: { trust: 36, respect: 46, loyalty: 18, affection: 24, fear: 2, rivalry: 2, influence: 38 },
+  },
+  {
+    id: "npc-lecturer-ngozi2",
+    name: "Ngozi Eze",
+    role: "Lecturer, Meridian City College",
+    companyId: null,
+    age: 45,
+    personality: "Academic, measured, expects independent work.",
+    bio: "Lectures in business administration. Lives in Palm Grove Estate.",
+    locationId: "meridian-city-college",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: "sch-meridian-college",
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Course outlines, departmental politics, student prospects.",
+    base: { trust: 32, respect: 47, loyalty: 12, affection: 18, fear: 3, rivalry: 2, influence: 42 },
+  },
+  {
+    id: "npc-dr-adaeze",
+    name: "Adaeze Okonkwo",
+    role: "Doctor, Meridian General Hospital",
+    companyId: null,
+    age: 46,
+    personality: "Calm, decisive, overworked.",
+    bio: "Senior medical officer. Lives in Palm Grove Estate.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Emergency protocols, ward staffing, referral pathways.",
+    base: { trust: 40, respect: 60, loyalty: 20, affection: 25, fear: 4, rivalry: 2, influence: 50 },
+  },
+  {
+    id: "npc-nurse-ibe",
+    name: "Ibe Okafor",
+    role: "Nurse, Meridian General Hospital",
+    companyId: null,
+    age: 31,
+    personality: "Gentle, efficient, night-shift veteran.",
+    bio: "Ward nurse on rotating shifts. Lives in Unity Park.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Patient care, medication rounds, hospital routines.",
+    base: { trust: 38, respect: 45, loyalty: 18, affection: 30, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-pharmacist-tunde",
+    name: "Tunde Bakare",
+    role: "Pharmacist, Central Pharmacy",
+    companyId: null,
+    age: 39,
+    personality: "Methodical, cautious with prescriptions.",
+    bio: "Dispenses medication. Lives in New Market Gardens.",
+    locationId: "central-pharmacy",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: "hf-central-pharmacy",
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Drug interactions, stock levels, repeat prescriptions.",
+    base: { trust: 36, respect: 48, loyalty: 15, affection: 22, fear: 2, rivalry: 2, influence: 35 },
+  },
+  {
+    id: "npc-receptionist-halima",
+    name: "Halima Suleiman",
+    role: "Receptionist, Unity Primary Healthcare Centre",
+    companyId: null,
+    age: 28,
+    personality: "Polite, organised, keeps the queue moving.",
+    bio: "Front desk at the primary care centre. Lives in Unity Park.",
+    locationId: "unity-primary-healthcare-centre",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: "hf-unity-primary-care",
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Appointment slots, patient records, referral timing.",
+    base: { trust: 34, respect: 40, loyalty: 16, affection: 24, fear: 2, rivalry: 2, influence: 28 },
+  },
+  {
+    id: "npc-ambulance-crew-kola",
+    name: "Kola Adeyemi",
+    role: "Ambulance Crew, Meridian General Hospital",
+    companyId: null,
+    age: 33,
+    personality: "Quick, calm under pressure.",
+    bio: "Emergency responder. Lives in Railway Quarters.",
+    locationId: "meridian-general-hospital",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: "hf-meridian-general",
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Emergency routes, trauma response, hospital admissions.",
+    base: { trust: 35, respect: 46, loyalty: 18, affection: 20, fear: 4, rivalry: 2, influence: 32 },
+  },
+  {
+    id: "npc-pastor-emmanuel",
+    name: "Emmanuel Adeyemi",
+    role: "Pastor, Metropolitan Central Church",
+    companyId: null,
+    age: 52,
+    personality: "Warm, measured, community-minded.",
+    bio: "Senior pastor. Lives in Palm Grove Estate.",
+    locationId: "metropolitan-central-church",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "christian",
+    religiousInstitutionId: "ri-metropolitan-central-church",
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Sermon preparation, counselling, community outreach.",
+    base: { trust: 45, respect: 62, loyalty: 30, affection: 35, fear: 2, rivalry: 1, influence: 55 },
+  },
+  {
+    id: "npc-imam-yusuf",
+    name: "Yusuf Abdullahi",
+    role: "Imam, Al-Noor Central Mosque",
+    companyId: null,
+    age: 48,
+    personality: "Calm, learned, approachable.",
+    bio: "Imam of the central mosque. Lives in Unity Park.",
+    locationId: "al-noor-central-mosque",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "muslim",
+    religiousInstitutionId: "ri-al-noor-central",
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Prayer leadership, community guidance, Ramadan programmes.",
+    base: { trust: 44, respect: 60, loyalty: 28, affection: 32, fear: 2, rivalry: 1, influence: 52 },
+  },
+  {
+    id: "npc-church-secretary-grace",
+    name: "Grace Nwosu",
+    role: "Church Secretary, Metropolitan Central Church",
+    companyId: null,
+    age: 36,
+    personality: "Organised, discreet, efficient.",
+    bio: "Handles church administration. Lives in New Market Gardens.",
+    locationId: "metropolitan-central-church",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "christian",
+    religiousInstitutionId: "ri-metropolitan-central-church",
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Church records, event scheduling, member lists.",
+    base: { trust: 36, respect: 44, loyalty: 20, affection: 24, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-muezzin-ibrahim",
+    name: "Ibrahim Musa",
+    role: "Muezzin, Al-Noor Central Mosque",
+    companyId: null,
+    age: 41,
+    personality: "Devout, punctual, community helper.",
+    bio: "Calls to prayer and maintains the mosque. Lives in Railway Quarters.",
+    locationId: "al-noor-central-mosque",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "muslim",
+    religiousInstitutionId: "ri-al-noor-central",
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Prayer times, mosque upkeep, community needs.",
+    base: { trust: 38, respect: 46, loyalty: 22, affection: 26, fear: 2, rivalry: 2, influence: 32 },
+  },
+  {
+    id: "npc-stadium-manager-kunle",
+    name: "Kunle Afolabi",
+    role: "Stadium Manager, Metropolitan City Stadium",
+    companyId: null,
+    age: 44,
+    personality: "Organised, calm, event-focused.",
+    bio: "Manages stadium operations. Lives in Palm Grove Estate.",
+    locationId: "metropolitan-city-stadium",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: "sf-metropolitan-stadium",
+    sportInterest: "football",
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Matchday logistics, security, ticketing.",
+    base: { trust: 40, respect: 50, loyalty: 20, affection: 24, fear: 4, rivalry: 2, influence: 45 },
+  },
+  {
+    id: "npc-coach-segun",
+    name: "Segun Balogun",
+    role: "Football Coach, Unity Community Sports Ground",
+    companyId: null,
+    age: 39,
+    personality: "Motivating, disciplined, community-oriented.",
+    bio: "Coaches local football teams. Lives in Unity Park.",
+    locationId: "unity-community-sports-ground",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: "sf-unity-sports-ground",
+    sportInterest: "football",
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Training drills, team selection, match tactics.",
+    base: { trust: 38, respect: 48, loyalty: 22, affection: 28, fear: 2, rivalry: 3, influence: 38 },
+  },
+  {
+    id: "npc-fitness-instructor-ngozi",
+    name: "Ngozi Okeke",
+    role: "Fitness Instructor, Meridian Fitness Club",
+    companyId: null,
+    age: 32,
+    personality: "Energetic, encouraging, health-focused.",
+    bio: "Runs gym classes. Lives in New Market Gardens.",
+    locationId: "meridian-fitness-club",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: "sf-meridian-fitness-club",
+    sportInterest: "fitness",
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Workout plans, member progress, equipment care.",
+    base: { trust: 36, respect: 44, loyalty: 18, affection: 30, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-groundskeeper-taiwo",
+    name: "Taiwo Adebayo",
+    role: "Groundskeeper, Railway Recreation Ground",
+    companyId: null,
+    age: 47,
+    personality: "Quiet, hardworking, proud of the pitch.",
+    bio: "Maintains sports grounds. Lives in Railway Quarters.",
+    locationId: "railway-recreation-ground-sports",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "primary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: "sf-railway-recreation",
+    sportInterest: "football",
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: "Pitch care, equipment storage, safety checks.",
+    base: { trust: 34, respect: 40, loyalty: 16, affection: 20, fear: 2, rivalry: 2, influence: 26 },
+  },
+  {
+    id: "npc-city-admin-amara",
+    name: "Amara Ogunleye",
+    role: "Administrative Officer, Metropolitan City Hall",
+    companyId: null,
+    age: 40,
+    personality: "Orderly, helpful, patient with queues.",
+    bio: "Handles public reception. Lives in Unity Park.",
+    locationId: "metropolitan-city-hall",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: "ci-city-hall",
+    corporateLocationId: null,
+    knows: "Public services, department routing, city announcements.",
+    base: { trust: 38, respect: 46, loyalty: 20, affection: 24, fear: 2, rivalry: 2, influence: 35 },
+  },
+  {
+    id: "npc-police-officer-bello",
+    name: "Bello Yakubu",
+    role: "Patrol Officer, Metropolitan Police Station",
+    companyId: null,
+    age: 35,
+    personality: "Firm, fair, observant.",
+    bio: "Patrols the city centre. Lives in Railway Quarters.",
+    locationId: "metropolitan-police-station",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: "ci-police-station",
+    corporateLocationId: null,
+    knows: "Patrol routes, incident reports, local trouble spots.",
+    base: { trust: 36, respect: 48, loyalty: 18, affection: 20, fear: 6, rivalry: 2, influence: 38 },
+  },
+  {
+    id: "npc-firefighter-ifeoma",
+    name: "Ifeoma Nwachukwu",
+    role: "Firefighter, Metropolitan Fire and Rescue Station",
+    companyId: null,
+    age: 31,
+    personality: "Brave, team-focused, quick-thinking.",
+    bio: "Emergency responder. Lives in New Market Gardens.",
+    locationId: "metropolitan-fire-rescue-station",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: "ci-fire-rescue",
+    corporateLocationId: null,
+    knows: "Fire response, rescue operations, equipment checks.",
+    base: { trust: 37, respect: 50, loyalty: 20, affection: 22, fear: 4, rivalry: 2, influence: 36 },
+  },
+  {
+    id: "npc-works-ade",
+    name: "Ade Bakare",
+    role: "Road Maintenance Worker, Public Works Department",
+    companyId: null,
+    age: 42,
+    personality: "Practical, steady, outdoor worker.",
+    bio: "Maintains roads and drainage. Lives in Riverside Community.",
+    locationId: "metropolitan-public-works-department",
+    neighbourhoodId: "riverside-community",
+    schoolId: null,
+    educationLevel: "primary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: "ci-public-works",
+    corporateLocationId: null,
+    knows: "Road conditions, drainage, repair schedules.",
+    base: { trust: 34, respect: 40, loyalty: 16, affection: 18, fear: 2, rivalry: 2, influence: 28 },
+  },
+  {
+    id: "npc-sanitation-chioma",
+    name: "Chioma Eze",
+    role: "Sanitation Officer, Environmental Services Centre",
+    companyId: null,
+    age: 33,
+    personality: "Diligent, community-conscious.",
+    bio: "Coordinates waste collection. Lives in Unity Park.",
+    locationId: "metropolitan-environmental-services-centre",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: "ci-environmental-services",
+    corporateLocationId: null,
+    knows: "Waste routes, sanitation schedules, cleanliness reports.",
+    base: { trust: 35, respect: 42, loyalty: 18, affection: 22, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-office-manager-funmi",
+    name: "Funmi Adeleke",
+    role: "Office Manager, Meridian Business Tower",
+    companyId: "co-meridian",
+    age: 38,
+    personality: "Efficient, composed, detail-oriented.",
+    bio: "Manages office operations. Lives in Palm Grove Estate.",
+    locationId: "meridian-business-tower",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: "cl-meridian-tower",
+    knows: "Office logistics, tenant relations, staff scheduling.",
+    base: { trust: 38, respect: 48, loyalty: 22, affection: 24, fear: 2, rivalry: 2, influence: 38 },
+  },
+  {
+    id: "npc-hr-officer-chika",
+    name: "Chika Okafor",
+    role: "HR Officer, Corporate Square",
+    companyId: "co-orbit",
+    age: 34,
+    personality: "Approachable, organised, policy-minded.",
+    bio: "Handles recruitment and staff records. Lives in Unity Park.",
+    locationId: "corporate-square",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: "cl-corporate-square",
+    knows: "Hiring, onboarding, employee policies.",
+    base: { trust: 36, respect: 44, loyalty: 20, affection: 26, fear: 2, rivalry: 2, influence: 32 },
+  },
+  {
+    id: "npc-financial-analyst-yemi",
+    name: "Yemi Bello",
+    role: "Financial Analyst, Metropolitan Finance House",
+    companyId: "co-meridian",
+    age: 29,
+    personality: "Analytical, precise, quiet.",
+    bio: "Analyses financial data. Lives in New Market Gardens.",
+    locationId: "metropolitan-finance-house",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: "cl-finance-house",
+    knows: "Financial reports, market trends, risk analysis.",
+    base: { trust: 34, respect: 46, loyalty: 16, affection: 20, fear: 2, rivalry: 3, influence: 34 },
+  },
+  {
+    id: "npc-software-dev-tola",
+    name: "Tola Adebayo",
+    role: "Software Developer, Innovation Hub",
+    companyId: "co-orbit",
+    age: 27,
+    personality: "Curious, focused, informal.",
+    bio: "Builds software products. Lives in Cedar Heights.",
+    locationId: "innovation-hub",
+    neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: "cl-innovation-hub",
+    knows: "Codebases, product features, tech stack.",
+    base: { trust: 32, respect: 40, loyalty: 14, affection: 22, fear: 2, rivalry: 2, influence: 28 },
+  },
+];
+
+export interface VacancySeed {
+  id: string;
+  companyId: string;
+  title: string;
+  department: string;
+  salaryMin: number;
+  salaryMax: number;
+  requirements: string;
+  locationId: string;
+  level: number;
+}
+
+export const VACANCIES: VacancySeed[] = [
+  {
+    id: "vac-1",
+    companyId: "co-meridian",
+    title: "Junior Officer, Corporate Banking",
+    department: "Corporate Banking",
+    salaryMin: 280000,
+    salaryMax: 360000,
+    requirements: "1-3 years experience, strong communication, credit analysis basics.",
+    locationId: "vault-quarter",
+    level: 2,
+  },
+  {
+    id: "vac-2",
+    companyId: "co-orbit",
+    title: "Product Analyst",
+    department: "Technology",
+    salaryMin: 420000,
+    salaryMax: 560000,
+    requirements: "Analytical, SQL, can turn user data into decisions.",
+    locationId: "crown-district",
+    level: 3,
+  },
+  {
+    id: "vac-3",
+    companyId: "co-vantage",
+    title: "Operations Supervisor",
+    department: "Operations",
+    salaryMin: 340000,
+    salaryMax: 430000,
+    requirements: "Warehouse and dispatch experience, disciplined, leads small teams.",
+    locationId: "foundry-belt",
+    level: 3,
+  },
+  {
+    id: "vac-4",
+    companyId: "co-adunni",
+    title: "Retail Category Manager",
+    department: "Commercial",
+    salaryMin: 300000,
+    salaryMax: 400000,
+    requirements: "Buying or category experience, negotiation heavy.",
+    locationId: "market-row",
+    level: 3,
+  },
+  {
+    id: "vac-5",
+    companyId: "co-halcyon",
+    title: "Graduate Trainee, Finance",
+    department: "Finance",
+    salaryMin: 210000,
+    salaryMax: 260000,
+    requirements: "Recent graduate, numerate, willing to rotate across teams.",
+    locationId: "crown-district",
+    level: 1,
+  },
+];
+
+export function pathById(id: string): PathDef | undefined {
+  return START_PATHS.find((p) => p.id === id);
+}

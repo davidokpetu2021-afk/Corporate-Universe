@@ -1,0 +1,33 @@
+{
+  "name": "corporate-universe",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "server": "tsx watch server/index.ts",
+    "build": "vite build",
+    "build:run": "npm run check && npm start",
+    "check": "npm run typecheck && npm run check:ai && npm run build",
+    "check:ai": "tsx scripts/ai-guard-check.ts",
+    "deploy": "npm run check && fly deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.app.json",
+    "start": "tsx server/index.ts"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5"
+  }
+}

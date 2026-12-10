@@ -1,0 +1,242 @@
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
+import { useGame, useGameState } from "../state/GameContext";
+import { BackLink, Card, PageHead } from "../components/Bits";
+import { naira } from "../lib/format";
+
+export default function LocationScreen() {
+  const { locationId } = useParams();
+  const { config, visit, purchase, busy, error } = useGame();
+  const state = useGameState();
+  const navigate = useNavigate();
+  const [summary, setSummary] = useState<string | null>(null);
+
+  const location = config?.locations.find((l) => l.id === locationId);
+  if (!location) {
+    return (
+      <div className="page">
+        <BackLink to="/world">World</BackLink>
+        <Card>That location does not exist.</Card>
+      </div>
+    );
+  }
+
+  const nearbyPeople = state.relationships.filter((r) => r.current_location === location.id);
+  const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
+  const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
+  const personal = state.accounts.find((a) => a.kind === "personal");
+  const shops = (config?.businesses ?? []).filter((b) => b.centreId === location.id);
+  const school = (config?.schools ?? []).find((s) => s.locationId === location.id);
+  const health = (config?.healthFacilities ?? []).find((h) => h.locationId === location.id);
+  const religious = (config?.religiousInstitutions ?? []).find((r) => r.locationId === location.id);
+  const sport = (config?.sportFacilities ?? []).find((s) => s.locationId === location.id);
+  const civic = (config?.civicInstitutions ?? []).find((c) => c.locationId === location.id);
+  const corporate = (config?.corporateLocations ?? []).find((c) => c.locationId === location.id);
+
+  return (
+    <div className="page">
+      <BackLink to="/world">World</BackLink>
+      <PageHead title={location.name} sub={`${location.district} district · 2 hours per visit`} />
+      <p className="card-text">{location.blurb}</p>
+
+      {summary ? <div className="banner good">{summary}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <Card>
+        <span className="section-label">Available actions</span>
+        {location.actions.map((action) => (
+          <div key={action.id} className="row between" style={{ gap: 10 }}>
+            <div className="col grow">
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{action.name}</span>
+              <span className="small muted">{action.detail}</span>
+            </div>
+            <button
+              className="btn btn-sm"
+              disabled={busy !== null}
+              onClick={async () => {
+                const result = await visit(location.id);
+                setSummary(result);
+              }}
+            >
+              Go
+            </button>
+          </div>
+        ))}
+      </Card>
+
+      <Card>
+        <span className="section-label">People here</span>
+        {nearbyPeople.length === 0 ? (
+          <p className="card-text">No contacts are based here.</p>
+        ) : (
+          <div className="list">
+            {nearbyPeople.map((p) => (
+              <button
+                key={p.id}
+                className="list-item"
+                onClick={() => navigate(`/people/talk/${p.npc_id}`)}
+              >
+                <div className="grow col">
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>
+                  <span className="small muted">
+                    {p.role}
+                    {p.company_name ? ` · ${p.company_name}` : ""}
+                  </span>
+                </div>
+                <span className={`pill ${p.trust > 50 ? "good" : ""}`}>Trust {p.trust}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {openRoles.length > 0 ? (
+        <Card>
+          <span className="section-label">Vacancies here</span>
+          {openRoles.map((v) => (
+            <div key={v.id} className="col" style={{ gap: 2 }}>
+              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{v.title}</span>
+              <span className="small muted">
+                {v.company_name} · {naira(v.salary_min)} – {naira(v.salary_max)} / month
+              </span>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {nearbyCompanies.length > 0 ? (
+        <Card>
+          <span className="section-label">Company offices</span>
+          {nearbyCompanies.map((c) => (
+            <div key={c.id} className="row between">
+              <div className="col">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
+                <span className="small muted">
+                  {c.industry} · {c.employees.toLocaleString("en-NG")} staff
+                </span>
+              </div>
+              <span className="pill">Rep {c.reputation}</span>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {shops.length > 0 ? (
+        <Card>
+          <span className="section-label">Shops here</span>
+          {shops.map((shop) => (
+            <div key={shop.id} className="col" style={{ gap: 6, marginBottom: 10 }}>
+              <div className="row between">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{shop.name}</span>
+                <span className={`pill ${shop.condition === "healthy" ? "good" : ""}`}>{shop.condition}</span>
+              </div>
+              <span className="small muted">{shop.type} · {shop.openingHours}</span>
+              <div className="list">
+                {shop.inventory.map((item) => (
+                  <div key={item.category} className="row between small" style={{ gap: 8 }}>
+                    <span>
+                      {item.category} · {naira(item.price)}
+                      <span className="muted"> ({item.quantity} in stock)</span>
+                    </span>
+                    <button
+                      className="btn btn-sm btn-accent"
+                      disabled={busy !== null || item.quantity <= 0}
+                      onClick={async () => {
+                        await purchase(shop.id, item.category, 1);
+                      }}
+                    >
+                      Buy
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {school ? (
+        <Card>
+          <span className="section-label">School</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{school.name}</span>
+            <span className="small muted">{school.level} · {school.type} · capacity {school.capacity}</span>
+            <span className="small muted">Hours {school.openingHours}–{school.closingHours} · fee ₦{school.fee.toLocaleString()}</span>
+            <span className="small muted">Facilities: {school.facilities.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {health ? (
+        <Card>
+          <span className="section-label">Health facility</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{health.name}</span>
+            <span className="small muted">{health.type.replace("_", " ")} · {health.emergency ? "emergency dept open 24/7" : "outpatient"}</span>
+            <span className="small muted">Hours {health.openingHours}–{health.closingHours} · fee ₦{health.fee.toLocaleString()}</span>
+            <span className="small muted">Services: {health.services.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {religious ? (
+        <Card>
+          <span className="section-label">Religious institution</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{religious.name}</span>
+            <span className="small muted">{religious.faith} · {religious.type} · {religious.size} · capacity {religious.capacity}</span>
+            <span className="small muted">Hours {religious.openingHours}–{religious.closingHours}</span>
+            <span className="small muted">Facilities: {religious.facilities.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {sport ? (
+        <Card>
+          <span className="section-label">Sports facility</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{sport.name}</span>
+            <span className="small muted">{sport.type.replace("_", " ")} · capacity {sport.capacity}</span>
+            <span className="small muted">Hours {sport.openingHours}–{sport.closingHours} · fee ₦{sport.fee.toLocaleString()}</span>
+            <span className="small muted">Facilities: {sport.facilities.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {civic ? (
+        <Card>
+          <span className="section-label">Civic institution</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{civic.name}</span>
+            <span className="small muted">{civic.type.replace("_", " ")} · {civic.emergency ? "24/7 emergency" : "office hours"}</span>
+            <span className="small muted">Hours {civic.openingHours}–{civic.closingHours}</span>
+            <span className="small muted">Services: {civic.services.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {corporate ? (
+        <Card>
+          <span className="section-label">Corporate location</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{corporate.name}</span>
+            <span className="small muted">{corporate.type.replace("_", " ")} · capacity {corporate.capacity}</span>
+            <span className="small muted">Hours {corporate.openingHours}–{corporate.closingHours}</span>
+            <span className="small muted">Facilities: {corporate.facilities.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      <Card className="flat">
+        <div className="row between small">
+          <span className="muted">Wallet</span>
+          <span className="mono">{naira(personal?.balance ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Time now</span>
+          <span>{new Date(state.save.now).toUTCString().replace("GMT", "")}</span>
+        </div>
+      </Card>
+    </div>
+  );
+}

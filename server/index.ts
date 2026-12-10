@@ -1,0 +1,239 @@
+import express from "express";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  GameError,
+  advanceTime,
+  applyToVacancy,
+  completeWorkTask,
+  eatMeal,
+  listBusinesses,
+  purchaseFromBusiness,
+  createCharacter,
+  createPlayerPost,
+  getState,
+  hireCompanyStaff,
+  listProjectTemplates,
+  requirePlayer,
+  respondToOffer,
+  sendMessage,
+  startCompanyProject,
+  submitInterview,
+  togglePostLike,
+  transferFunds,
+  requestLoan,
+  repayLoan,
+  visitLocation,
+} from "./domain.ts";
+import { aiEnabled } from "./ai.ts";
+import { one, run } from "./domain.ts";
+import {
+  ALLOCATION_POINTS,
+  ATTRIBUTE_KEYS,
+  BACKGROUNDS,
+  BASE_ATTRIBUTE,
+  CITY_NAME,
+  CURRENCY,
+  DISTRICTS,
+  GATEWAYS,
+  BUSINESSES,
+  LOCATIONS,
+  NEIGHBOURHOODS,
+  SCHOOLS,
+  HEALTH_FACILITIES,
+  RELIGIOUS_INSTITUTIONS,
+  SPORT_FACILITIES,
+  CIVIC_INSTITUTIONS,
+  CORPORATE_LOCATIONS,
+  PUBLIC_SPACES,
+  PERSONALITIES,
+  START_PATHS,
+  TRANSPORT_ROUTES,
+} from "./world.ts";
+
+const app = express();
+app.use(express.json({ limit: "64kb" }));
+
+const asyncRoute =
+  (handler: (req: express.Request, res: express.Response) => Promise<void>) =>
+  (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    handler(req, res).catch(next);
+  };
+
+const PORT = Number(process.env.PORT ?? 3010);
+
+app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+app.get("/api/config", (_req, res) => {
+  res.json({
+    city: CITY_NAME,
+    currency: CURRENCY,
+    attributes: ATTRIBUTE_KEYS,
+    baseAttribute: BASE_ATTRIBUTE,
+    allocationPoints: ALLOCATION_POINTS,
+    backgrounds: BACKGROUNDS,
+    personalities: PERSONALITIES,
+    startPaths: START_PATHS,
+    locations: LOCATIONS,
+    districts: DISTRICTS,
+    neighbourhoods: NEIGHBOURHOODS,
+    schools: SCHOOLS,
+    healthFacilities: HEALTH_FACILITIES,
+    religiousInstitutions: RELIGIOUS_INSTITUTIONS,
+    sportFacilities: SPORT_FACILITIES,
+    civicInstitutions: CIVIC_INSTITUTIONS,
+    corporateLocations: CORPORATE_LOCATIONS,
+    parks: PUBLIC_SPACES,
+    businesses: BUSINESSES,
+    gateways: GATEWAYS,
+    transportRoutes: TRANSPORT_ROUTES,
+    projectTemplates: listProjectTemplates(),
+    aiAvailable: aiEnabled,
+  });
+});
+
+// Returns the full save for this device, or { player: null }.
+app.get("/api/state", (req, res) => {
+  const key = req.query.key;
+  if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
+  const player = one("SELECT * FROM players WHERE player_key = ?", key);
+  if (!player) return res.json({ player: null });
+  res.json(getState(player.id as string));
+});
+
+app.post("/api/character", (req, res) => {
+  const { playerKey, ...input } = req.body ?? {};
+  const playerId = createCharacter(playerKey, input);
+  res.status(201).json(getState(playerId));
+});
+
+app.post("/api/time", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = advanceTime(player.id as string, req.body?.days);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/visit", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = visitLocation(player.id as string, req.body?.locationId);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/eat", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = eatMeal(player.id as string);
+  res.json(result);
+});
+
+app.get("/api/businesses", (req, res) => {
+  const centreId = typeof req.query.centreId === "string" ? req.query.centreId : undefined;
+  res.json({ businesses: listBusinesses(centreId) });
+});
+
+app.post("/api/purchase", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = purchaseFromBusiness(player.id as string, req.body?.businessId, req.body?.category, req.body?.quantity);
+  res.json(result);
+});
+
+app.post("/api/transfer", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = transferFunds(player.id as string, req.body?.fromAccountId, req.body?.toAccountId, req.body?.amount);
+  res.json(result);
+});
+
+app.post("/api/loans", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = requestLoan(player.id as string, req.body?.amount, req.body?.termDays);
+  res.json(result);
+});
+
+app.post("/api/loans/:id/repay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = repayLoan(player.id as string, req.params.id);
+  res.json(result);
+});
+
+app.post("/api/messages", asyncRoute(async (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = await sendMessage(player.id as string, req.body?.npcId, req.body?.body, req.body?.channel);
+  res.json({ ...result, state: getState(player.id as string) });
+}));
+
+app.post("/api/applications", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = applyToVacancy(player.id as string, req.body?.vacancyId);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/applications/:id/interview", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = submitInterview(player.id as string, req.params.id, req.body?.answers);
+  res.json(result);
+});
+
+app.post("/api/applications/:id/offer", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = respondToOffer(player.id as string, req.params.id, req.body?.action);
+  res.json(result);
+});
+
+app.post("/api/tasks/:id/complete", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = completeWorkTask(player.id as string, req.params.id, req.body?.approach);
+  res.json(result);
+});
+
+app.post("/api/company/hire", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = hireCompanyStaff(player.id as string, req.body?.department);
+  res.json(result);
+});
+
+app.post("/api/company/projects", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = startCompanyProject(player.id as string, req.body?.templateId);
+  res.json(result);
+});
+
+app.post("/api/posts", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = createPlayerPost(player.id as string, req.body?.body);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/posts/:id/like", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = togglePostLike(player.id as string, req.params.id);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/notifications/read", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const id = req.body?.id;
+  if (typeof id === "string") {
+    run("UPDATE notifications SET read = 1 WHERE player_id = ? AND id = ?", player.id, id);
+  } else {
+    run("UPDATE notifications SET read = 1 WHERE player_id = ?", player.id);
+  }
+  res.json({ state: getState(player.id as string) });
+});
+
+app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route." }));
+
+// Serve the built client in production (single-service deployment).
+const dist = resolve("dist");
+if (existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get("*", (_req, res) => res.sendFile(resolve(dist, "index.html")));
+}
+
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err instanceof GameError) return res.status(err.status).json({ error: err.message });
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong. Try again." });
+});
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Corporate Universe API on http://0.0.0.0:${PORT}`);
+});

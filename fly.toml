@@ -1,0 +1,36 @@
+# Fly.io config for THE CORPORATE UNIVERSE.
+# Change `app` to a name that is free in your Fly organization.
+app = "corporate-universe"
+primary_region = "jnb"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3002"
+  DB_PATH = "/data/corporate-universe.db"
+
+# SQLite lives on one persistent volume. Keep one machine attached to it.
+[mounts]
+  source = "corporate_universe_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3002
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1
