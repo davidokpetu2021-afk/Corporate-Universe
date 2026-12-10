@@ -3009,7 +3009,7 @@ const suggestionCache = new Map<string, { at: number; body: SuggestionBody }>();
 const SUGGEST_TTL_MS = 10 * 60_000;
 
 /** Short lines the player can send next. Built from the same memory the reply uses. */
-export async function suggestReplies(playerId: string, npcId: unknown, channel: unknown = "phone"): Promise<SuggestionBody> {
+export async function suggestReplies(playerId: string, npcId: unknown, channel: unknown = "phone", refresh: unknown = false): Promise<SuggestionBody> {
   if (typeof npcId !== "string") throw new GameError("Choose a contact.");
   const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
   const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
@@ -3025,7 +3025,7 @@ export async function suggestReplies(playerId: string, npcId: unknown, channel: 
   );
   const cacheKey = `${playerId}:${npcId}:${channelKey}:${(last?.id as string) ?? "none"}`;
   const cached = suggestionCache.get(cacheKey);
-  if (cached && Date.now() - cached.at < SUGGEST_TTL_MS) return cached.body;
+  if (!refresh && cached && Date.now() - cached.at < SUGGEST_TTL_MS) return cached.body;
 
   const empty: SuggestionBody = { suggestions: [], provider: "scripted" };
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);

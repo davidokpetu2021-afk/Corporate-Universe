@@ -402,8 +402,11 @@ const SUGGEST_SYSTEM = [
   "You write only the player's possible lines. You never write the other person's reply.",
   "Return one JSON object: {\"suggestions\": string[]} with exactly 3 lines.",
   "Rules:",
-  "- Each line is the player's own words, first person, 3 to 8 words, short enough for a chat bubble.",
+  "- Each line is the player's own words, in first person (I, me, my), 3 to 8 words, short enough for a chat bubble.",
+  "- Speak as the player, about yourself. Never address yourself by name and never write about yourself in the third person.",
   "- Follow the conversation history and the present moment. The first line must answer or follow the last thing said, not the start of the chat.",
+  "- Write in the player's own voice and wording. Do not reuse or echo phrases from the other person's last message. Rephrase in the player's style.",
+  "- The three lines must be distinct in meaning and angle. Do not give three paraphrases of the same reply. Aim for variety, for example: one direct response to what was just said, one short question, and one line that moves the conversation forward or closes it politely. If a question is not natural, use a different angle instead.",
   "- Fit the player's role and the relationship. Do not repeat a line the player already sent.",
   "- Plain text only. No lists, no quotation marks, no stage directions, no emoji.",
   "- Never suggest asking for money to be sent, a loan or budget to be approved, a salary to be fixed, a role change, or a contract to be signed in chat.",
@@ -456,11 +459,32 @@ async function callSuggestionModel(ctx: AiContext, model: string): Promise<unkno
   }
 }
 
+function suggestionTokens(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length > 2),
+  );
+}
+
+function suggestionSimilarity(a: string, b: string): number {
+  const A = suggestionTokens(a);
+  const B = suggestionTokens(b);
+  if (A.size === 0 || B.size === 0) return 0;
+  let inter = 0;
+  for (const w of A) if (B.has(w)) inter++;
+  const union = A.size + B.size - inter;
+  return union ? inter / union : 0;
+}
+
 /** Keep only short, clean player lines. Drop anything that claims a transaction or repeats a line. */
-export function cleanSuggestions(raw: unknown): string[] {
+export function cleanSuggestions(raw: unknown, avoid?: string | string[]): string[] {
+  const avoidList = Array.isArray(avoid) ? avoid : avoid ? [avoid] : [];
   if (!Array.isArray(raw)) return [];
+  const valid: string[] = [];
   const seen = new Set<string>();
-  const out: string[] = [];
   for (const item of raw) {
     const line = cleanText(item, 120)
       .replace(/^[-*\u2022\d.)\s]+/, "")
@@ -471,16 +495,29 @@ export function cleanSuggestions(raw: unknown): string[] {
     const key = line.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push(line);
-    if (out.length >= 3) break;
+    valid.push(line);
   }
-  return out;
+  // Prefer diverse lines that do not echo the other person's wording.
+  const diverse: string[] = [];
+  const diverseSeen = new Set<string>();
+  for (const line of valid) {
+    if (avoidList.some((a) => suggestionSimilarity(line, a) >= 0.5)) continue;
+    if (diverse.some((kept) => suggestionSimilarity(line, kept) >= 0.6)) continue;
+    diverseSeen.add(line.toLowerCase());
+    diverse.push(line);
+    if (diverse.length >= 3) break;
+  }
+  if (diverse.length > 0) return diverse.slice(0, 3);
+  // Fall back so a valid model reply is never discarded entirely.
+  return valid.slice(0, 3);
 }
 
 export async function generateSuggestions(ctx: AiContext): Promise<SuggestionResult | null> {
   if (!aiEnabled) return null;
   try {
-    const suggestions = cleanSuggestions(await callSuggestionModel(ctx, SUGGEST_MODEL));
+    const lastNpc = [...ctx.recent].reverse().find((m) => m.sender !== "player")?.body ?? "";
+    const playerLines = ctx.recent.filter((m) => m.sender === "player").map((m) => m.body);
+    const suggestions = cleanSuggestions(await callSuggestionModel(ctx, SUGGEST_MODEL), [lastNpc, ...playerLines]);
     if (suggestions.length === 0) return null;
     return { suggestions, provider: "ai", model: SUGGEST_MODEL };
   } catch (error) {

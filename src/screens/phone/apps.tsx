@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { Avatar, Card, Empty } from "../../components/Bits";
@@ -35,32 +35,31 @@ export function SuggestionChips({
   const { config } = useGame();
   const [lines, setLines] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   // Every new message changes the turn count, which asks for fresh lines.
   const turn = state.messages.filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === channel).length;
 
+  const load = useCallback(
+    async (refresh: boolean) => {
+      if (!config?.aiAvailable) {
+        setLines([]);
+        return;
+      }
+      setLoading(true);
+      try {
+        const result = await api.suggestions(npcId, channel, refresh);
+        setLines(result.suggestions);
+      } catch {
+        setLines([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [npcId, channel, config?.aiAvailable],
+  );
+
   useEffect(() => {
-    if (!config?.aiAvailable) {
-      setLines([]);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    api
-      .suggestions(npcId, channel)
-      .then((result) => {
-        if (!cancelled) setLines(result.suggestions);
-      })
-      .catch(() => {
-        if (!cancelled) setLines([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [npcId, channel, config?.aiAvailable, turn, attempt]);
+    load(false);
+  }, [load, turn]);
 
   const shown = lines.length > 0 ? lines : presets.slice(0, 3);
 
@@ -71,7 +70,7 @@ export function SuggestionChips({
         <button
           className="btn btn-sm btn-ghost"
           disabled={disabled || loading || !config?.aiAvailable}
-          onClick={() => setAttempt((n) => n + 1)}
+          onClick={() => load(true)}
         >
           {loading ? "…" : "New"}
         </button>

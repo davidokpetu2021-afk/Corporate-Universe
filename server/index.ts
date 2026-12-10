@@ -163,7 +163,7 @@ app.post("/api/messages", asyncRoute(async (req, res) => {
 
 app.post("/api/suggestions", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = await suggestReplies(player.id as string, req.body?.npcId, req.body?.channel);
+  const result = await suggestReplies(player.id as string, req.body?.npcId, req.body?.channel, Boolean(req.body?.refresh));
   res.json(result);
 }));
 
