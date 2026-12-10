@@ -22,6 +22,7 @@ import {
   LOCATIONS,
   NEIGHBOURHOODS,
   NPCS,
+  SCHOOLS,
   PERSONALITIES,
   START_TIME,
   VACANCIES,
@@ -154,6 +155,16 @@ function locationOpen(locationId: string, date: Date): boolean {
       return hour >= 8 && hour < 18;
     case "lagoonfront-promenade":
       return hour >= 6 && hour < 22;
+    case "little-steps-nursery-primary":
+    case "unity-community-primary":
+      return hour >= 7 && hour < 15;
+    case "cedar-heights-academy":
+    case "metropolitan-secondary":
+    case "railway-community-secondary":
+      return hour >= 7 && hour < 16;
+    case "city-technical-vocational":
+    case "meridian-city-college":
+      return hour >= 8 && hour < 18;
     case "meridian-galleria":
       return hour >= 10 && hour < 21;
     case "palm-grove-plaza":
@@ -185,8 +196,10 @@ function nearbyParkFor(npc: Row): string {
   return map[nb] ?? "unity-community-park";
 }
 
-function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" {
+function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" {
   const role = String(npc.role ?? "").toLowerCase();
+  if (/student/.test(role)) return "student";
+  if (/teacher|lecturer|instructor/.test(role)) return "teacher";
   if (/security|guard|nurse|hospital|driver|transport|hospitality/.test(role)) return "shift";
   if (/shop|retail|supplier|market|category/.test(role)) return "retail";
   if (/founder|consultant|talent|freelance|designer|teacher/.test(role)) return "flexible";
@@ -286,6 +299,43 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     if (hour >= 9 && hour < 11) return { location: "market-row", activity: "errands" };
     if (hour >= 11 && hour < 13) return { location: "palm-heights", activity: "at home" };
     if (hour >= 14 && hour < 16) return { location: "summit-centre", activity: "community activity" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Students.
+  if (kind === "student") {
+    if (weekend || holiday) {
+      if (hour >= 10 && hour < 13) return { location: nearbyParkFor(npc), activity: "study group / sport" };
+      if (hour >= 14 && hour < 17) return { location: "market-row", activity: "errands with friends" };
+      return { location: HOME_LOCATION, activity: holiday ? "school holiday" : "weekend" };
+    }
+    // Weekday school day
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting to school" };
+    if (hour >= 8 && hour < 10) return { location: baseWork, activity: "morning lessons" };
+    if (hour >= 10 && hour < 10.5) return { location: baseWork, activity: "break" };
+    if (hour >= 10.5 && hour < 12.5) return { location: baseWork, activity: "lessons" };
+    if (hour >= 12.5 && hour < 13.5) return { location: baseWork, activity: "lunch" };
+    if (hour >= 13.5 && hour < 15) return { location: baseWork, activity: "afternoon lessons" };
+    if (hour === 15) return { location: HOME_LOCATION, activity: "commuting home" };
+    if (hour >= 15 && hour < 18) return { location: HOME_LOCATION, activity: "homework / study" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Teachers / lecturers / instructors.
+  if (kind === "teacher") {
+    if (weekend || holiday) {
+      if (hour >= 9 && hour < 12) return { location: HOME_LOCATION, activity: "lesson preparation" };
+      return { location: HOME_LOCATION, activity: holiday ? "school holiday" : "weekend" };
+    }
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting to school" };
+    if (hour >= 8 && hour < 10) return { location: baseWork, activity: "teaching" };
+    if (hour >= 10 && hour < 10.5) return { location: baseWork, activity: "break duty" };
+    if (hour >= 10.5 && hour < 12.5) return { location: baseWork, activity: "teaching" };
+    if (hour >= 12.5 && hour < 13.5) return { location: baseWork, activity: "lunch / marking" };
+    if (hour >= 13.5 && hour < 15.5) return { location: baseWork, activity: "teaching / admin" };
+    if (hour >= 15.5 && hour < 16.5) return { location: HOME_LOCATION, activity: "commuting home" };
     return { location: HOME_LOCATION, activity: "at home" };
   }
 
@@ -644,8 +694,8 @@ function seedStaticWorld() {
 
   for (const n of NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -656,8 +706,10 @@ function seedStaticWorld() {
       n.locationId,
       n.knows,
       n.neighbourhoodId,
+      n.schoolId,
+      n.educationLevel,
     );
-    run(`UPDATE npcs SET neighbourhood_id = ? WHERE id = ?`, n.neighbourhoodId, n.id);
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -1004,6 +1056,8 @@ export function getState(playerId: string) {
     current_location: npcLocationAt(r, save.now as string),
     current_activity: npcActivityAt(r, save.now as string),
     neighbourhood_id: (r.neighbourhood_id as string) ?? null,
+    school_id: (r.school_id as string) ?? null,
+    education_level: (r.education_level as string) ?? null,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",

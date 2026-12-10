@@ -212,6 +212,22 @@ export interface BusinessDef {
   reputation: number;
 }
 
+export interface SchoolDef {
+  id: string;
+  name: string;
+  level: "nursery" | "primary" | "secondary" | "vocational" | "tertiary";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  type: "public" | "private";
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface GatewayDef {
   id: string;
   name: string;
@@ -369,6 +385,16 @@ export const BUSINESSES: BusinessDef[] = [
   { id: "biz-ca-bank", name: "Meridian Bank Branch (CBD)", type: "bank branch", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-16:00", restDay: 6, holidayOpen: false, inventory: [
     { category: "banking services", quantity: 100, price: 0, minThreshold: 10 },
   ], condition: "healthy", reputation: 65 },
+];
+
+export const SCHOOLS: SchoolDef[] = [
+  { id: "sch-little-steps", name: "Little Steps Nursery & Primary School", level: "primary", locationId: "little-steps-nursery-primary", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", type: "private", capacity: 240, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "library", "assembly area", "toilets"], fee: 120000, condition: "good" },
+  { id: "sch-unity-community", name: "Unity Community Primary School", level: "primary", locationId: "unity-community-primary", districtId: "middle-income-residential", neighbourhoodId: "unity-park", type: "public", capacity: 300, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "assembly area", "toilets"], fee: 15000, condition: "fair" },
+  { id: "sch-cedar-heights", name: "Cedar Heights Academy", level: "secondary", locationId: "cedar-heights-academy", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", type: "private", capacity: 400, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "sports field", "cafeteria"], fee: 350000, condition: "good" },
+  { id: "sch-metropolitan-secondary", name: "Metropolitan Secondary School", level: "secondary", locationId: "metropolitan-secondary", districtId: "civic-institutional", neighbourhoodId: null, type: "public", capacity: 600, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "sports field", "assembly ground"], fee: 25000, condition: "fair" },
+  { id: "sch-railway-community", name: "Railway Community Secondary School", level: "secondary", locationId: "railway-community-secondary", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", type: "public", capacity: 500, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "assembly ground"], fee: 20000, condition: "fair" },
+  { id: "sch-city-technical", name: "City Technical and Vocational Institute", level: "vocational", locationId: "city-technical-vocational", districtId: "industrial-logistics", neighbourhoodId: null, type: "public", capacity: 300, openingHours: "08:00", closingHours: "17:00", facilities: ["workshops", "training rooms", "computer lab", "equipment storage"], fee: 60000, condition: "fair" },
+  { id: "sch-meridian-college", name: "Meridian City College", level: "tertiary", locationId: "meridian-city-college", districtId: "civic-institutional", neighbourhoodId: null, type: "public", capacity: 800, openingHours: "08:00", closingHours: "17:00", facilities: ["lecture halls", "laboratories", "library", "departmental offices", "cafeteria", "recreation areas"], fee: 200000, condition: "good" },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -615,6 +641,83 @@ export const LOCATIONS: LocationDef[] = [
       { id: "buy", name: "Buy", detail: "Purchase or pay for a service." },
     ],
   },
+  // Schools
+  {
+    id: "little-steps-nursery-primary",
+    name: "Little Steps Nursery & Primary School",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Private nursery and primary school serving nearby middle-income families.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the grounds." },
+      { id: "library", name: "Library", detail: "Use the reading area." },
+    ],
+  },
+  {
+    id: "unity-community-primary",
+    name: "Unity Community Primary School",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Public primary school serving Unity Park and neighbouring areas.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the grounds." },
+      { id: "assembly", name: "Assembly", detail: "Attend assembly." },
+    ],
+  },
+  {
+    id: "cedar-heights-academy",
+    name: "Cedar Heights Academy",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Private primary and secondary school in the high-income district.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "library", name: "Library", detail: "Use the library." },
+    ],
+  },
+  {
+    id: "metropolitan-secondary",
+    name: "Metropolitan Secondary School",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Public secondary school serving several neighbourhoods.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "sports", name: "Sports field", detail: "Use the sports field." },
+    ],
+  },
+  {
+    id: "railway-community-secondary",
+    name: "Railway Community Secondary School",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Accessible secondary school serving high-density communities.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+    ],
+  },
+  {
+    id: "city-technical-vocational",
+    name: "City Technical and Vocational Institute",
+    district: "Industrial",
+    districtId: "industrial-logistics",
+    blurb: "Vocational institute offering technical and professional skills training.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the workshops." },
+      { id: "enrol", name: "Enrol", detail: "Enrol in a course." },
+    ],
+  },
+  {
+    id: "meridian-city-college",
+    name: "Meridian City College",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Modest tertiary institution offering selected academic and professional programmes.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Walk the campus." },
+      { id: "library", name: "Library", detail: "Use the library." },
+    ],
+  },
 ];
 
 export interface CompanySeed {
@@ -715,6 +818,8 @@ export interface NpcSeed {
   bio: string;
   locationId: string;
   neighbourhoodId: string;
+  schoolId: string | null;
+  educationLevel: string | null;
   knows: string;
   base: {
     trust: number;
@@ -738,6 +843,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Ran HR for two banks before Meridian. Reads files before meetings and expects you to do the same.",
     locationId: "vault-quarter",
     neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: null,
     knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
     base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
   },
@@ -751,6 +858,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Built Orbit's payments platform. Openly recruiting people who can ship.",
     locationId: "crown-district",
     neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
     knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
     base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
   },
@@ -764,6 +873,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Your closest colleague at Meridian. Knows every corridor rumour first.",
     locationId: "vault-quarter",
     neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: null,
     knows: "Office gossip, client complaints, who is leaving and why.",
     base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
   },
@@ -777,6 +888,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Runs numbers for Halcyon's investment committee. Sees you as competition.",
     locationId: "crown-district",
     neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
     knows: "Valuations, deal terms, which companies are quietly for sale.",
     base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
   },
@@ -790,6 +903,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Thirty years in energy. Sponsors one young professional every year.",
     locationId: "summit-centre",
     neighbourhoodId: "cedar-heights",
+    schoolId: null,
+    educationLevel: null,
     knows: "Board politics, government access, capital allocation across the group.",
     base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
   },
@@ -803,6 +918,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Supplies Adunni Retail and wants a bigger contract. Useful ally, unreliable payer.",
     locationId: "market-row",
     neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: null,
     knows: "Supplier prices, retail payment terms and who owes whom.",
     base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
   },
@@ -816,6 +933,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Places mid-level managers across the city. Knows every open role before it is posted.",
     locationId: "summit-centre",
     neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: null,
     knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
     base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
   },
@@ -829,6 +948,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Grew up on the same street as you in Lekota. Freelance designer, always short on rent, never on stories.",
     locationId: "market-row",
     neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: null,
     knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
     base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
   },
@@ -842,6 +963,8 @@ export const NPCS: NpcSeed[] = [
     bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
     locationId: "palm-heights",
     neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: null,
     knows: "Household money, your moods, family plans and the promises you made at dinner.",
     base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
   },
@@ -855,8 +978,100 @@ export const NPCS: NpcSeed[] = [
     bio: "Approves company filings and permit applications at Civic Square.",
     locationId: "civic-square",
     neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: null,
     knows: "Filing requirements, licence delays, which tenders are real.",
     base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
+  },
+  {
+    id: "npc-teacher-amaka",
+    name: "Amaka Okafor",
+    role: "Teacher, Unity Community Primary",
+    companyId: null,
+    age: 34,
+    personality: "Patient, structured, believes every child can learn.",
+    bio: "Teaches primary three. Lives near Unity Park.",
+    locationId: "unity-community-primary",
+    neighbourhoodId: "unity-park",
+    schoolId: "sch-unity-community",
+    educationLevel: "primary",
+    knows: "Classroom routines, pupil progress, parent concerns.",
+    base: { trust: 40, respect: 50, loyalty: 20, affection: 30, fear: 2, rivalry: 2, influence: 35 },
+  },
+  {
+    id: "npc-teacher-chidi",
+    name: "Chidi Nnamani",
+    role: "Mathematics Teacher, Metropolitan Secondary",
+    companyId: null,
+    age: 41,
+    personality: "Strict, fair, expects punctuality.",
+    bio: "Senior mathematics teacher. Commutes from New Market Gardens.",
+    locationId: "metropolitan-secondary",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: "sch-metropolitan-secondary",
+    educationLevel: "secondary",
+    knows: "Exam syllabus, student performance, staff room politics.",
+    base: { trust: 35, respect: 48, loyalty: 15, affection: 20, fear: 4, rivalry: 3, influence: 40 },
+  },
+  {
+    id: "npc-student-tolu",
+    name: "Tolu Adebayo",
+    role: "Student, Metropolitan Secondary",
+    companyId: null,
+    age: 15,
+    personality: "Curious, talkative, late with homework.",
+    bio: "Junior secondary student. Lives in Railway Quarters.",
+    locationId: "metropolitan-secondary",
+    neighbourhoodId: "railway-quarters",
+    schoolId: "sch-metropolitan-secondary",
+    educationLevel: "secondary",
+    knows: "Classmates, school gossip, which teachers are lenient.",
+    base: { trust: 25, respect: 30, loyalty: 10, affection: 25, fear: 3, rivalry: 5, influence: 12 },
+  },
+  {
+    id: "npc-student-zara",
+    name: "Zara Mohammed",
+    role: "Student, Cedar Heights Academy",
+    companyId: null,
+    age: 13,
+    personality: "Quiet, diligent, reads ahead.",
+    bio: "Secondary student. Lives in Cedar Heights.",
+    locationId: "cedar-heights-academy",
+    neighbourhoodId: "cedar-heights",
+    schoolId: "sch-cedar-heights",
+    educationLevel: "secondary",
+    knows: "Library books, study groups, teacher expectations.",
+    base: { trust: 28, respect: 32, loyalty: 12, affection: 22, fear: 2, rivalry: 2, influence: 10 },
+  },
+  {
+    id: "npc-instructor-bola",
+    name: "Bola Fashola",
+    role: "Instructor, City Technical Institute",
+    companyId: null,
+    age: 38,
+    personality: "Practical, hands-on, patient with mistakes.",
+    bio: "Teaches electrical installation. Lives near the industrial district.",
+    locationId: "city-technical-vocational",
+    neighbourhoodId: "railway-quarters",
+    schoolId: "sch-city-technical",
+    educationLevel: "vocational",
+    knows: "Workshop safety, tool inventory, employer demand.",
+    base: { trust: 36, respect: 46, loyalty: 18, affection: 24, fear: 2, rivalry: 2, influence: 38 },
+  },
+  {
+    id: "npc-lecturer-ngozi2",
+    name: "Ngozi Eze",
+    role: "Lecturer, Meridian City College",
+    companyId: null,
+    age: 45,
+    personality: "Academic, measured, expects independent work.",
+    bio: "Lectures in business administration. Lives in Palm Grove Estate.",
+    locationId: "meridian-city-college",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: "sch-meridian-college",
+    educationLevel: "tertiary",
+    knows: "Course outlines, departmental politics, student prospects.",
+    base: { trust: 32, respect: 47, loyalty: 12, affection: 18, fear: 3, rivalry: 2, influence: 42 },
   },
 ];
 

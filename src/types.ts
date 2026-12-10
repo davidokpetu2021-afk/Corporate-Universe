@@ -71,6 +71,22 @@ export interface NeighbourhoodDef {
   rentBand: "premium" | "high" | "mid" | "low";
 }
 
+export interface SchoolDef {
+  id: string;
+  name: string;
+  level: "nursery" | "primary" | "secondary" | "vocational" | "tertiary";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  type: "public" | "private";
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface PublicSpaceDef {
   id: string;
   name: string;
@@ -152,6 +168,7 @@ export interface GameConfig {
   locations: LocationDef[];
   districts?: DistrictDef[];
   neighbourhoods?: NeighbourhoodDef[];
+  schools?: SchoolDef[];
   parks?: PublicSpaceDef[];
   businesses?: BusinessDef[];
   gateways?: GatewayDef[];
@@ -254,6 +271,8 @@ export interface Relationship {
   bio: string;
   location_id: string;
   neighbourhood_id?: string;
+  school_id?: string | null;
+  education_level?: string | null;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;

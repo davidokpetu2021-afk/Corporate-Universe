@@ -26,6 +26,7 @@ export default function LocationScreen() {
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
   const shops = (config?.businesses ?? []).filter((b) => b.centreId === location.id);
+  const school = (config?.schools ?? []).find((s) => s.locationId === location.id);
 
   return (
     <div className="page">
@@ -146,6 +147,18 @@ export default function LocationScreen() {
               </div>
             </div>
           ))}
+        </Card>
+      ) : null}
+
+      {school ? (
+        <Card>
+          <span className="section-label">School</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{school.name}</span>
+            <span className="small muted">{school.level} · {school.type} · capacity {school.capacity}</span>
+            <span className="small muted">Hours {school.openingHours}–{school.closingHours} · fee ₦{school.fee.toLocaleString()}</span>
+            <span className="small muted">Facilities: {school.facilities.join(", ")}</span>
+          </div>
         </Card>
       ) : null}
 
