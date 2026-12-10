@@ -228,6 +228,23 @@ export interface SchoolDef {
   condition: "good" | "fair" | "neglected" | "closed";
 }
 
+export interface ReligiousInstitutionDef {
+  id: string;
+  name: string;
+  faith: "christian" | "muslim";
+  type: "church" | "mosque";
+  size: "small" | "medium" | "large";
+  locationId: string;
+  districtId: string | null;
+  neighbourhoodId: string | null;
+  capacity: number;
+  openingHours: string;
+  closingHours: string;
+  facilities: string[];
+  fee: number;
+  condition: "good" | "fair" | "neglected" | "closed";
+}
+
 export interface HealthFacilityDef {
   id: string;
   name: string;
@@ -420,6 +437,18 @@ export const HEALTH_FACILITIES: HealthFacilityDef[] = [
   { id: "hf-industrial-occupational", name: "Industrial Occupational Health Centre", type: "clinic", locationId: "industrial-occupational-health", districtId: "industrial-logistics", neighbourhoodId: null, emergency: false, openingHours: "07:00", closingHours: "16:00", services: ["occupational health", "first aid", "consultation"], fee: 20000, condition: "fair" },
   { id: "hf-central-pharmacy", name: "Central Pharmacy", type: "pharmacy", locationId: "central-pharmacy", districtId: "cbd", neighbourhoodId: null, emergency: false, openingHours: "08:00", closingHours: "21:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "good" },
   { id: "hf-unity-pharmacy", name: "Unity Pharmacy", type: "pharmacy", locationId: "unity-pharmacy", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "20:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "fair" },
+];
+
+export const RELIGIOUS_INSTITUTIONS: ReligiousInstitutionDef[] = [
+  { id: "ri-gracefield-church", name: "Gracefield Community Church", faith: "christian", type: "church", size: "medium", locationId: "gracefield-community-church", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", capacity: 300, openingHours: "07:00", closingHours: "13:00", facilities: ["auditorium", "offices", "children room", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-unity-christian", name: "Unity Christian Assembly", faith: "christian", type: "church", size: "medium", locationId: "unity-christian-assembly", districtId: "middle-income-residential", neighbourhoodId: "unity-park", capacity: 250, openingHours: "07:00", closingHours: "13:00", facilities: ["auditorium", "meeting room", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-cedar-chapel", name: "Cedar Heights Chapel", faith: "christian", type: "church", size: "small", locationId: "cedar-heights-chapel", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", capacity: 120, openingHours: "08:00", closingHours: "12:00", facilities: ["chapel", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-metropolitan-central-church", name: "Metropolitan Central Church", faith: "christian", type: "church", size: "large", locationId: "metropolitan-central-church", districtId: "civic-institutional", neighbourhoodId: null, capacity: 800, openingHours: "07:00", closingHours: "14:00", facilities: ["auditorium", "offices", "multipurpose hall", "children room", "toilets", "parking"], fee: 0, condition: "good" },
+  { id: "ri-railway-community-church", name: "Railway Community Church", faith: "christian", type: "church", size: "small", locationId: "railway-community-church", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", capacity: 180, openingHours: "07:00", closingHours: "12:00", facilities: ["auditorium", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-al-noor-central", name: "Al-Noor Central Mosque", faith: "muslim", type: "mosque", size: "large", locationId: "al-noor-central-mosque", districtId: "civic-institutional", neighbourhoodId: null, capacity: 1000, openingHours: "05:00", closingHours: "21:00", facilities: ["prayer hall", "ablution", "imam office", "community hall", "toilets"], fee: 0, condition: "good" },
+  { id: "ri-unity-neighbourhood-mosque", name: "Unity Neighbourhood Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "unity-neighbourhood-mosque", districtId: "middle-income-residential", neighbourhoodId: "unity-park", capacity: 200, openingHours: "05:00", closingHours: "20:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-railway-community-mosque", name: "Railway Community Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "railway-community-mosque", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", capacity: 220, openingHours: "05:00", closingHours: "20:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
+  { id: "ri-riverside-community-mosque", name: "Riverside Community Mosque", faith: "muslim", type: "mosque", size: "small", locationId: "riverside-community-mosque", districtId: "high-density-residential", neighbourhoodId: "riverside-community", capacity: 180, openingHours: "05:00", closingHours: "19:00", facilities: ["prayer hall", "ablution", "toilets"], fee: 0, condition: "fair" },
 ];
 
 export const GATEWAYS: GatewayDef[] = [
@@ -818,6 +847,79 @@ export const LOCATIONS: LocationDef[] = [
       { id: "buy", name: "Buy", detail: "Purchase medicine." },
     ],
   },
+  // Religious institutions
+  {
+    id: "gracefield-community-church",
+    name: "Gracefield Community Church",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Medium-sized neighbourhood church serving surrounding communities.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }, { id: "worship", name: "Worship", detail: "Attend service." }],
+  },
+  {
+    id: "unity-christian-assembly",
+    name: "Unity Christian Assembly",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Community church with worship, youth activities and outreach.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "cedar-heights-chapel",
+    name: "Cedar Heights Chapel",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Smaller church serving Cedar Heights and nearby neighbourhoods.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the chapel." }],
+  },
+  {
+    id: "metropolitan-central-church",
+    name: "Metropolitan Central Church",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Larger church with auditorium, offices and multipurpose hall.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "railway-community-church",
+    name: "Railway Community Church",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Neighbourhood church serving the high-density community.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the church." }],
+  },
+  {
+    id: "al-noor-central-mosque",
+    name: "Al-Noor Central Mosque",
+    district: "Government",
+    districtId: "civic-institutional",
+    blurb: "Central mosque with main prayer hall and community spaces.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }, { id: "pray", name: "Pray", detail: "Join prayer." }],
+  },
+  {
+    id: "unity-neighbourhood-mosque",
+    name: "Unity Neighbourhood Mosque",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Local mosque serving nearby residents.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
+  {
+    id: "railway-community-mosque",
+    name: "Railway Community Mosque",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Neighbourhood mosque serving Railway Quarters.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
+  {
+    id: "riverside-community-mosque",
+    name: "Riverside Community Mosque",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Smaller community mosque serving Riverside neighbourhood.",
+    actions: [{ id: "visit", name: "Visit", detail: "Enter the mosque." }],
+  },
 ];
 
 export interface CompanySeed {
@@ -922,6 +1024,8 @@ export interface NpcSeed {
   educationLevel: string | null;
   healthFacilityId: string | null;
   healthStatus: string | null;
+  religion: string | null;
+  religiousInstitutionId: string | null;
   knows: string;
   base: {
     trust: number;
@@ -949,6 +1053,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Hiring rules, salary bands, probation terms and who is about to be promoted.",
     base: { trust: 42, respect: 48, loyalty: 20, affection: 22, fear: 4, rivalry: 6, influence: 55 },
   },
@@ -966,6 +1072,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Product plans, tech vacancies, vendor budgets and which projects are failing.",
     base: { trust: 38, respect: 44, loyalty: 16, affection: 28, fear: 6, rivalry: 10, influence: 48 },
   },
@@ -983,6 +1091,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Office gossip, client complaints, who is leaving and why.",
     base: { trust: 55, respect: 40, loyalty: 45, affection: 50, fear: 2, rivalry: 4, influence: 30 },
   },
@@ -1000,6 +1110,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Valuations, deal terms, which companies are quietly for sale.",
     base: { trust: 25, respect: 46, loyalty: 8, affection: 14, fear: 5, rivalry: 42, influence: 40 },
   },
@@ -1017,6 +1129,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Board politics, government access, capital allocation across the group.",
     base: { trust: 30, respect: 50, loyalty: 12, affection: 18, fear: 12, rivalry: 2, influence: 82 },
   },
@@ -1034,6 +1148,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Supplier prices, retail payment terms and who owes whom.",
     base: { trust: 48, respect: 36, loyalty: 40, affection: 44, fear: 3, rivalry: 8, influence: 26 },
   },
@@ -1051,6 +1167,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Vacancies, salary benchmarks, which hiring managers are desperate.",
     base: { trust: 35, respect: 42, loyalty: 10, affection: 20, fear: 4, rivalry: 6, influence: 58 },
   },
@@ -1068,6 +1186,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Your personal life, old friends, cheap food spots and who in the neighbourhood needs help.",
     base: { trust: 72, respect: 55, loyalty: 68, affection: 70, fear: 2, rivalry: 2, influence: 24 },
   },
@@ -1085,6 +1205,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Household money, your moods, family plans and the promises you made at dinner.",
     base: { trust: 84, respect: 62, loyalty: 80, affection: 86, fear: 0, rivalry: 0, influence: 20 },
   },
@@ -1102,6 +1224,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Filing requirements, licence delays, which tenders are real.",
     base: { trust: 30, respect: 34, loyalty: 6, affection: 10, fear: 8, rivalry: 2, influence: 44 },
   },
@@ -1119,6 +1243,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "primary",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Classroom routines, pupil progress, parent concerns.",
     base: { trust: 40, respect: 50, loyalty: 20, affection: 30, fear: 2, rivalry: 2, influence: 35 },
   },
@@ -1136,6 +1262,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "secondary",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Exam syllabus, student performance, staff room politics.",
     base: { trust: 35, respect: 48, loyalty: 15, affection: 20, fear: 4, rivalry: 3, influence: 40 },
   },
@@ -1153,6 +1281,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "secondary",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Classmates, school gossip, which teachers are lenient.",
     base: { trust: 25, respect: 30, loyalty: 10, affection: 25, fear: 3, rivalry: 5, influence: 12 },
   },
@@ -1170,6 +1300,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "secondary",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Library books, study groups, teacher expectations.",
     base: { trust: 28, respect: 32, loyalty: 12, affection: 22, fear: 2, rivalry: 2, influence: 10 },
   },
@@ -1187,6 +1319,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "vocational",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Workshop safety, tool inventory, employer demand.",
     base: { trust: 36, respect: 46, loyalty: 18, affection: 24, fear: 2, rivalry: 2, influence: 38 },
   },
@@ -1204,6 +1338,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "tertiary",
     healthFacilityId: null,
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Course outlines, departmental politics, student prospects.",
     base: { trust: 32, respect: 47, loyalty: 12, affection: 18, fear: 3, rivalry: 2, influence: 42 },
   },
@@ -1221,6 +1357,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "tertiary",
     healthFacilityId: "hf-meridian-general",
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Emergency protocols, ward staffing, referral pathways.",
     base: { trust: 40, respect: 60, loyalty: 20, affection: 25, fear: 4, rivalry: 2, influence: 50 },
   },
@@ -1238,6 +1376,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "tertiary",
     healthFacilityId: "hf-meridian-general",
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Patient care, medication rounds, hospital routines.",
     base: { trust: 38, respect: 45, loyalty: 18, affection: 30, fear: 2, rivalry: 2, influence: 30 },
   },
@@ -1255,6 +1395,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "tertiary",
     healthFacilityId: "hf-central-pharmacy",
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Drug interactions, stock levels, repeat prescriptions.",
     base: { trust: 36, respect: 48, loyalty: 15, affection: 22, fear: 2, rivalry: 2, influence: 35 },
   },
@@ -1272,6 +1414,8 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "secondary",
     healthFacilityId: "hf-unity-primary-care",
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Appointment slots, patient records, referral timing.",
     base: { trust: 34, respect: 40, loyalty: 16, affection: 24, fear: 2, rivalry: 2, influence: 28 },
   },
@@ -1289,8 +1433,86 @@ export const NPCS: NpcSeed[] = [
     educationLevel: "secondary",
     healthFacilityId: "hf-meridian-general",
     healthStatus: "healthy",
+    religion: null,
+    religiousInstitutionId: null,
     knows: "Emergency routes, trauma response, hospital admissions.",
     base: { trust: 35, respect: 46, loyalty: 18, affection: 20, fear: 4, rivalry: 2, influence: 32 },
+  },
+  {
+    id: "npc-pastor-emmanuel",
+    name: "Emmanuel Adeyemi",
+    role: "Pastor, Metropolitan Central Church",
+    companyId: null,
+    age: 52,
+    personality: "Warm, measured, community-minded.",
+    bio: "Senior pastor. Lives in Palm Grove Estate.",
+    locationId: "metropolitan-central-church",
+    neighbourhoodId: "palm-grove-estate",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "christian",
+    religiousInstitutionId: "ri-metropolitan-central-church",
+    knows: "Sermon preparation, counselling, community outreach.",
+    base: { trust: 45, respect: 62, loyalty: 30, affection: 35, fear: 2, rivalry: 1, influence: 55 },
+  },
+  {
+    id: "npc-imam-yusuf",
+    name: "Yusuf Abdullahi",
+    role: "Imam, Al-Noor Central Mosque",
+    companyId: null,
+    age: 48,
+    personality: "Calm, learned, approachable.",
+    bio: "Imam of the central mosque. Lives in Unity Park.",
+    locationId: "al-noor-central-mosque",
+    neighbourhoodId: "unity-park",
+    schoolId: null,
+    educationLevel: "tertiary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "muslim",
+    religiousInstitutionId: "ri-al-noor-central",
+    knows: "Prayer leadership, community guidance, Ramadan programmes.",
+    base: { trust: 44, respect: 60, loyalty: 28, affection: 32, fear: 2, rivalry: 1, influence: 52 },
+  },
+  {
+    id: "npc-church-secretary-grace",
+    name: "Grace Nwosu",
+    role: "Church Secretary, Metropolitan Central Church",
+    companyId: null,
+    age: 36,
+    personality: "Organised, discreet, efficient.",
+    bio: "Handles church administration. Lives in New Market Gardens.",
+    locationId: "metropolitan-central-church",
+    neighbourhoodId: "new-market-gardens",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "christian",
+    religiousInstitutionId: "ri-metropolitan-central-church",
+    knows: "Church records, event scheduling, member lists.",
+    base: { trust: 36, respect: 44, loyalty: 20, affection: 24, fear: 2, rivalry: 2, influence: 30 },
+  },
+  {
+    id: "npc-muezzin-ibrahim",
+    name: "Ibrahim Musa",
+    role: "Muezzin, Al-Noor Central Mosque",
+    companyId: null,
+    age: 41,
+    personality: "Devout, punctual, community helper.",
+    bio: "Calls to prayer and maintains the mosque. Lives in Railway Quarters.",
+    locationId: "al-noor-central-mosque",
+    neighbourhoodId: "railway-quarters",
+    schoolId: null,
+    educationLevel: "secondary",
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: "muslim",
+    religiousInstitutionId: "ri-al-noor-central",
+    knows: "Prayer times, mosque upkeep, community needs.",
+    base: { trust: 38, respect: 46, loyalty: 22, affection: 26, fear: 2, rivalry: 2, influence: 32 },
   },
 ];
 

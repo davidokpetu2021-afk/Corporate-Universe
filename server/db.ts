@@ -349,6 +349,8 @@ ensureColumn("npcs", "school_id", "TEXT");
 ensureColumn("npcs", "education_level", "TEXT");
 ensureColumn("npcs", "health_facility_id", "TEXT");
 ensureColumn("npcs", "health_status", "TEXT NOT NULL DEFAULT 'healthy'");
+ensureColumn("npcs", "religion", "TEXT");
+ensureColumn("npcs", "religious_institution_id", "TEXT");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS loans (

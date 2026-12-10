@@ -28,6 +28,7 @@ export default function LocationScreen() {
   const shops = (config?.businesses ?? []).filter((b) => b.centreId === location.id);
   const school = (config?.schools ?? []).find((s) => s.locationId === location.id);
   const health = (config?.healthFacilities ?? []).find((h) => h.locationId === location.id);
+  const religious = (config?.religiousInstitutions ?? []).find((r) => r.locationId === location.id);
 
   return (
     <div className="page">
@@ -171,6 +172,18 @@ export default function LocationScreen() {
             <span className="small muted">{health.type.replace("_", " ")} · {health.emergency ? "emergency dept open 24/7" : "outpatient"}</span>
             <span className="small muted">Hours {health.openingHours}–{health.closingHours} · fee ₦{health.fee.toLocaleString()}</span>
             <span className="small muted">Services: {health.services.join(", ")}</span>
+          </div>
+        </Card>
+      ) : null}
+
+      {religious ? (
+        <Card>
+          <span className="section-label">Religious institution</span>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{religious.name}</span>
+            <span className="small muted">{religious.faith} · {religious.type} · {religious.size} · capacity {religious.capacity}</span>
+            <span className="small muted">Hours {religious.openingHours}–{religious.closingHours}</span>
+            <span className="small muted">Facilities: {religious.facilities.join(", ")}</span>
           </div>
         </Card>
       ) : null}

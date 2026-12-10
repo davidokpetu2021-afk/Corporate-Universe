@@ -24,6 +24,7 @@ import {
   NPCS,
   SCHOOLS,
   HEALTH_FACILITIES,
+  RELIGIOUS_INSTITUTIONS,
   PERSONALITIES,
   START_TIME,
   VACANCIES,
@@ -178,6 +179,19 @@ function locationOpen(locationId: string, date: Date): boolean {
       return hour >= 8 && hour < 21;
     case "unity-pharmacy":
       return hour >= 8 && hour < 20;
+    case "gracefield-community-church":
+    case "unity-christian-assembly":
+    case "cedar-heights-chapel":
+    case "railway-community-church":
+      return hour >= 7 && hour < 14;
+    case "metropolitan-central-church":
+      return hour >= 7 && hour < 16;
+    case "al-noor-central-mosque":
+      return hour >= 5 && hour < 21;
+    case "unity-neighbourhood-mosque":
+    case "railway-community-mosque":
+    case "riverside-community-mosque":
+      return hour >= 5 && hour < 20;
     case "meridian-galleria":
       return hour >= 10 && hour < 21;
     case "palm-grove-plaza":
@@ -209,8 +223,9 @@ function nearbyParkFor(npc: Row): string {
   return map[nb] ?? "unity-community-park";
 }
 
-function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" | "medical" {
+function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" | "medical" | "religious" {
   const role = String(npc.role ?? "").toLowerCase();
+  if (/pastor|imam|secretary|muezzin|church|mosque/.test(role)) return "religious";
   if (/doctor|nurse|pharmacist|receptionist|ambulance|health/.test(role)) return "medical";
   if (/student/.test(role)) return "student";
   if (/teacher|lecturer|instructor/.test(role)) return "teacher";
@@ -374,6 +389,29 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     if (hour >= 13 && hour < 14) return { location: baseWork, activity: "lunch" };
     if (hour >= 14 && hour < 17) return { location: baseWork, activity: "rounds / admin" };
     if (hour >= 17 && hour < 18) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Religious staff.
+  if (kind === "religious") {
+    const isMosque = /mosque|imam|muezzin/.test(String(npc.role ?? "").toLowerCase());
+    if (isMosque) {
+      // Daily prayers; Jumu'ah Friday midday
+      if (hour >= 4 && hour < 5) return { location: baseWork, activity: "preparing prayer" };
+      if (hour >= 5 && hour < 6) return { location: baseWork, activity: "Fajr prayer" };
+      if (hour >= 12 && hour < 13) return { location: baseWork, activity: "Dhuhr / Jumu'ah" };
+      if (hour >= 15 && hour < 16) return { location: baseWork, activity: "Asr prayer" };
+      if (hour >= 18 && hour < 19) return { location: baseWork, activity: "Maghrib prayer" };
+      if (hour >= 20 && hour < 21) return { location: baseWork, activity: "Isha prayer" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    // Church staff
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 13) return { location: baseWork, activity: "service / administration" };
+    if (hour >= 13 && hour < 14) return { location: baseWork, activity: "lunch / fellowship" };
+    if (hour >= 14 && hour < 16) return { location: baseWork, activity: "administration" };
+    if (hour >= 16 && hour < 17) return { location: HOME_LOCATION, activity: "commuting home" };
     return { location: HOME_LOCATION, activity: "at home" };
   }
 
@@ -732,8 +770,8 @@ function seedStaticWorld() {
 
   for (const n of NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -748,8 +786,10 @@ function seedStaticWorld() {
       n.educationLevel,
       n.healthFacilityId,
       n.healthStatus ?? "healthy",
+      n.religion,
+      n.religiousInstitutionId,
     );
-    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.id);
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -1100,6 +1140,8 @@ export function getState(playerId: string) {
     education_level: (r.education_level as string) ?? null,
     health_facility_id: (r.health_facility_id as string) ?? null,
     health_status: (r.health_status as string) ?? "healthy",
+    religion: (r.religion as string) ?? null,
+    religious_institution_id: (r.religious_institution_id as string) ?? null,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
