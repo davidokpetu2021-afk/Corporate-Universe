@@ -1217,3 +1217,101 @@ p {
   border-color: #3b4a54;
   color: #e9edef;
 }
+
+/* City map: three rows of districts, like the printed city plan. */
+.city-map {
+  border: 1px solid var(--line, #2a3340);
+  border-radius: 14px;
+  padding: 10px;
+  background: radial-gradient(circle at 50% 0%, #16321f, #0d1a14 70%);
+  overflow: hidden;
+}
+
+.map-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.map-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.map-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 74px;
+  padding: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.map-tile.active {
+  border-color: #ffd34d;
+  transform: translateY(-1px);
+}
+
+.map-tile-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.map-tile-count {
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.map-road {
+  height: 8px;
+  margin: 8px -10px 0;
+  background: repeating-linear-gradient(90deg, #f2c94c 0 22px, #1b1b1b 22px 44px);
+  border-top: 3px solid #444;
+  border-bottom: 3px solid #444;
+}
+
+.map-water {
+  margin: 8px -10px -10px;
+  padding: 8px 12px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #bfe6ff;
+  background: linear-gradient(180deg, #1d5b87, #0e3450);
+  border-top: 2px solid #2f7ea8;
+}
+
+.closed-card {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Contact card in the WhatsApp style. */
+.wa-contact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card, #18212b);
+  border: 1px solid var(--line, #2a3340);
+  color: inherit;
+  text-decoration: none;
+}
+
+.wa-add input {
+  flex: 1;
+  letter-spacing: 0.12em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

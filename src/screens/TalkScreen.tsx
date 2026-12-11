@@ -7,9 +7,10 @@ import { parseMeta, SuggestionChips } from "../screens/phone/apps";
 export default function TalkScreen() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, config } = useGame();
+  const { sendMessage, askForNumber, busy, error, config } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
+  const [numberLine, setNumberLine] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
@@ -28,6 +29,11 @@ export default function TalkScreen() {
   );
 
   if (!rel) return <Empty>Contact not found.</Empty>;
+
+  const ask = async () => {
+    const result = await askForNumber(rel.npc_id);
+    if (result) setNumberLine(result.line);
+  };
 
   const presets = ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
@@ -71,7 +77,27 @@ export default function TalkScreen() {
         <span className="small" style={{ color: "var(--muted-2)" }}>
           {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "AI unavailable · chat stays quiet"}
         </span>
+        <div className="row between small" style={{ marginTop: 6 }}>
+          <span className="muted">Phone</span>
+          {rel.phone ? (
+            <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
+          ) : rel.can_talk ? (
+            <button className="btn btn-sm" disabled={busy !== null} onClick={() => void ask()}>
+              Ask for their number
+            </button>
+          ) : (
+            <span className="muted">private line</span>
+          )}
+        </div>
+        <span className="small muted">Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}</span>
       </Card>
+
+      {numberLine ? <div className="banner">{numberLine}</div> : null}
+      {!rel.can_talk ? (
+        <Card className="flat">
+          <p className="card-text">They outrank you by more than three levels. Build your standing first.</p>
+        </Card>
+      ) : null}
 
       <div className="chat">
         {thread.length === 0 ? <Empty>No conversation yet. Speak to them in person.</Empty> : null}

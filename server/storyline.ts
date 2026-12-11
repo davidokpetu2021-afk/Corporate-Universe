@@ -16,6 +16,15 @@ export interface StoryBeat {
   source: string;
 }
 
+/** What the year's beat does to the living cost and the job market. */
+export interface StoryEffect {
+  /** Multiplier on rent and meals. 1.00 in year 1. */
+  cost: number;
+  /** Multiplier on hiring. Below 1.00 means fewer offers. */
+  jobs: number;
+  note: string;
+}
+
 export const STORYLINE: StoryBeat[] = [
   { year: 1, phase: "The Tight Decade", headline: "Lekota enters 2026 with inflation at 14.2%", body: "Credit stays tight. Meridian Capital Bank holds rates and small firms feel the squeeze.", source: "NewsWire" },
   { year: 2, phase: "The Tight Decade", headline: "Adunni Retail squeezes suppliers on terms", body: "The chain moves to 60-day payment. Small vendors cut staff to survive.", source: "Market Row" },
@@ -59,7 +68,45 @@ export const STORYLINE: StoryBeat[] = [
   { year: 40, phase: "The Long View", headline: "Forty years on, Lekota stands on its own", body: "The story closes where it began: a city deciding what it wants to be.", source: "NewsWire" },
 ];
 
+const PHASE_EFFECT: Record<string, { cost: number; jobs: number; note: string }> = {
+  "The Tight Decade": { cost: 0.02, jobs: 0.9, note: "Credit is tight and hiring is slow." },
+  "The Infrastructure Push": { cost: 0.025, jobs: 1.15, note: "Building work lifts hiring across the city." },
+  "The Digital Shift": { cost: 0.03, jobs: 1.05, note: "New tech roles open while branch work shrinks." },
+  "The Regional Opening": { cost: 0.03, jobs: 1.1, note: "Trade brings money and new employers." },
+  "The Housing and Services Crunch": { cost: 0.045, jobs: 0.85, note: "Rent and services rise faster than pay." },
+  "The Green Reckoning": { cost: 0.04, jobs: 0.95, note: "Green rules raise costs and move jobs." },
+  "The Ownership War": { cost: 0.03, jobs: 0.9, note: "Mergers cut roles and squeeze small firms." },
+  "The Long View": { cost: 0.025, jobs: 1.0, note: "The city settles into a slower, steadier market." },
+};
+
 const byYear = new Map(STORYLINE.map((beat) => [beat.year, beat]));
+
+/** Cost and hiring effect for a story year. Compounds year by year. */
+export function storyEffectForYear(year: number): StoryEffect {
+  const beat = byYear.get(year) ?? STORYLINE[0];
+  const phase = PHASE_EFFECT[beat.phase] ?? { cost: 0.02, jobs: 1, note: "The city moves on." };
+  let cost = 1;
+  for (let y = 2; y <= year; y++) {
+    const step = PHASE_EFFECT[(byYear.get(y) ?? beat).phase] ?? phase;
+    cost *= 1 + step.cost / 2;
+  }
+  return {
+    cost: Math.round(cost * 100) / 100,
+    jobs: phase.jobs,
+    note: phase.note,
+  };
+}
+
+/** Cost and hiring effect at a game timestamp. */
+export function storyEffect(iso: string): StoryEffect {
+  return storyEffectForYear(storyYear(iso));
+}
+
+/** One line that says what the year is doing to the city. */
+export function storyEffectLine(iso: string): string {
+  const effect = storyEffect(iso);
+  return `${effect.note} Cost of living ×${effect.cost.toFixed(2)}. Hiring ×${effect.jobs.toFixed(2)}.`;
+}
 
 /** Story year (1-40) for a game timestamp. */
 export function storyYear(iso: string): number {

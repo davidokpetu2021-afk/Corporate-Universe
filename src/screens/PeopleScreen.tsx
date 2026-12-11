@@ -67,11 +67,16 @@ export default function PeopleScreen() {
                   </div>
                 ) : null}
                 <div className="row" style={{ gap: 8 }}>
-                  <Link className="btn btn-sm" to={`/phone/messages/${p.npc_id}`}>
-                    Message {p.name.split(" ")[0]}
-                  </Link>
-                  <Link className="btn btn-sm btn-ghost" to={`/people/talk/${p.npc_id}`}>
-                    Talk in person
+                  {p.is_contact ? (
+                    <Link className="btn btn-sm" to={`/phone/messages/${p.npc_id}`}>
+                      Message {p.name.split(" ")[0]}
+                    </Link>
+                  ) : null}
+                  <Link
+                    className={`btn btn-sm ${p.is_contact ? "btn-ghost" : ""}`}
+                    to={`/people/talk/${p.npc_id}`}
+                  >
+                    {p.can_talk ? "Talk in person" : `Level ${p.rank} · locked`}
                   </Link>
                 </div>
               </div>

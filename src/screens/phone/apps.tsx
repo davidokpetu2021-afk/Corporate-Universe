@@ -170,6 +170,7 @@ export function MessagesApp() {
   const state = useGameState();
   const { config } = useGame();
   const threads = state.relationships
+    .filter((rel) => rel.is_contact)
     .map((rel) => {
       const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
       const last = thread[thread.length - 1];
@@ -184,6 +185,9 @@ export function MessagesApp() {
         {config?.aiAvailable
           ? "Replies use AI with memory. The server checks every reply. Chat cannot move money or change a role."
           : "AI is unavailable. Chats stay quiet until the server has an AI key."}
+      </p>
+      <p className="small muted">
+        You can only message people whose number you have. Ask in person, then add the number in Contacts.
       </p>
       {threads.map(({ rel, last, count }) => (
         <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card">
@@ -264,8 +268,7 @@ export function MessageThread() {
         <div className="wa-header-info grow col">
           <span className="wa-name">{rel.name}</span>
           <span className="wa-status">
-            {rel.role}
-            {rel.company_name ? ` · ${rel.company_name}` : ""}
+            {rel.phone ? `${rel.phone.slice(0, 4)} ${rel.phone.slice(4)}` : rel.role}
           </span>
         </div>
         <div className="wa-header-actions">
@@ -889,23 +892,67 @@ export function MyBusinessApp() {
 
 export function ContactsApp() {
   const state = useGameState();
+  const { addContact, busy, error } = useGame();
+  const [number, setNumber] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const contacts = state.relationships
+    .filter((r) => r.is_contact)
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const add = async () => {
+    if (number.replace(/\D/g, "").length !== 8 || busy) return;
+    const message = await addContact(number);
+    if (message) {
+      setNotice(message);
+      setNumber("");
+    }
+  };
+
   return (
     <div className="col" style={{ gap: 8 }}>
-      <span className="section-label">Contacts</span>
-      {state.relationships.map((r) => (
-        <Link key={r.npc_id} to={`/phone/messages/${r.npc_id}`} className="card">
-          <div className="row" style={{ gap: 10 }}>
-            <Avatar name={r.name} />
-            <div className="grow col">
-              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
-              <span className="small muted">
-                {r.role}
-                {r.company_name ? ` · ${r.company_name}` : ""}
-              </span>
-            </div>
-            {r.kind && r.kind !== "colleague" ? <span className="pill accent">{r.kind}</span> : null}
-            <span className="pill">{r.trust}</span>
+      <Card className="wa-add">
+        <span className="section-label">Add new contact</span>
+        <p className="small muted">Enter the 8-digit number a person gave you.</p>
+        <div className="row" style={{ gap: 8 }}>
+          <input
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            placeholder="8123 4567"
+            inputMode="numeric"
+            maxLength={9}
+            aria-label="Phone number"
+          />
+          <button
+            className="btn btn-sm btn-accent"
+            disabled={busy !== null || number.replace(/\D/g, "").length !== 8}
+            onClick={() => void add()}
+          >
+            {busy === "contact" ? "…" : "Add"}
+          </button>
+        </div>
+        {notice ? <div className="banner good">{notice}</div> : null}
+        {error ? <div className="banner bad">{error}</div> : null}
+      </Card>
+
+      <div className="row between">
+        <span className="section-label">Contacts</span>
+        <span className="pill">{contacts.length}</span>
+      </div>
+      {contacts.length === 0 ? <Empty>No numbers yet. Talk to someone in the World tab first.</Empty> : null}
+      {contacts.map((r) => (
+        <Link key={r.npc_id} to={`/phone/messages/${r.npc_id}`} className="wa-contact">
+          <Avatar name={r.name} />
+          <div className="grow col">
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
+            <span className="small muted truncate">
+              {r.role}
+              {r.company_name ? ` · ${r.company_name}` : ""}
+            </span>
+            <span className="small mono" style={{ color: "var(--muted-2)" }}>
+              {r.phone ? `${r.phone.slice(0, 4)} ${r.phone.slice(4)}` : "no number"}
+            </span>
           </div>
+          <span className="pill">{r.trust}</span>
         </Link>
       ))}
     </div>

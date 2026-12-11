@@ -347,6 +347,9 @@ ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
 ensureColumn("relationships", "stage", "TEXT NOT NULL DEFAULT 'stranger'");
 ensureColumn("relationships", "last_npc_message_at", "TEXT");
+ensureColumn("relationships", "phone_shared", "INTEGER NOT NULL DEFAULT 0");
+// Close circle already has your number in their phone.
+db.prepare("UPDATE relationships SET phone_shared = 1 WHERE phone_shared = 0 AND kind IN ('friend','partner','spouse','family','mother','father','sibling')").run();
 ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
 ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "home_neighbourhood", "TEXT NOT NULL DEFAULT 'new-market-gardens'");

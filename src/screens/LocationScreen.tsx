@@ -3,22 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
 import { naira } from "../lib/format";
-import type { LocationHoursDef } from "../types";
-
-function openNow(hours: LocationHoursDef | undefined, iso: string, holiday: boolean): boolean {
-  if (!hours) return true;
-  const day = new Date(iso).getUTCDay();
-  const weekend = day === 0 || day === 6;
-  const range = holiday ? hours.holiday : weekend ? hours.weekend : hours.weekday;
-  if (range === "closed") return false;
-  const [open, close] = range.split("-").map((t) => {
-    const [h, m] = t.split(":").map(Number);
-    return h * 60 + (m || 0);
-  });
-  const now = new Date(iso);
-  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
-  return mins >= open && mins < close;
-}
+import { hoursText, isOpenNow } from "../lib/hours";
 
 export default function LocationScreen() {
   const { locationId } = useParams();
@@ -31,8 +16,7 @@ export default function LocationScreen() {
 
   useEffect(() => {
     if (!location || !config || location.id === "palm-heights") return;
-    const holiday = (config.publicHolidays ?? []).includes(state.save.now.slice(0, 10));
-    if (!openNow(config.locationHours?.[location.id], state.save.now, holiday)) {
+    if (!isOpenNow(config.locationHours?.[location.id], state.save.now, config.publicHolidays ?? [])) {
       navigate("/world", { replace: true });
     }
   }, [location, config, state.save.now, navigate]);
@@ -46,7 +30,16 @@ export default function LocationScreen() {
     );
   }
 
-  const nearbyPeople = state.relationships.filter((r) => r.current_location === location.id);
+  // Everyone in the building: managers, staff, clients and cleaners.
+  const nearbyPeople = state.relationships
+    .filter((r) => r.current_location === location.id)
+    .sort((a, b) =>
+      Number(b.is_contact) - Number(a.is_contact) ||
+      Number(b.can_talk) - Number(a.can_talk) ||
+      a.rank - b.rank ||
+      a.name.localeCompare(b.name),
+    );
+  const myRank = (state.character as { rank?: number }).rank ?? 1;
   const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
@@ -63,11 +56,7 @@ export default function LocationScreen() {
       <BackLink to="/world">World</BackLink>
       <PageHead title={location.name} sub={`${location.district} district · 2 hours per visit`} />
       <p className="card-text">{location.blurb}</p>
-      {config?.locationHours?.[location.id] ? (
-        <p className="small muted">
-          Open {config.locationHours[location.id].weekday} (weekdays) · {config.locationHours[location.id].weekend} (weekends)
-        </p>
-      ) : null}
+      <p className="small muted">Open {hoursText(config?.locationHours?.[location.id])}</p>
 
       {summary ? <div className="banner good">{summary}</div> : null}
       {error ? <div className="banner bad">{error}</div> : null}
@@ -96,27 +85,43 @@ export default function LocationScreen() {
 
       <Card>
         <span className="section-label">People here</span>
+        {state.character.location_id !== location.id ? (
+          <p className="card-text">You are not in this building. Travel here to meet the people inside.</p>
+        ) : (
+          <>
+        <p className="small muted">
+          Only people up to three levels above you will speak with you. Others stay locked.
+        </p>
         {nearbyPeople.length === 0 ? (
-          <p className="card-text">No contacts are based here.</p>
+          <p className="card-text">No one is in this building now.</p>
         ) : (
           <div className="list">
-            {nearbyPeople.map((p) => (
-              <button
-                key={p.id}
-                className="list-item"
-                onClick={() => navigate(`/people/talk/${p.npc_id}`)}
-              >
-                <div className="grow col">
-                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>
-                  <span className="small muted">
-                    {p.role}
-                    {p.company_name ? ` · ${p.company_name}` : ""}
-                  </span>
-                </div>
-                <span className={`pill ${p.trust > 50 ? "good" : ""}`}>Trust {p.trust}</span>
-              </button>
-            ))}
+            {nearbyPeople.map((p) => {
+              const locked = !p.can_talk;
+              return (
+                <button
+                  key={p.id}
+                  className={`list-item ${locked ? "closed-card" : ""}`}
+                  disabled={locked}
+                  onClick={() => navigate(`/people/talk/${p.npc_id}`)}
+                >
+                  <div className="grow col">
+                    <span style={{ fontWeight: 600, fontSize: 13.5 }}>
+                      {p.name} {p.is_contact ? <span className="pill accent">Contact</span> : null}
+                    </span>
+                    <span className="small muted">
+                      {p.role}
+                      {p.company_name ? ` · ${p.company_name}` : ""} · level {p.rank}
+                    </span>
+                  </div>
+                  <span className={`pill ${locked ? "" : "good"}`}>{locked ? "Locked" : "Talk"}</span>
+                </button>
+              );
+            })}
           </div>
+        )}
+        <p className="small muted">Your level: {myRank}. Talk here is in person only.</p>
+          </>
         )}
       </Card>
 

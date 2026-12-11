@@ -21,6 +21,8 @@ interface GameContextValue {
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
   repayLoan: (loanId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
+  askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
+  addContact: (number: string) => Promise<string | null>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
   submitInterview: (applicationId: string, answers: string[]) => Promise<string | null>;
   respondToOffer: (
@@ -231,6 +233,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [wrap],
   );
 
+  const askForNumber = useCallback(async (npcId: string) => {
+    setBusy("number");
+    setError(null);
+    try {
+      const result = await api.askForNumber(npcId);
+      setState(result.state);
+      return { given: result.given, phone: result.phone, line: result.line };
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "You could not ask for the number.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const addContact = useCallback(async (number: string) => {
+    setBusy("contact");
+    setError(null);
+    try {
+      const result = await api.addContact(number);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That number did not connect.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const applyToJob = useCallback(async (vacancyId: string) => {
     setBusy("apply");
     setError(null);
@@ -380,6 +412,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       requestLoan,
       repayLoan,
       sendMessage,
+      askForNumber,
+      addContact,
       applyToJob,
       submitInterview,
       respondToOffer,
@@ -409,6 +443,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       requestLoan,
       repayLoan,
       sendMessage,
+      askForNumber,
+      addContact,
       applyToJob,
       submitInterview,
       respondToOffer,

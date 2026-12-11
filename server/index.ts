@@ -3,8 +3,10 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import {
   GameError,
+  addContactByNumber,
   advanceTime,
   applyToVacancy,
+  askForNumber,
   completeWorkTask,
   eatMeal,
   listBusinesses,
@@ -157,6 +159,18 @@ app.post("/api/loans/:id/repay", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = repayLoan(player.id as string, req.params.id);
   res.json(result);
+});
+
+app.post("/api/contacts/ask", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = askForNumber(player.id as string, req.body?.npcId);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/contacts/add", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = addContactByNumber(player.id as string, req.body?.number);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
 });
 
 app.post("/api/messages", asyncRoute(async (req, res) => {

@@ -371,6 +371,10 @@ export interface Relationship {
   corporate_location_id?: string | null;
   stage?: "stranger" | "acquaintance" | "familiar" | "close";
   last_npc_message_at?: string | null;
+  rank: number;
+  phone: string | null;
+  is_contact: boolean;
+  can_talk: boolean;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
@@ -606,4 +610,15 @@ export interface GameState {
   worldEvents: WorldEvent[];
   loans: Loan[];
   shareholdings: Shareholding[];
+  story?: StoryInfo;
+}
+
+export interface StoryInfo {
+  year: number;
+  phase: string;
+  headline: string;
+  body: string;
+  source: string;
+  effect: { cost: number; jobs: number; note: string };
+  effectLine: string;
 }

@@ -54,6 +54,16 @@ export const api = {
       body,
       channel,
     }),
+  askForNumber: (npcId: string) =>
+    request<{ given: boolean; phone: string | null; line: string; state: GameState }>("/api/contacts/ask", {
+      playerKey: getPlayerKey(),
+      npcId,
+    }),
+  addContact: (number: string) =>
+    request<{ npcId: string; name: string; phone: string; message: string; state: GameState }>(
+      "/api/contacts/add",
+      { playerKey: getPlayerKey(), number },
+    ),
   suggestions: (npcId: string, channel: "phone" | "face_to_face" = "phone", refresh = false) =>
     request<{ suggestions: string[]; provider: "ai" | "scripted" }>("/api/suggestions", {
       playerKey: getPlayerKey(),

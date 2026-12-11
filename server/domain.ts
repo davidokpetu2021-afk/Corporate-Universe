@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
-import { storyBeat } from "./storyline.ts";
+import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import {
   buildInterviewQuestions,
   negotiationSucceeds,
@@ -90,6 +90,105 @@ function periodOfDay(hour: number): string {
 
 function locationName(id: unknown): string {
   return LOCATIONS.find((l) => l.id === id)?.name ?? "the city";
+}
+
+// ---------------------------------------------------------------------------
+// Standing, phone numbers and contacts
+// ---------------------------------------------------------------------------
+
+/** Job level from the role title. Used for who will speak to whom. */
+export function npcRank(role: unknown): number {
+  const r = String(role ?? "").toLowerCase();
+  if (/chief executive|managing director|\bceo\b|chair(man|person)?|founder|owner/.test(r)) return 10;
+  if (/head of|^director|director of|general manager|principal\b|partner\b/.test(r)) return 8;
+  if (/senior manager|manager|supervisor|team lead|^lead\b|chief /.test(r)) return 6;
+  if (/senior|officer|analyst|engineer|accountant|nurse|teacher|doctor|architect|controller|specialist|consultant|coordinator/.test(r)) return 4;
+  if (/junior|assistant|trainee|intern|clerk|apprentice|attendant|driver|cleaner|janitor|security|guard|vendor|porter|cook|waiter/.test(r)) return 2;
+  return 3;
+}
+
+/** The player's level from their current role, or 1 when out of work. */
+export function playerRank(playerId: string): number {
+  const employment = one(
+    `SELECT role FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('probation','active')
+     ORDER BY start_date DESC LIMIT 1`,
+    playerId,
+  );
+  return employment ? npcRank(employment.role) : 1;
+}
+
+/** An 8-digit phone number that stays tied to the NPC id. */
+export function phoneForNpc(npcId: string): string {
+  let hash = 2166136261;
+  for (const ch of npcId) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return String(10_000_000 + (hash % 90_000_000));
+}
+
+export function formatPhone(digits: string): string {
+  return `${digits.slice(0, 4)} ${digits.slice(4)}`;
+}
+
+/** Ask a person, face to face, for their number. Senior people refuse. */
+export function askForNumber(playerId: string, npcId: unknown) {
+  if (typeof npcId !== "string") throw new GameError("Choose a person.");
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Person not found.", 404);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  if (npcLocationAt(npc, now) !== character.location_id) {
+    throw new GameError(`${npc.name} is not here. You can only ask in person.`);
+  }
+
+  const mine = playerRank(playerId);
+  const theirs = npcRank(npc.role);
+  if (theirs >= 9 || theirs > mine) {
+    const line = "I keep this line for people I answer to. Ask me again when your role carries more weight.";
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+      randomUUID(),
+      playerId,
+      npcId,
+      line,
+      now,
+    );
+    return { given: false, phone: null, line };
+  }
+
+  run("UPDATE relationships SET phone_shared = 1, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, npcId);
+  const phone = phoneForNpc(npc.id as string);
+  const line = `You can reach me on ${formatPhone(phone)}. Keep it to working hours.`;
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+    randomUUID(),
+    playerId,
+    npcId,
+    line,
+    now,
+  );
+  return { given: true, phone, line };
+}
+
+/** Add a contact from an 8-digit number. Opens their message account. */
+export function addContactByNumber(playerId: string, rawNumber: unknown) {
+  tickPlayerTime(playerId);
+  const digits = String(rawNumber ?? "").replace(/\D/g, "");
+  if (digits.length !== 8) throw new GameError("Enter the 8-digit number.");
+  const npc = NPCS.find((n) => phoneForNpc(n.id) === digits);
+  if (!npc) throw new GameError("No account uses that number.");
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npc.id);
+  if (!relationship) throw new GameError("No account uses that number.");
+  if (npcRank(npc.role) > playerRank(playerId)) {
+    throw new GameError(`${npc.name} keeps this line private. You need more standing before they take your call.`);
+  }
+  run("UPDATE relationships SET phone_shared = 1, updated_at = ? WHERE player_id = ? AND npc_id = ?", new Date().toISOString(), playerId, npc.id);
+  return { npcId: npc.id, name: npc.name, phone: digits, message: `${npc.name} is now in your contacts.` };
 }
 
 // Transport fare by district distance, per the city geography spec (paid transport,
@@ -957,8 +1056,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   for (const npc of NPCS) {
     if (personalIds.has(npc.id)) continue;
     run(
-      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       randomUUID(),
       playerId,
       npc.id,
@@ -979,8 +1078,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     const seed = NPCS.find((n) => n.id === member.id);
     if (!seed) continue;
     run(
-      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
       randomUUID(),
       playerId,
       seed.id,
@@ -1122,6 +1221,8 @@ export function getState(playerId: string) {
     "SELECT * FROM companies WHERE player_owned = 1 OR id IN (SELECT company_id FROM employments WHERE person_id = ?)",
     playerId,
   );
+  const myRank = playerRank(playerId);
+  const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
   const relationships = many(
     `SELECT r.*, n.name, n.role, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, c.name AS company_name
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
@@ -1129,6 +1230,10 @@ export function getState(playerId: string) {
     playerId,
   ).map((r: any) => ({
     ...r,
+    rank: npcRank(r.role),
+    phone: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")) ? phoneForNpc(r.npc_id as string) : null,
+    is_contact: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")),
+    can_talk: npcRank(r.role) <= myRank + 3,
     current_location: npcLocationAt(r, save.now as string),
     current_activity: npcActivityAt(r, save.now as string),
     neighbourhood_id: (r.neighbourhood_id as string) ?? null,
@@ -1237,7 +1342,7 @@ export function getState(playerId: string) {
       objective: save.objective,
       version: save.save_version,
     },
-    character,
+    character: { ...character, rank: myRank },
     accounts,
     employment,
     companies,
@@ -1256,6 +1361,12 @@ export function getState(playerId: string) {
     worldEvents,
     loans,
     shareholdings,
+    story: {
+      year: storyYear(save.now as string),
+      ...storyBeat(save.now as string),
+      effect: storyEffect(save.now as string),
+      effectLine: storyEffectLine(save.now as string),
+    },
   };
 }
 
@@ -1909,10 +2020,10 @@ function maybePostNews(playerId: string, now: string) {
   if (last && Date.parse(now) - Date.parse(String(last.created_at)) < 3600000) return;
   // Post this year's storyline beat once, then keep the hourly news flowing.
   const beat = storyBeat(now);
-  const beatPosted = one("SELECT id FROM posts WHERE player_id = ? AND body = ?", playerId, beat.body);
+  const beatPosted = one("SELECT id FROM posts WHERE player_id = ? AND body LIKE ? || '%'", playerId, beat.body);
   const pick = beatPosted
     ? WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)]
-    : { title: beat.headline, source: beat.source, body: beat.body };
+    : { title: beat.headline, source: beat.source, body: `${beat.body} ${storyEffectLine(now)}` };
   const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
   addPost(playerId, pick.source, "News account", pick.body, eventId, now);
   if (!beatPosted || Math.random() < 0.35) notify(playerId, "newswire", pick.title, pick.body, eventId);
@@ -1987,7 +2098,8 @@ function processDay(playerId: string, now: string, i: number) {
   if (personalAccount && dayOfMonth === 1) {
     const homeNb = (character.home_neighbourhood as string) || "new-market-gardens";
     const rentInfo = rentForNeighbourhood(homeNb);
-    const rent = rentInfo.amount;
+    // The storyline changes what a home costs.
+    const rent = Math.round(rentInfo.amount * storyEffect(now).cost);
     try {
       postTransaction({
         playerId,
@@ -2217,7 +2329,7 @@ export function eatMeal(playerId: string) {
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT energy, hunger FROM characters WHERE player_id = ?", playerId)!;
   const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
-  const cost = 3000;
+  const cost = Math.round(3000 * storyEffect(save.now as string).cost);
   if (personalAccount && ledgerBalance(playerId, personalAccount.id as string) < cost) {
     throw new GameError("You cannot afford a meal.");
   }
@@ -2830,6 +2942,20 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   if (!npc || !relationship) throw new GameError("Contact not found.", 404);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  // Phone chat needs the number. In-person chat needs the same room and standing.
+  if (channelKey === "phone") {
+    const closeKinds = ["friend", "partner", "spouse", "family", "mother", "father", "sibling"];
+    if (Number(relationship.phone_shared) !== 1 && !closeKinds.includes(String(relationship.kind ?? ""))) {
+      throw new GameError("You need their number first. Ask in person, then add it in Contacts.");
+    }
+  } else {
+    if (npcLocationAt(npc, save.now as string) !== character.location_id) {
+      throw new GameError(`${npc.name} is not here. In-person talk needs you both in the same place.`);
+    }
+    if (npcRank(npc.role) > playerRank(playerId) + 3) {
+      throw new GameError(`${npc.name} is too senior to speak with you here.`);
+    }
+  }
   const employment = one(
     `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
      WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
