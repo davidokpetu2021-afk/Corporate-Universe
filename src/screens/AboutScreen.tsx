@@ -1,0 +1,102 @@
+import { BackLink, Collapse, PageHead } from "../components/Bits";
+
+const SECTIONS: { title: string; lines: string[] }[] = [
+  {
+    title: "The game",
+    lines: [
+      "CUNIVERSE 2 is a corporate life and business simulation set in Lekota.",
+      "You start with a character, a small wallet and the phone. Time moves at six times normal speed and stops while you read.",
+      "Advance time, go to places, work, meet people, eat and sleep. Your choices move money, skills and relationships.",
+    ],
+  },
+  {
+    title: "Energy and food",
+    lines: [
+      "Energy and food are the two body bars. Energy falls with work and travel. Food falls with time, work and travel.",
+      "Sleep brings energy back. Food adds a small amount of energy, about 5%, and fills the food bar by 25%.",
+      "A meal costs ₦3,000. If the food bar is empty or energy is low, work tasks score worse.",
+    ],
+  },
+  {
+    title: "Sleep",
+    lines: [
+      "Sleep at home is free. Set one to five hours. Home sleep brings energy up to 65% at most.",
+      "Sleep at a hotel for a flat ₦12,000. The hotel sleep runs up to eight hours and can fill the energy bar to 100%.",
+      "Sleep also uses a little food. Eat after a long sleep.",
+    ],
+  },
+  {
+    title: "Travel",
+    lines: [
+      "Same district trips take about 15 minutes. Districts that share a border are about 40 minutes apart. Districts that do not share a border are about 70 minutes apart.",
+      "Transport costs money. A car halves the fare. Rain adds time and cost. Travel drains energy and food.",
+    ],
+  },
+  {
+    title: "Money",
+    lines: [
+      "Every balance is a ledger. Personal money and company money stay separate.",
+      "Net worth is cash plus assets minus active loans. Salary is paid on the 25th of the month.",
+      "Use the Bank app to transfer money, send money to a person, or apply for a loan. The bank checks salary, rent and other loans before it decides.",
+    ],
+  },
+  {
+    title: "Career",
+    lines: [
+      "Open LinkedWork, apply for a vacancy, pass the interview, then accept the offer.",
+      "Your answers and attributes decide the interview result and the offer. Negotiation can raise the salary.",
+      "Work tasks arrive when you are at your workplace. Each task has a difficulty. Choose careful, fast, delegate or escalate.",
+      "A performance review comes after 30 days, or when you ask for one. CEO is a role, not ownership.",
+    ],
+  },
+  {
+    title: "People and messages",
+    lines: [
+      "People have trust, respect, loyalty, affection, fear, rivalry and influence. These numbers change with your words and actions.",
+      "Ask for a number before you can message someone. A stranger, an acquaintance, a familiar person and a close contact answer you in different ways.",
+      "AI suggested lines are short replies. Tap one to send it, or write your own.",
+    ],
+  },
+  {
+    title: "The phone",
+    lines: [
+      "The phone has apps for messages, mail, jobs, banking, bills, property, trading, sports, weather, training and the city feed.",
+      "Mail replies use AI to make short preset answers. Tap Reply, then tap the answer you want.",
+      "The calendar shows events. Bills come due and cost money when they are late.",
+    ],
+  },
+  {
+    title: "The city",
+    lines: [
+      "Lekota has nine districts. Each district has its own places and opening hours.",
+      "A place shows its hours and its services. Some places charge a fee.",
+      "The city feed and NewsWire carry city news and the yearly storyline.",
+    ],
+  },
+  {
+    title: "Your save",
+    lines: [
+      "The save lives on the server and is tied to this device key.",
+      "Start a new game from the Profile tab. The old save stays on the server but this device will not open it again.",
+      "AI chat uses a model and a fallback model. Without an API key the game uses scripted replies.",
+    ],
+  },
+];
+
+export default function AboutScreen() {
+  return (
+    <div className="page">
+      <BackLink to="/more">More</BackLink>
+      <PageHead title="About game" />
+      {SECTIONS.map((s) => (
+        <Collapse key={s.title} title={s.title}>
+          {s.lines.map((line) => (
+            <p key={line} className="card-text">
+              {line}
+            </p>
+          ))}
+        </Collapse>
+      ))}
+    </div>
+  );
+}

@@ -1,0 +1,181 @@
+import type { GameConfig, GameState } from "../types";
+
+const KEY_STORAGE = "corporate-universe.player-key";
+
+export function getPlayerKey(): string {
+  let key = localStorage.getItem(KEY_STORAGE);
+  if (!key) {
+    key = crypto.randomUUID();
+    localStorage.setItem(KEY_STORAGE, key);
+  }
+  return key;
+}
+
+export function resetPlayerKey(): string {
+  const key = crypto.randomUUID();
+  localStorage.setItem(KEY_STORAGE, key);
+  return key;
+}
+
+export class ApiError extends Error {}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError("No connection to the game server. Your last state is still on screen.");
+  }
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!response.ok) throw new ApiError(data.error ?? "Request failed.");
+  return data as T;
+}
+
+export const api = {
+  config: () => request<GameConfig>("/api/config"),
+  loadState: () => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(getPlayerKey())}`),
+  createCharacter: (input: Record<string, unknown>) =>
+    request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
+  advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
+  visit: (locationId: string) =>
+    request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
+  eat: () => request<{ message: string; state: GameState }>("/api/eat", { playerKey: getPlayerKey() }),
+  sleep: (place: "home" | "hotel", hours: number) =>
+    request<{ message: string; state: GameState }>("/api/sleep", { playerKey: getPlayerKey(), place, hours }),
+  purchase: (businessId: string, category: string, quantity: number) =>
+    request<{ message: string; state: GameState }>("/api/purchase", { playerKey: getPlayerKey(), businessId, category, quantity }),
+  sendMessage: (npcId: string, body: string, channel: "phone" | "face_to_face" = "phone") =>
+    request<{ reply: string | null; fallback?: boolean; state: GameState }>("/api/messages", {
+      playerKey: getPlayerKey(),
+      npcId,
+      body,
+      channel,
+    }),
+  askForNumber: (npcId: string) =>
+    request<{ given: boolean; phone: string | null; line: string; state: GameState }>("/api/contacts/ask", {
+      playerKey: getPlayerKey(),
+      npcId,
+    }),
+  addContact: (number: string) =>
+    request<{ npcId: string; name: string; phone: string; message: string; state: GameState }>(
+      "/api/contacts/add",
+      { playerKey: getPlayerKey(), number },
+    ),
+  suggestions: (npcId: string, channel: "phone" | "face_to_face" = "phone", refresh = false) =>
+    request<{ suggestions: string[]; provider: "ai" | "scripted" }>("/api/suggestions", {
+      playerKey: getPlayerKey(),
+      npcId,
+      channel,
+      refresh,
+    }),
+  applyToJob: (vacancyId: string) =>
+    request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),
+  submitInterview: (applicationId: string, answers: string[]) =>
+    request<{ status: string; message: string; state: GameState }>(
+      `/api/applications/${encodeURIComponent(applicationId)}/interview`,
+      { playerKey: getPlayerKey(), answers },
+    ),
+  respondToOffer: (applicationId: string, action: "accept" | "decline" | "negotiate") =>
+    request<{ status: string; message: string; state: GameState }>(
+      `/api/applications/${encodeURIComponent(applicationId)}/offer`,
+      { playerKey: getPlayerKey(), action },
+    ),
+  completeTask: (taskId: string, approach: "careful" | "fast" | "delegate" | "escalate") =>
+    request<{ status: string; score: number; bonus: number; message: string; state: GameState }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/complete`,
+      { playerKey: getPlayerKey(), approach },
+    ),
+  hireStaff: (department: string) =>
+    request<{ message: string; state: GameState }>("/api/company/hire", {
+      playerKey: getPlayerKey(),
+      department,
+    }),
+  startProject: (templateId: string) =>
+    request<{ message: string; state: GameState }>("/api/company/projects", {
+      playerKey: getPlayerKey(),
+      templateId,
+    }),
+  createPost: (body: string) =>
+    request<{ message: string; state: GameState }>("/api/posts", { playerKey: getPlayerKey(), body }),
+  toggleLike: (postId: string) =>
+    request<{ liked: boolean; state: GameState }>(`/api/posts/${encodeURIComponent(postId)}/like`, {
+      playerKey: getPlayerKey(),
+    }),
+  markRead: (id?: string) =>
+    request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
+  complainToHr: (topic?: string, detail?: string) => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey(), topic, detail }),
+  completeOnboarding: () => request<{ message: string; state: GameState }>("/api/onboarding/complete", { playerKey: getPlayerKey() }),
+  replyMail: (notificationId: string, text: string) => request<{ message: string; state: GameState }>("/api/mail/reply", { playerKey: getPlayerKey(), notificationId, text }),
+  mailSuggestions: (notificationId: string) => request<{ suggestions: string[]; state: GameState }>("/api/mail/suggestions", { playerKey: getPlayerKey(), notificationId }),
+  requestReview: () => request<{ message: string; state: GameState }>("/api/review/request", { playerKey: getPlayerKey() }),
+  conveneBoard: () => request<{ message: string; state: GameState }>("/api/board/convene", { playerKey: getPlayerKey() }),
+  boardVote: (resolutionId: string, vote: string) =>
+    request<{ message: string; state: GameState }>("/api/board/vote", { playerKey: getPlayerKey(), resolutionId, vote }),
+  pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
+  listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
+  startTraining: (programId: string) =>
+    request<{ message: string; state: GameState }>("/api/training/start", { playerKey: getPlayerKey(), programId }),
+  transfer: (fromAccountId: string, toAccountId: string, amount: number) =>
+    request<{ message: string; state: GameState }>("/api/transfer", {
+      playerKey: getPlayerKey(),
+      fromAccountId,
+      toAccountId,
+      amount,
+    }),
+  transferToPerson: (accountNumber: string, amount: number) =>
+    request<{ message: string; state: GameState }>("/api/transfer/person", {
+      playerKey: getPlayerKey(),
+      accountNumber,
+      amount,
+    }),
+  requestLoan: (amount: number, termDays?: number) =>
+    request<{ approved: boolean; pending?: boolean; reviewAt?: string; message: string; state: GameState }>(
+      "/api/loans",
+      {
+        playerKey: getPlayerKey(),
+        amount,
+        termDays,
+      },
+    ),
+  buyProperty: (propertyId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/buy", {
+      playerKey: getPlayerKey(),
+      propertyId,
+    }),
+  repayLoan: (loanId: string, mode: "installment" | "full" = "full") =>
+    request<{ message: string; state: GameState }>(`/api/loans/${encodeURIComponent(loanId)}/repay`, {
+      playerKey: getPlayerKey(),
+      mode,
+    }),
+  payBill: (billId: string) =>
+    request<{ message: string; state: GameState }>(`/api/bills/${encodeURIComponent(billId)}/pay`, {
+      playerKey: getPlayerKey(),
+    }),
+  trade: (ticker: string, side: "buy" | "sell", quantity: number) =>
+    request<{ message: string; state: GameState }>("/api/trade", {
+      playerKey: getPlayerKey(),
+      ticker,
+      side,
+      quantity,
+    }),
+  buyTicket: (fixtureId: string) =>
+    request<{ message: string; state: GameState }>("/api/sports/ticket", {
+      playerKey: getPlayerKey(),
+      fixtureId,
+    }),
+  sellProperty: (assetId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/sell", {
+      playerKey: getPlayerKey(),
+      assetId,
+    }),
+  upgradeProperty: (assetId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/upgrade", {
+      playerKey: getPlayerKey(),
+      assetId,
+    }),
+};

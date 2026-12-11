@@ -1,0 +1,413 @@
+import express from "express";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  GameError,
+  addContactByNumber,
+  advanceTime,
+  applyToVacancy,
+  askForNumber,
+  buyProperty,
+  sellProperty,
+  upgradeProperty,
+  completeWorkTask,
+  eatMeal,
+  sleepRest,
+  listBusinesses,
+  purchaseFromBusiness,
+  createCharacter,
+  createPlayerPost,
+  getState,
+  hireCompanyStaff,
+  listProjectTemplates,
+  requirePlayer,
+  respondToOffer,
+  sendMessage,
+  suggestReplies,
+  startCompanyProject,
+  listTrainingPrograms,
+  submitInterview,
+  startTraining,
+  togglePostLike,
+  transferFunds,
+  transferToPerson,
+  requestLoan,
+  repayLoan,
+  visitLocation,
+  payBill,
+  tradeShares,
+  buyMatchTicket,
+  retryPendingReplies,
+  retryPendingHrComplaints,
+  complainToHr,
+  completeOnboarding,
+  getMailReplySuggestions,
+  replyToMail,
+  requestPerformanceReview,
+  conveneBoardMeeting,
+  recordBoardVote,
+  pursueDeal,
+} from "./domain.ts";
+import { aiEnabled, aiModelInfo } from "./ai.ts";
+import { one, run } from "./domain.ts";
+import {
+  ALLOCATION_POINTS,
+  ATTRIBUTE_KEYS,
+  BACKGROUNDS,
+  BASE_ATTRIBUTE,
+  CITY_NAME,
+  CURRENCY,
+  DISTRICTS,
+  GATEWAYS,
+  BUSINESSES,
+  LOCATIONS,
+  NEIGHBOURHOODS,
+  SCHOOLS,
+  HEALTH_FACILITIES,
+  RELIGIOUS_INSTITUTIONS,
+  SPORT_FACILITIES,
+  CIVIC_INSTITUTIONS,
+  CORPORATE_LOCATIONS,
+  PUBLIC_SPACES,
+  LOCATION_HOURS,
+  PERSONALITIES,
+  START_PATHS,
+  TRANSPORT_ROUTES,
+  PROPERTY_CATALOGUE,
+} from "./world.ts";
+import { PUBLIC_HOLIDAYS } from "./domain.ts";
+
+const app = express();
+app.use(express.json({ limit: "64kb" }));
+
+const asyncRoute =
+  (handler: (req: express.Request, res: express.Response) => Promise<void>) =>
+  (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    handler(req, res).catch(next);
+  };
+
+const PORT = Number(process.env.PORT ?? 3010);
+
+app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+app.get("/api/config", (_req, res) => {
+  res.json({
+    city: CITY_NAME,
+    currency: CURRENCY,
+    attributes: ATTRIBUTE_KEYS,
+    baseAttribute: BASE_ATTRIBUTE,
+    allocationPoints: ALLOCATION_POINTS,
+    backgrounds: BACKGROUNDS,
+    personalities: PERSONALITIES,
+    startPaths: START_PATHS,
+    locations: LOCATIONS,
+    districts: DISTRICTS,
+    neighbourhoods: NEIGHBOURHOODS,
+    schools: SCHOOLS,
+    healthFacilities: HEALTH_FACILITIES,
+    religiousInstitutions: RELIGIOUS_INSTITUTIONS,
+    sportFacilities: SPORT_FACILITIES,
+    civicInstitutions: CIVIC_INSTITUTIONS,
+    corporateLocations: CORPORATE_LOCATIONS,
+    parks: PUBLIC_SPACES,
+    businesses: BUSINESSES,
+    gateways: GATEWAYS,
+    transportRoutes: TRANSPORT_ROUTES,
+    projectTemplates: listProjectTemplates(),
+    properties: PROPERTY_CATALOGUE,
+    locationHours: LOCATION_HOURS,
+    publicHolidays: [...PUBLIC_HOLIDAYS],
+    aiAvailable: aiEnabled,
+    aiModels: aiModelInfo(),
+  });
+});
+
+// Returns the full save for this device, or { player: null }.
+app.get("/api/state", (req, res) => {
+  const key = req.query.key;
+  if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
+  const player = one("SELECT * FROM players WHERE player_key = ?", key);
+  if (!player) return res.json({ player: null });
+  res.json(getState(player.id as string));
+});
+
+app.post("/api/character", (req, res) => {
+  const { playerKey, ...input } = req.body ?? {};
+  const playerId = createCharacter(playerKey, input);
+  res.status(201).json(getState(playerId));
+});
+
+app.post("/api/time", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = advanceTime(player.id as string, req.body?.days);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/visit", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = visitLocation(player.id as string, req.body?.locationId);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/eat", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = eatMeal(player.id as string);
+  res.json(result);
+});
+
+app.post("/api/sleep", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = sleepRest(player.id as string, req.body?.place, req.body?.hours);
+  res.json(result);
+});
+
+app.get("/api/businesses", (req, res) => {
+  const centreId = typeof req.query.centreId === "string" ? req.query.centreId : undefined;
+  res.json({ businesses: listBusinesses(centreId) });
+});
+
+app.post("/api/purchase", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = purchaseFromBusiness(player.id as string, req.body?.businessId, req.body?.category, req.body?.quantity);
+  res.json(result);
+});
+
+app.post("/api/transfer", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = transferFunds(player.id as string, req.body?.fromAccountId, req.body?.toAccountId, req.body?.amount);
+  res.json(result);
+});
+
+app.post("/api/transfer/person", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = transferToPerson(player.id as string, req.body?.accountNumber, req.body?.amount);
+  res.json(result);
+});
+
+app.post("/api/loans", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = requestLoan(player.id as string, req.body?.amount, req.body?.termDays);
+  res.json(result);
+});
+
+app.post("/api/property/buy", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = buyProperty(player.id as string, req.body?.propertyId);
+  res.json(result);
+});
+
+app.post("/api/property/sell", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = sellProperty(player.id as string, req.body?.assetId);
+  res.json(result);
+});
+
+app.post("/api/property/upgrade", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = upgradeProperty(player.id as string, req.body?.assetId);
+  res.json(result);
+});
+
+app.post("/api/loans/:id/repay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = repayLoan(player.id as string, req.params.id, req.body?.mode);
+  res.json(result);
+});
+
+app.post("/api/bills/:id/pay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(payBill(player.id as string, req.params.id));
+});
+
+app.post("/api/hr/complain", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await complainToHr(player.id as string, req.body?.topic, req.body?.detail));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/onboarding/complete", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await completeOnboarding(player.id as string));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/mail/reply", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await replyToMail(player.id as string, req.body?.notificationId, req.body?.text));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/mail/suggestions", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await getMailReplySuggestions(player.id as string, req.body?.notificationId));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/review/request", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(requestPerformanceReview(player.id as string));
+});
+
+app.post("/api/board/convene", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(conveneBoardMeeting(player.id as string));
+});
+
+app.post("/api/board/vote", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(recordBoardVote(player.id as string, req.body?.resolutionId, req.body?.vote));
+});
+
+app.post("/api/deals/pursue", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(pursueDeal(player.id as string, req.body?.dealId));
+});
+
+app.get("/api/training", (req, res) => {
+  const key = req.query.key;
+  if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
+  const player = one("SELECT * FROM players WHERE player_key = ?", key);
+  if (!player) return res.status(404).json({ error: "Player not found." });
+  res.json({ programs: listTrainingPrograms(player.id as string) });
+});
+
+app.post("/api/training/start", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = startTraining(player.id as string, req.body?.programId);
+  res.json(result);
+});
+
+app.post("/api/trade", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = tradeShares(player.id as string, req.body?.ticker, req.body?.side, req.body?.quantity);
+  res.json(result);
+});
+
+app.post("/api/sports/ticket", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(buyMatchTicket(player.id as string, req.body?.fixtureId));
+});
+
+app.post("/api/contacts/ask", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = askForNumber(player.id as string, req.body?.npcId);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/contacts/add", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = addContactByNumber(player.id as string, req.body?.number);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/messages", asyncRoute(async (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = await sendMessage(player.id as string, req.body?.npcId, req.body?.body, req.body?.channel);
+  res.json({ ...result, state: getState(player.id as string) });
+}));
+
+app.post("/api/suggestions", asyncRoute(async (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = await suggestReplies(player.id as string, req.body?.npcId, req.body?.channel, Boolean(req.body?.refresh));
+  res.json(result);
+}));
+
+app.post("/api/applications", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = applyToVacancy(player.id as string, req.body?.vacancyId);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/applications/:id/interview", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = submitInterview(player.id as string, req.params.id, req.body?.answers);
+  res.json(result);
+});
+
+app.post("/api/applications/:id/offer", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = respondToOffer(player.id as string, req.params.id, req.body?.action);
+  res.json(result);
+});
+
+app.post("/api/tasks/:id/complete", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = completeWorkTask(player.id as string, req.params.id, req.body?.approach);
+  res.json(result);
+});
+
+app.post("/api/company/hire", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = hireCompanyStaff(player.id as string, req.body?.department);
+  res.json(result);
+});
+
+app.post("/api/company/projects", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = startCompanyProject(player.id as string, req.body?.templateId);
+  res.json(result);
+});
+
+app.post("/api/posts", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = createPlayerPost(player.id as string, req.body?.body);
+  res.status(201).json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/posts/:id/like", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = togglePostLike(player.id as string, req.params.id);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/notifications/read", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const id = req.body?.id;
+  if (typeof id === "string") {
+    run("UPDATE notifications SET read = 1 WHERE player_id = ? AND id = ?", player.id, id);
+  } else {
+    run("UPDATE notifications SET read = 1 WHERE player_id = ?", player.id);
+  }
+  res.json({ state: getState(player.id as string) });
+});
+
+app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route." }));
+
+// Serve the built client in production (single-service deployment).
+const dist = resolve("dist");
+if (existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get("*", (_req, res) => res.sendFile(resolve(dist, "index.html")));
+}
+
+app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  if (err instanceof GameError) return res.status(err.status).json({ error: err.message });
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong. Try again." });
+});
+
+// Chat that the AI could not answer is retried here until it lands.
+setInterval(() => {
+  void retryPendingReplies().catch((error) => {
+    console.error("Reply sweep failed:", error instanceof Error ? error.message : error);
+  });
+  void retryPendingHrComplaints().catch((error) => {
+    console.error("HR complaint sweep failed:", error instanceof Error ? error.message : error);
+  });
+}, 25_000);
+
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Corporate Universe API on http://0.0.0.0:${PORT}`);
+});

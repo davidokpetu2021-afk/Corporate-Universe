@@ -1,0 +1,756 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ApiError, api, resetPlayerKey } from "../lib/api";
+import type { GameConfig, GameState } from "../types";
+
+interface GameContextValue {
+  config: GameConfig | null;
+  state: GameState | null;
+  liveNow: string;
+  loading: boolean;
+  busy: string | null;
+  error: string | null;
+  offline: boolean;
+  clearError: () => void;
+  refresh: () => Promise<void>;
+  createCharacter: (input: Record<string, unknown>) => Promise<void>;
+  advanceTime: (days: number) => Promise<void>;
+  visit: (locationId: string) => Promise<string | null>;
+  eat: () => Promise<string | null>;
+  sleep: (place: "home" | "hotel", hours: number) => Promise<string | null>;
+  purchase: (businessId: string, category: string, quantity?: number) => Promise<void>;
+  transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
+  transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
+  requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
+  repayLoan: (loanId: string, mode?: "installment" | "full") => Promise<string | null>;
+  buyProperty: (propertyId: string) => Promise<string | null>;
+  sellProperty: (assetId: string) => Promise<string | null>;
+  upgradeProperty: (assetId: string) => Promise<string | null>;
+  payBill: (billId: string) => Promise<string | null>;
+  trade: (ticker: string, side: "buy" | "sell", quantity: number) => Promise<string | null>;
+  buyTicket: (fixtureId: string) => Promise<string | null>;
+  sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
+  askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
+  addContact: (number: string) => Promise<string | null>;
+  applyToJob: (vacancyId: string) => Promise<string | null>;
+  submitInterview: (applicationId: string, answers: string[]) => Promise<string | null>;
+  respondToOffer: (
+    applicationId: string,
+    action: "accept" | "decline" | "negotiate",
+  ) => Promise<string | null>;
+  completeTask: (
+    taskId: string,
+    approach: "careful" | "fast" | "delegate" | "escalate",
+  ) => Promise<string | null>;
+  hireStaff: (department: string) => Promise<string | null>;
+  startProject: (templateId: string) => Promise<string | null>;
+  createPost: (body: string) => Promise<string | null>;
+  toggleLike: (postId: string) => Promise<void>;
+  markRead: (id?: string) => Promise<void>;
+  complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
+  completeOnboarding: () => Promise<string | null>;
+  replyMail: (notificationId: string, text: string) => Promise<string | null>;
+  requestReview: () => Promise<string | null>;
+  conveneBoard: () => Promise<string | null>;
+  boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
+  pursueDeal: (dealId: string) => Promise<string | null>;
+  startTraining: (programId: string) => Promise<string | null>;
+  startNewGame: () => Promise<void>;
+}
+
+const GameContext = createContext<GameContextValue | null>(null);
+
+export function GameProvider({ children }: { children: ReactNode }) {
+  const [config, setConfig] = useState<GameConfig | null>(null);
+  const [state, setState] = useState<GameState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
+  const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
+
+  useEffect(() => {
+    const on = () => setOffline(false);
+    const off = () => setOffline(true);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+
+  // Stamp the real time whenever the saved game state changes so the on-screen
+  // clock can keep ticking at 6x speed between server updates.
+  useEffect(() => {
+    if (state) setSyncedAt(Date.now());
+  }, [state]);
+
+  // Keep one live 6x clock for the whole app. Single interval, single source.
+  useEffect(() => {
+    if (!state) return;
+    const update = () =>
+      setLiveNow(new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString());
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [state, syncedAt]);
+
+  // Periodically sync with the server so the clock and world events advance
+  // even while the player is not actively doing something.
+  useEffect(() => {
+    if (!state) return;
+    const id = setInterval(() => {
+      void refresh();
+    }, 60_000);
+    return () => clearInterval(id);
+  }, [state]);
+
+  const refresh = useCallback(async () => {
+    try {
+      const result = await api.loadState();
+      setState("player" in result && result.player ? (result as GameState) : null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not load the save.");
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [cfg, result] = await Promise.all([api.config(), api.loadState()]);
+        if (cancelled) return;
+        setConfig(cfg);
+        setState("player" in result && result.player ? (result as GameState) : null);
+      } catch (e) {
+        if (!cancelled) setError(e instanceof ApiError ? e.message : "Could not reach the game server.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const wrap = useCallback(async (label: string, fn: () => Promise<GameState | void>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      const result = await fn();
+      if (result) setState(result);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That action did not complete.");
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const createCharacter = useCallback(
+    (input: Record<string, unknown>) =>
+      wrap("create", async () => {
+        const next = await api.createCharacter(input);
+        return next;
+      }),
+    [wrap],
+  );
+
+  const advanceTime = useCallback(
+    (days: number) => wrap("time", async () => (await api.advanceTime(days)).state),
+    [wrap],
+  );
+
+  const visit = useCallback(async (locationId: string) => {
+    setBusy("visit");
+    setError(null);
+    try {
+      const result = await api.visit(locationId);
+      setState(result.state);
+      return result.summary;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const eat = useCallback(async () => {
+    setBusy("eat");
+    setError(null);
+    try {
+      const result = await api.eat();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The meal did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const sleep = useCallback(async (place: "home" | "hotel", hours: number) => {
+    setBusy("sleep");
+    setError(null);
+    try {
+      const result = await api.sleep(place, hours);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Sleep did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const purchase = useCallback(
+    (businessId: string, category: string, quantity: number = 1) =>
+      wrap("purchase", async () => (await api.purchase(businessId, category, quantity)).state),
+    [wrap],
+  );
+
+  const transfer = useCallback(async (fromAccountId: string, toAccountId: string, amount: number) => {
+    setBusy("transfer");
+    setError(null);
+    try {
+      const result = await api.transfer(fromAccountId, toAccountId, amount);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The transfer did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const transferToPerson = useCallback(async (accountNumber: string, amount: number) => {
+    setBusy("send");
+    setError(null);
+    try {
+      const result = await api.transferToPerson(accountNumber, amount);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The transfer did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const requestLoan = useCallback(async (amount: number, termDays?: number) => {
+    setBusy("loan");
+    setError(null);
+    try {
+      const result = await api.requestLoan(amount, termDays);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The loan request did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const repayLoan = useCallback(async (loanId: string, mode: "installment" | "full" = "full") => {
+    setBusy("repay");
+    setError(null);
+    try {
+      const result = await api.repayLoan(loanId, mode);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The repayment did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const buyProperty = useCallback(async (propertyId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.buyProperty(propertyId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The purchase did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const sellProperty = useCallback(async (assetId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.sellProperty(assetId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The sale did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const upgradeProperty = useCallback(async (assetId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.upgradeProperty(assetId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The upgrade did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const payBill = useCallback(async (billId: string) => {
+    setBusy("bill");
+    setError(null);
+    try {
+      const result = await api.payBill(billId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The bill did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const trade = useCallback(async (ticker: string, side: "buy" | "sell", quantity: number) => {
+    setBusy("trade");
+    setError(null);
+    try {
+      const result = await api.trade(ticker, side, quantity);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The trade did not fill.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const buyTicket = useCallback(async (fixtureId: string) => {
+    setBusy("ticket");
+    setError(null);
+    try {
+      const result = await api.buyTicket(fixtureId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The ticket did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const sendMessage = useCallback(
+    (npcId: string, body: string, channel?: "phone" | "face_to_face") =>
+      wrap("message", async () => (await api.sendMessage(npcId, body, channel)).state),
+    [wrap],
+  );
+
+  const askForNumber = useCallback(async (npcId: string) => {
+    setBusy("number");
+    setError(null);
+    try {
+      const result = await api.askForNumber(npcId);
+      setState(result.state);
+      return { given: result.given, phone: result.phone, line: result.line };
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "You could not ask for the number.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const addContact = useCallback(async (number: string) => {
+    setBusy("contact");
+    setError(null);
+    try {
+      const result = await api.addContact(number);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That number did not connect.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const applyToJob = useCallback(async (vacancyId: string) => {
+    setBusy("apply");
+    setError(null);
+    try {
+      const result = await api.applyToJob(vacancyId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The application did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const submitInterview = useCallback(async (applicationId: string, answers: string[]) => {
+    setBusy("interview");
+    setError(null);
+    try {
+      const result = await api.submitInterview(applicationId, answers);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The interview did not submit.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const respondToOffer = useCallback(
+    async (applicationId: string, action: "accept" | "decline" | "negotiate") => {
+      setBusy("offer");
+      setError(null);
+      try {
+        const result = await api.respondToOffer(applicationId, action);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The offer response did not go through.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  const completeTask = useCallback(async (taskId: string, approach: "careful" | "fast" | "delegate" | "escalate") => {
+    setBusy("task");
+    setError(null);
+    try {
+      const result = await api.completeTask(taskId, approach);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The task did not close.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const hireStaff = useCallback(async (department: string) => {
+    setBusy("hire");
+    setError(null);
+    try {
+      const result = await api.hireStaff(department);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The hire did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const startProject = useCallback(async (templateId: string) => {
+    setBusy("project");
+    setError(null);
+    try {
+      const result = await api.startProject(templateId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The contract did not start.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const createPost = useCallback(async (body: string) => {
+    setBusy("post");
+    setError(null);
+    try {
+      const result = await api.createPost(body);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The post did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const toggleLike = useCallback(async (postId: string) => {
+    setError(null);
+    try {
+      const result = await api.toggleLike(postId);
+      setState(result.state);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The reaction did not save.");
+    }
+  }, []);
+
+  const markRead = useCallback(
+    (id?: string) => wrap("read", async () => (await api.markRead(id)).state),
+    [wrap],
+  );
+
+  const complainToHr = useCallback(async (topic?: string, detail?: string) => {
+    setBusy("hr");
+    setError(null);
+    try {
+      const result = await api.complainToHr(topic, detail);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The complaint did not send.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const completeOnboarding = useCallback(async () => {
+    setBusy("onboard");
+    setError(null);
+    try {
+      const result = await api.completeOnboarding();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Onboarding did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const replyMail = useCallback(async (notificationId: string, text: string) => {
+    setBusy("mail");
+    setError(null);
+    try {
+      const result = await api.replyMail(notificationId, text);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Reply did not send.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const requestReview = useCallback(async () => {
+    setBusy("review");
+    setError(null);
+    try {
+      const result = await api.requestReview();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The review did not save.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const conveneBoard = useCallback(async () => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.conveneBoard();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The meeting did not schedule.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const boardVote = useCallback(async (resolutionId: string, vote: string) => {
+    try {
+      const result = await api.boardVote(resolutionId, vote);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The vote did not save.");
+      return null;
+    }
+  }, []);
+
+  const pursueDeal = useCallback(async (dealId: string) => {
+    setBusy("deal");
+    setError(null);
+    try {
+      const result = await api.pursueDeal(dealId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The deal did not start.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const startTraining = useCallback(async (programId: string) => {
+    setBusy("train");
+    setError(null);
+    try {
+      const result = await api.startTraining(programId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The programme did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const startNewGame = useCallback(async () => {
+    resetPlayerKey();
+    setState(null);
+    await refresh();
+  }, [refresh]);
+
+  const value = useMemo<GameContextValue>(
+    () => ({
+      config,
+      state,
+      liveNow,
+      loading,
+      busy,
+      error,
+      offline,
+      clearError: () => setError(null),
+      refresh,
+      createCharacter,
+      advanceTime,
+      visit,
+      eat,
+      sleep,
+      purchase,
+      transfer,
+      transferToPerson,
+      requestLoan,
+      repayLoan,
+      buyProperty,
+      sellProperty,
+      upgradeProperty,
+      payBill,
+      trade,
+      buyTicket,
+      sendMessage,
+      askForNumber,
+      addContact,
+      applyToJob,
+      submitInterview,
+      respondToOffer,
+      completeTask,
+      hireStaff,
+      startProject,
+      createPost,
+      toggleLike,
+      markRead,
+      complainToHr,
+      completeOnboarding,
+      replyMail,
+      requestReview,
+      conveneBoard,
+      boardVote,
+      pursueDeal,
+      startTraining,
+      startNewGame,
+    }),
+    [
+      config,
+      state,
+      liveNow,
+      loading,
+      busy,
+      error,
+      offline,
+      refresh,
+      createCharacter,
+      advanceTime,
+      visit,
+      eat,
+      sleep,
+      purchase,
+      transfer,
+      transferToPerson,
+      requestLoan,
+      repayLoan,
+      buyProperty,
+      sellProperty,
+      upgradeProperty,
+      payBill,
+      trade,
+      buyTicket,
+      sendMessage,
+      askForNumber,
+      addContact,
+      applyToJob,
+      submitInterview,
+      respondToOffer,
+      completeTask,
+      hireStaff,
+      startProject,
+      createPost,
+      toggleLike,
+      markRead,
+      complainToHr,
+      requestReview,
+      conveneBoard,
+      boardVote,
+      pursueDeal,
+      startTraining,
+      startNewGame,
+    ],
+  );
+
+  return <GameContext.Provider value={value}>{children}</GameContext.Provider>;
+}
+
+export function useGame(): GameContextValue {
+  const ctx = useContext(GameContext);
+  if (!ctx) throw new Error("useGame must be used inside GameProvider");
+  return ctx;
+}
+
+export function useGameState(): GameState {
+  const { state } = useGame();
+  if (!state) throw new Error("No active save");
+  return state;
+}

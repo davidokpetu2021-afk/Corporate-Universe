@@ -1,0 +1,547 @@
+// Relational persistence for THE CORPORATE UNIVERSE.
+// Uses the SQLite engine that ships with Node, so there is no native build step.
+import { DatabaseSync } from "node:sqlite";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+const DB_PATH = resolve(process.env.DB_PATH ?? "server/data/corporate-universe.db");
+mkdirSync(dirname(DB_PATH), { recursive: true });
+
+export const db = new DatabaseSync(DB_PATH);
+db.exec("PRAGMA journal_mode = WAL;");
+db.exec("PRAGMA foreign_keys = ON;");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS players (
+  id TEXT PRIMARY KEY,
+  player_key TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS saves (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  world_id TEXT NOT NULL,
+  now TEXT NOT NULL,
+  day INTEGER NOT NULL DEFAULT 1,
+  objective TEXT NOT NULL,
+  settings TEXT NOT NULL DEFAULT '{}',
+  save_version INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS characters (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  first_name TEXT NOT NULL,
+  surname TEXT NOT NULL,
+  preferred_name TEXT,
+  age INTEGER NOT NULL,
+  background TEXT NOT NULL,
+  personality TEXT NOT NULL,
+  start_path TEXT NOT NULL,
+  face TEXT NOT NULL,
+  skin_tone TEXT NOT NULL,
+  hair TEXT NOT NULL,
+  attire TEXT NOT NULL,
+  intelligence INTEGER NOT NULL,
+  communication INTEGER NOT NULL,
+  leadership INTEGER NOT NULL,
+  negotiation INTEGER NOT NULL,
+  creativity INTEGER NOT NULL,
+  networking INTEGER NOT NULL,
+  discipline INTEGER NOT NULL,
+  professionalism INTEGER NOT NULL,
+  location_id TEXT NOT NULL,
+  xp INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  industry TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  valuation REAL NOT NULL,
+  cash REAL NOT NULL,
+  debt REAL NOT NULL,
+  reputation INTEGER NOT NULL,
+  headquarters TEXT NOT NULL,
+  founded_year INTEGER NOT NULL,
+  employees INTEGER NOT NULL,
+  player_owned INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS businesses (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  centre_id TEXT NOT NULL,
+  owner_npc_id TEXT,
+  employee_ids TEXT NOT NULL DEFAULT '[]',
+  opening_hours TEXT NOT NULL,
+  rest_day INTEGER,
+  holiday_open INTEGER NOT NULL DEFAULT 0,
+  inventory TEXT NOT NULL DEFAULT '[]',
+  condition TEXT NOT NULL DEFAULT 'healthy',
+  reputation INTEGER NOT NULL DEFAULT 50,
+  revenue REAL NOT NULL DEFAULT 0,
+  expenses REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active'
+);
+
+CREATE TABLE IF NOT EXISTS employments (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  person_id TEXT NOT NULL,
+  person_kind TEXT NOT NULL,
+  role TEXT NOT NULL,
+  department TEXT NOT NULL,
+  salary REAL NOT NULL,
+  start_date TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'probation'
+);
+
+CREATE TABLE IF NOT EXISTS npcs (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  company_id TEXT,
+  age INTEGER NOT NULL,
+  personality TEXT NOT NULL,
+  bio TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  knowledge_scope TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS relationships (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  trust INTEGER NOT NULL,
+  respect INTEGER NOT NULL,
+  loyalty INTEGER NOT NULL,
+  affection INTEGER NOT NULL,
+  fear INTEGER NOT NULL,
+  rivalry INTEGER NOT NULL,
+  influence INTEGER NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (player_id, npc_id)
+);
+
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'NGN',
+  credit_limit REAL NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES ledger_accounts(id),
+  amount REAL NOT NULL,
+  currency TEXT NOT NULL,
+  type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  reference TEXT NOT NULL,
+  idempotency_key TEXT UNIQUE,
+  timestamp TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'posted'
+);
+
+CREATE TABLE IF NOT EXISTS shareholdings (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  shareholder_id TEXT NOT NULL,
+  share_class TEXT NOT NULL DEFAULT 'ordinary',
+  quantity INTEGER NOT NULL,
+  pct REAL NOT NULL,
+  voting_rights INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS calendar_events (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  deadline TEXT,
+  location_id TEXT,
+  status TEXT NOT NULL DEFAULT 'scheduled'
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  app TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  event_id TEXT,
+  read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS game_events (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  type TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  source TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'player',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS posts (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL,
+  body TEXT NOT NULL,
+  source_event_id TEXT,
+  likes INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS post_likes (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (player_id, post_id)
+);
+
+CREATE TABLE IF NOT EXISTS vacancies (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  title TEXT NOT NULL,
+  department TEXT NOT NULL,
+  salary_min REAL NOT NULL,
+  salary_max REAL NOT NULL,
+  requirements TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  level INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  posted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS applications (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  vacancy_id TEXT NOT NULL REFERENCES vacancies(id),
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  status TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  sender TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS memories (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  event_id TEXT,
+  memory_type TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  importance INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_tasks (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  company_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  department TEXT NOT NULL,
+  difficulty INTEGER NOT NULL DEFAULT 1,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  estimate_minutes INTEGER NOT NULL DEFAULT 60,
+  status TEXT NOT NULL DEFAULT 'open',
+  due_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT,
+  approach TEXT,
+  score INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS performance_reviews (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS company_departments (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  headcount INTEGER NOT NULL DEFAULT 0,
+  salary REAL NOT NULL DEFAULT 0,
+  UNIQUE (company_id, name)
+);
+
+CREATE TABLE IF NOT EXISTS company_projects (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id),
+  name TEXT NOT NULL,
+  department TEXT NOT NULL,
+  cost REAL NOT NULL,
+  payout REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  started_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  completed_at TEXT,
+  result TEXT
+);
+`);
+
+// Small forward-only migrations for saves created by earlier builds.
+function ensureColumn(table: string, column: string, definition: string) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+ensureColumn("messages", "meta", "TEXT");
+ensureColumn("messages", "channel", "TEXT NOT NULL DEFAULT 'phone'");
+ensureColumn("saves", "last_seen_at", "TEXT");
+ensureColumn("applications", "interview_at", "TEXT");
+ensureColumn("applications", "interviewer_id", "TEXT");
+ensureColumn("applications", "fit_score", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("applications", "offer_salary", "REAL");
+ensureColumn("applications", "offer_expires_at", "TEXT");
+ensureColumn("applications", "answers", "TEXT");
+ensureColumn("applications", "negotiated", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("applications", "updated_at", "TEXT");
+ensureColumn("applications", "rejection_stage", "TEXT");
+ensureColumn("employments", "performance", "INTEGER NOT NULL DEFAULT 50");
+ensureColumn("employments", "last_review_at", "TEXT");
+ensureColumn("employments", "access_card", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("employments", "onboarding_completed_at", "TEXT");
+ensureColumn("work_tasks", "score", "INTEGER");
+ensureColumn("work_tasks", "priority", "TEXT NOT NULL DEFAULT 'normal'");
+ensureColumn("work_tasks", "estimate_minutes", "INTEGER NOT NULL DEFAULT 60");
+ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
+ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
+ensureColumn("relationships", "stage", "TEXT NOT NULL DEFAULT 'stranger'");
+ensureColumn("relationships", "last_npc_message_at", "TEXT");
+ensureColumn("relationships", "phone_shared", "INTEGER NOT NULL DEFAULT 0");
+// Close circle already has your number in their phone.
+db.prepare("UPDATE relationships SET phone_shared = 1 WHERE phone_shared = 0 AND kind IN ('friend','partner','spouse','family','mother','father','sibling')").run();
+ensureColumn("characters", "energy", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("characters", "hunger", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("characters", "food", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("characters", "home_neighbourhood", "TEXT NOT NULL DEFAULT 'new-market-gardens'");
+ensureColumn("npcs", "neighbourhood_id", "TEXT NOT NULL DEFAULT 'new-market-gardens'");
+ensureColumn("npcs", "school_id", "TEXT");
+ensureColumn("npcs", "education_level", "TEXT");
+ensureColumn("npcs", "health_facility_id", "TEXT");
+ensureColumn("npcs", "health_status", "TEXT NOT NULL DEFAULT 'healthy'");
+ensureColumn("npcs", "religion", "TEXT");
+ensureColumn("npcs", "religious_institution_id", "TEXT");
+ensureColumn("npcs", "sport_facility_id", "TEXT");
+ensureColumn("npcs", "sport_interest", "TEXT");
+ensureColumn("npcs", "civic_institution_id", "TEXT");
+ensureColumn("npcs", "corporate_location_id", "TEXT");
+// Each person carries their own routine and sleep window on their row.
+ensureColumn("npcs", "routine_kind", "TEXT");
+ensureColumn("npcs", "shift_start", "INTEGER");
+ensureColumn("npcs", "shift_end", "INTEGER");
+ensureColumn("npcs", "sleep_start", "INTEGER");
+ensureColumn("npcs", "sleep_end", "INTEGER");
+
+// businesses: older volumes predate the business-hours and stock columns.
+ensureColumn("businesses", "owner_npc_id", "TEXT");
+ensureColumn("businesses", "employee_ids", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("businesses", "opening_hours", "TEXT NOT NULL DEFAULT '10:00-21:00'");
+ensureColumn("businesses", "rest_day", "INTEGER");
+ensureColumn("businesses", "holiday_open", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("businesses", "inventory", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("businesses", "condition", "TEXT NOT NULL DEFAULT 'healthy'");
+ensureColumn("businesses", "reputation", "INTEGER NOT NULL DEFAULT 50");
+ensureColumn("businesses", "revenue", "REAL NOT NULL DEFAULT 0");
+ensureColumn("businesses", "expenses", "REAL NOT NULL DEFAULT 0");
+ensureColumn("businesses", "status", "TEXT NOT NULL DEFAULT 'active'");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS player_assets (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  property_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  value REAL NOT NULL,
+  monthly_income REAL NOT NULL DEFAULT 0,
+  monthly_upkeep REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'owned',
+  acquired_at TEXT NOT NULL,
+  note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS loans (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  amount REAL NOT NULL,
+  interest_rate REAL NOT NULL DEFAULT 0.12,
+  term_days INTEGER NOT NULL DEFAULT 90,
+  disbursed_at TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  repaid_at TEXT
+);
+`);
+
+// Loans now wait for a review. People and accounts get their own numbers.
+ensureColumn("loans", "review_at", "TEXT");
+ensureColumn("loans", "decision_note", "TEXT");
+ensureColumn("loans", "score", "INTEGER");
+ensureColumn("loans", "salary_income", "REAL");
+ensureColumn("loans", "penalty", "REAL NOT NULL DEFAULT 0");
+ensureColumn("loans", "reminder_flags", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("loans", "paid", "REAL NOT NULL DEFAULT 0");
+ensureColumn("loans", "installment", "REAL");
+ensureColumn("loans", "next_due_at", "TEXT");
+ensureColumn("player_assets", "level", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("characters", "birth_year", "INTEGER");
+ensureColumn("ledger_accounts", "account_number", "TEXT");
+ensureColumn("messages", "deliver_at", "TEXT");
+ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("characters", "jail_until", "TEXT");
+ensureColumn("characters", "jail_reason", "TEXT");
+
+// Bills, skills and share trades the phone apps read and write.
+db.exec(`
+CREATE TABLE IF NOT EXISTS player_bills (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  amount REAL NOT NULL,
+  period TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unpaid',
+  paid_at TEXT,
+  note TEXT,
+  UNIQUE (player_id, kind, period)
+);
+
+CREATE TABLE IF NOT EXISTS player_skills (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  skill TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 30,
+  uses INTEGER NOT NULL DEFAULT 0,
+  last_used_at TEXT NOT NULL,
+  PRIMARY KEY (player_id, skill)
+);
+
+CREATE TABLE IF NOT EXISTS player_trades (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  ticker TEXT NOT NULL,
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  avg_price REAL NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (player_id, ticker)
+);
+
+CREATE TABLE IF NOT EXISTS pending_replies (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  body TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'phone',
+  created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_try_at TEXT,
+  UNIQUE (player_id, npc_id, body, created_at)
+);
+
+CREATE TABLE IF NOT EXISTS pending_hr_complaints (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  topic TEXT NOT NULL DEFAULT 'general',
+  detail TEXT,
+  created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_try_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'
+);
+
+CREATE TABLE IF NOT EXISTS pending_trainings (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  program_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  boost TEXT NOT NULL,
+  apply_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TEXT NOT NULL
+);
+`);
+
+export function resetPlayerData(playerId: string) {
+  const tables = [
+    "pending_replies",
+    "pending_hr_complaints",
+    "pending_trainings",
+    "messages",
+    "memories",
+    "work_tasks",
+    "performance_reviews",
+    "post_likes",
+    "posts",
+    "game_events",
+    "notifications",
+    "calendar_events",
+    "applications",
+    "transactions",
+    "ledger_accounts",
+    "relationships",
+    "employments",
+    "shareholdings",
+    "player_assets",
+    "player_bills",
+    "player_skills",
+    "player_trades",
+    "loans",
+    "saves",
+    "characters",
+  ];
+  for (const t of tables) {
+    try {
+      db.prepare(`DELETE FROM ${t} WHERE player_id = ?`).run(playerId);
+    } catch {
+      // table may not have a player_id column (shareholdings)
+    }
+  }
+  db.prepare("DELETE FROM players WHERE id = ?").run(playerId);
+}

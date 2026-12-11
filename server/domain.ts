@@ -1,0 +1,5839 @@
+import { randomUUID } from "node:crypto";
+import { db } from "./db.ts";
+import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
+import {
+  buildInterviewQuestions,
+  negotiationSucceeds,
+  offerSalary,
+  publicQuestions,
+  screenApplication,
+  scoreInterview,
+  type InterviewQuestion,
+  type VacancyInfo,
+} from "./careers.ts";
+import {
+  aiEnabled,
+  generateMailReplySuggestions,
+  generateNpcReply,
+  generateSuggestions,
+  scriptedReply,
+  takeAiBudget,
+  takeSuggestionBudget,
+  type AiContext,
+  type ProposedAction,
+} from "./ai.ts";
+import {
+  ALLOCATION_POINTS,
+  ATTRIBUTE_KEYS,
+  BACKGROUNDS,
+  BASE_ATTRIBUTE,
+  BUSINESSES,
+  COMPANIES,
+  DISTRICTS,
+  districtTravelMinutes,
+  LOCATIONS,
+  NEIGHBOURHOODS,
+  NPCS,
+  EXTRA_NPCS,
+  NPC_ROUTINES,
+  type NpcRoutineKind,
+  SCHOOLS,
+  HEALTH_FACILITIES,
+  RELIGIOUS_INSTITUTIONS,
+  SPORT_FACILITIES,
+  CIVIC_INSTITUTIONS,
+  CORPORATE_LOCATIONS,
+  PERSONALITIES,
+  PROPERTY_CATALOGUE,
+  START_TIME,
+  VACANCIES,
+  WORLD_ID,
+  locationOpenAt,
+  pathById,
+  type AttributeKey,
+} from "./world.ts";
+
+const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
+
+export function pruneInPersonMessages(playerId: string, now: string) {
+  const cutoffMs = Date.parse(now) - 24 * 3600_000;
+  if (!Number.isFinite(cutoffMs)) return;
+  run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, new Date(cutoffMs).toISOString());
+}
+
+export class GameError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const nowIso = () => new Date().toISOString();
+const clamp = (v: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, Math.round(v)));
+function computeRelationshipStage(trust: number, affection: number, loyalty: number, fear: number, kind?: string | null) {
+  const k = String(kind ?? "").toLowerCase();
+  if (k === "spouse" || k === "wife" || k === "husband" || k === "partner" || k === "family" || k === "mother" || k === "father" || k === "sibling" || k === "friend") {
+    return trust >= 30 ? "close" : "familiar";
+  }
+  if (trust >= 60 && (affection >= 40 || loyalty >= 40) && fear < 30) return "close";
+  if (trust >= 40) return "familiar";
+  if (trust >= 20) return "acquaintance";
+  return "stranger";
+}
+const addHours = (iso: string, hours: number) =>
+  new Date(Date.parse(iso) + hours * 3600_000).toISOString();
+const dateLabel = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+function periodOfDay(hour: number): string {
+  if (hour < 5) return "late night";
+  if (hour < 9) return "early morning";
+  if (hour < 12) return "late morning";
+  if (hour < 14) return "midday";
+  if (hour < 17) return "afternoon";
+  if (hour < 20) return "evening";
+  return "night";
+}
+
+function locationName(id: unknown): string {
+  return LOCATIONS.find((l) => l.id === id)?.name ?? "the city";
+}
+
+// ---------------------------------------------------------------------------
+// Standing, phone numbers and contacts
+// ---------------------------------------------------------------------------
+
+/** Job level from the role title. Used for who will speak to whom. */
+export function npcRank(role: unknown): number {
+  const r = String(role ?? "").toLowerCase();
+  if (/chief executive|managing director|\bceo\b|chair(man|person)?|founder|owner/.test(r)) return 10;
+  if (/head of|^director|director of|general manager|principal\b|partner\b/.test(r)) return 8;
+  if (/senior manager|manager|supervisor|team lead|^lead\b|chief /.test(r)) return 6;
+  if (/senior|officer|analyst|engineer|accountant|nurse|teacher|doctor|architect|controller|specialist|consultant|coordinator/.test(r)) return 4;
+  if (/junior|assistant|trainee|intern|clerk|apprentice|attendant|driver|cleaner|janitor|security|guard|vendor|porter|cook|waiter/.test(r)) return 2;
+  return 3;
+}
+
+/** The player's level from their current role, or 1 when out of work. */
+export function playerRank(playerId: string): number {
+  const employment = one(
+    `SELECT role FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('probation','active')
+     ORDER BY start_date DESC LIMIT 1`,
+    playerId,
+  );
+  return employment ? npcRank(employment.role) : 1;
+}
+
+/** An 8-digit phone number that stays tied to the NPC id. */
+export function phoneForNpc(npcId: string): string {
+  let hash = 2166136261;
+  for (const ch of npcId) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return String(10_000_000 + (hash % 90_000_000));
+}
+
+export function formatPhone(digits: string): string {
+  return `${digits.slice(0, 4)} ${digits.slice(4)}`;
+}
+
+/** A stable 10-digit bank account number for a person or an account. */
+export function accountNumberFor(seed: string): string {
+  let hash = 5381;
+  for (const ch of `acct:${seed}`) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 33) >>> 0;
+  }
+  return String(2_000_000_000 + (hash % 7_999_999_999));
+}
+
+export function formatAccount(number: unknown): string {
+  const digits = String(number ?? "").replace(/\D/g, "");
+  return digits.length === 10 ? `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}` : digits;
+}
+
+/** Age in the current game year. The character grows one year with each story year. */
+export function characterAge(character: Row, iso: string): number {
+  const startYear = Number(String(START_TIME).slice(0, 4)) || 2026;
+  const base = Number(character.age) || 30;
+  const birth = character.birth_year ? Number(character.birth_year) : startYear - base;
+  const year = new Date(iso).getUTCFullYear();
+  return Number.isFinite(year) ? year - birth : base;
+}
+
+/** Ask a person, face to face, for their number. Senior people refuse. */
+export function askForNumber(playerId: string, npcId: unknown) {
+  if (typeof npcId !== "string") throw new GameError("Choose a person.");
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Person not found.", 404);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  if (npcLocationAt(npc, now) !== character.location_id) {
+    throw new GameError(`${npc.name} is not here. You can only ask in person.`);
+  }
+
+  // Background people never hand out a number. They do not want the call.
+  if (Number(npc.extra ?? 0) === 1) {
+    const lines = ["No. I do not give my number to strangers.", "Why would I give you my number?", "Not happening. Ask around."];
+    const line = lines[npcSeed(String(npc.id)) % lines.length];
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+      randomUUID(),
+      playerId,
+      npcId,
+      line,
+      now,
+    );
+    return { given: false, phone: null, line };
+  }
+
+  const mine = playerRank(playerId);
+  const theirs = npcRank(npc.role);
+  if (theirs >= 9 || theirs > mine) {
+    const line = "I keep this line for people I answer to. Ask me again when your role carries more weight.";
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+      randomUUID(),
+      playerId,
+      npcId,
+      line,
+      now,
+    );
+    return { given: false, phone: null, line };
+  }
+
+  run("UPDATE relationships SET phone_shared = 1, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, npcId);
+  const phone = phoneForNpc(npc.id as string);
+  const line = `You can reach me on ${formatPhone(phone)}. Keep it to working hours.`;
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+    randomUUID(),
+    playerId,
+    npcId,
+    line,
+    now,
+  );
+  return { given: true, phone, line };
+}
+
+/** Add a contact from an 8-digit number. Opens their message account. */
+export function addContactByNumber(playerId: string, rawNumber: unknown) {
+  tickPlayerTime(playerId);
+  const digits = String(rawNumber ?? "").replace(/\D/g, "");
+  if (digits.length !== 8) throw new GameError("Enter the 8-digit number.");
+  const npc = NPCS.find((n) => phoneForNpc(n.id) === digits);
+  if (!npc) throw new GameError("No account uses that number.");
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npc.id);
+  if (!relationship) throw new GameError("No account uses that number.");
+  if (npcRank(npc.role) > playerRank(playerId)) {
+    throw new GameError(`${npc.name} keeps this line private. You need more standing before they take your call.`);
+  }
+  run("UPDATE relationships SET phone_shared = 1, updated_at = ? WHERE player_id = ? AND npc_id = ?", new Date().toISOString(), playerId, npc.id);
+  return { npcId: npc.id, name: npc.name, phone: digits, message: `${npc.name} is now in your contacts.` };
+}
+
+// Transport fare by district distance, per the city geography spec (paid transport,
+// longer journeys and route changes cost more).
+const RENT_BY_BAND: Record<string, number> = {
+  premium: 150000,
+  high: 120000,
+  mid: 85000,
+  low: 50000,
+};
+
+function rentForNeighbourhood(id: unknown): { amount: number; name: string } {
+  const n = NEIGHBOURHOODS.find((x) => x.id === id);
+  const band = n?.rentBand ?? "mid";
+  return { amount: RENT_BY_BAND[band] ?? 85000, name: n?.name ?? "Palm Heights" };
+}
+
+function districtOf(locationId: unknown): string | null {
+  const loc = LOCATIONS.find((l) => l.id === locationId);
+  return loc?.districtId ?? null;
+}
+function weatherFactor(iso?: string): number {
+  if (!iso) return 1;
+  const w = weatherFor(iso);
+  let factor = 1;
+  if (w.current.rain >= 70) factor *= 1.25;
+  else if (w.current.rain >= 40) factor *= 1.1;
+  if (w.current.high >= 33) factor *= 1.08;
+  return factor;
+}
+
+function transportFare(fromId: unknown, toId: unknown, iso?: string): number {
+  if (!fromId || fromId === toId) return 0;
+  const fromDistrict = districtOf(fromId);
+  const toDistrict = districtOf(toId);
+  const base = !fromDistrict || !toDistrict || fromDistrict === toDistrict
+    ? 1500
+    : 2000 + Math.abs(DISTRICTS.findIndex((d) => d.id === fromDistrict) - DISTRICTS.findIndex((d) => d.id === toDistrict)) * 800;
+  // The storyline cost index touches fares, meals, rent and shop prices.
+  // Weather also moves travel cost: rain and heat slow the roads.
+  return iso ? Math.round(base * storyEffect(iso).cost * weatherFactor(iso)) : base;
+}
+
+// ---------------------------------------------------------------------------
+// NPC routine model (Population & Routines spec)
+// ---------------------------------------------------------------------------
+// Public holidays in Lekota (fictional calendar, kept minimal and stable).
+export const PUBLIC_HOLIDAYS = new Set([
+  "2026-01-01", "2026-03-06", "2026-05-01", "2026-05-29", "2026-06-12",
+  "2026-10-01", "2026-12-25", "2026-12-26",
+]);
+
+function isHoliday(iso: string): boolean {
+  return PUBLIC_HOLIDAYS.has(iso.slice(0, 10));
+}
+
+// Stable per-NPC seed so variation is deterministic rather than jittery.
+function unitSeed(text: string): number {
+  return (npcSeed(text) % 1000) / 1000;
+}
+
+function npcSeed(npcId: string): number {
+  let h = 0;
+  for (let i = 0; i < npcId.length; i++) h = (h * 31 + npcId.charCodeAt(i)) >>> 0;
+  return h;
+}
+
+// Per-location opening hours. Each place uses its own schedule (see world.ts).
+function locationOpen(locationId: string, date: Date): boolean {
+  return locationOpenAt(locationId, date.toISOString(), PUBLIC_HOLIDAYS.has(date.toISOString().slice(0, 10)));
+}
+
+// Classify an NPC's routine kind from their role.
+function nearbyParkFor(npc: Row): string {
+  const nb = String(npc.neighbourhood_id ?? "");
+  const map: Record<string, string> = {
+    "cedar-heights": "cedar-green-park",
+    "palm-grove-estate": "palm-grove-family-park",
+    "unity-park": "unity-community-park",
+    "new-market-gardens": "new-market-pocket-gardens",
+    "railway-quarters": "railway-recreation-ground",
+    "riverside-community": "riverside-community-green",
+  };
+  return map[nb] ?? "unity-community-park";
+}
+
+/** Match a job title to a routine. Bare words that belong to many jobs, such
+ * as "secretary" or "health", are not used. They once sent office staff to a
+ * church and office receptionists to a hospital. */
+function roleRoutineKind(role: string): NpcRoutineKind | null {
+  if (/police|firefighter|fire service|sanitation|public works|city hall|administrative officer|environmental services|licensing|registry|civic/.test(role)) return "civic";
+  if (/stadium|coach|fitness|groundskeeper|sports ground|sports/.test(role)) return "sports";
+  if (/pastor|imam|muezzin|church|mosque|parish|chapel|chaplain/.test(role)) return "religious";
+  if (/doctor|nurse|midwife|pharmacist|ambulance|paramedic|hospital|clinic|health centre|healthcare|primary care/.test(role)) return "medical";
+  if (/student|pupil/.test(role)) return "student";
+  if (/teacher|lecturer|instructor|tutor/.test(role)) return "teacher";
+  if (/security|guard|driver|transport|hospitality|cleaner|porter/.test(role)) return "shift";
+  if (/shop|retail|store|cashier|supplier|category manager|market trader|supermarket/.test(role)) return "retail";
+  if (/founder|consultant|freelance|designer|talent|self-employed|artist/.test(role)) return "flexible";
+  if (/unemployed|job seeker|retired/.test(role)) return "home";
+  return null;
+}
+
+/** Last resort: the kind of place itself. Stops a nameless role from being
+ * parked in the wrong building. */
+function locationRoutineKind(locationId: string): NpcRoutineKind | null {
+  const id = locationId.toLowerCase();
+  if (/church|mosque|parish|chapel/.test(id)) return "religious";
+  if (/hospital|clinic|pharmacy|health/.test(id)) return "medical";
+  if (/stadium|sports|fitness|recreation-ground/.test(id)) return "sports";
+  if (/academy|school|college|institute|primary|secondary/.test(id)) return "teacher";
+  if (/police|fire|city-hall|public-works|environmental/.test(id)) return "civic";
+  if (/market-row|shop|retail|mall/.test(id)) return "retail";
+  return null;
+}
+
+function npcRoutineKind(npc: Row): NpcRoutineKind {
+  // Relationship rows carry the NPC id in npc_id and their own id in id.
+  const audited = NPC_ROUTINES[npcKey(npc)];
+  if (audited) return audited.kind;
+  const role = String(npc.role ?? "").toLowerCase();
+  return roleRoutineKind(role) ?? locationRoutineKind(String(npc.location_id ?? "")) ?? "office";
+}
+
+// Home location for every resident (residential district).
+const HOME_LOCATION = "palm-heights";
+
+function parseHours(h: string): { open: number; close: number } {
+  const [o, c] = h.split("-");
+  const toMin = (t: string) => {
+    const [hh, mm] = t.split(":").map(Number);
+    return hh * 60 + mm;
+  };
+  return { open: toMin(o), close: toMin(c) };
+}
+
+function businessOpen(b: any, iso: string): boolean {
+  const date = new Date(iso);
+  const day = date.getUTCDay();
+  const holiday = isHoliday(iso);
+  if (b.rest_day !== null && b.rest_day === day) return false;
+  if (holiday && !b.holiday_open) return false;
+  if (b.condition === "suspended" || b.condition === "closed") return false;
+  const mins = date.getUTCHours() * 60 + date.getUTCMinutes();
+  const { open, close } = parseHours(b.opening_hours);
+  return mins >= open && mins < close;
+}
+
+// Determine where an NPC is and what they are doing at a given game time.
+const ROUTINE_KINDS = new Set([
+  "office",
+  "shift",
+  "retail",
+  "flexible",
+  "home",
+  "student",
+  "teacher",
+  "medical",
+  "religious",
+  "sports",
+  "civic",
+]);
+
+/** The real NPC id. Relationship rows keep it in npc_id. */
+function npcKey(npc: Row): string {
+  return String(npc.npc_id ?? npc.id ?? "");
+}
+
+/** The routine stored on the NPC row wins. Role text is only the fallback. */
+function routineKindOf(npc: Row): string {
+  const stored = String(npc.routine_kind ?? "");
+  return ROUTINE_KINDS.has(stored) ? stored : npcRoutineKind(npc);
+}
+
+function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
+  const date = new Date(iso);
+  const hour = date.getUTCHours();
+  const minute = date.getUTCMinutes();
+  const day = date.getUTCDay();
+  const weekend = day === 0 || day === 6;
+  const holiday = isHoliday(iso);
+  const id = npcKey(npc);
+  const baseWork = NPC_ROUTINES[id]?.work ?? ((npc.location_id as string) || "vault-quarter");
+  const seed = npcSeed(id);
+  const kind = routineKindOf(npc);
+  const variation = seed % 21; // 0..20 minutes
+
+  // Shift workers use the start and end hours stored on their row.
+  if (kind === "shift") {
+    const start = Number(npc.shift_start ?? 6);
+    const end = Number(npc.shift_end ?? 14);
+    const onShift = start < end ? hour >= start && hour < end : hour >= start || hour < end;
+    const label = start === 22 ? "night shift" : start === 14 ? "evening shift" : "day shift";
+    if (onShift) return { location: baseWork, activity: `on duty (${label})` };
+    const beforeShift = ((start - hour + 24) % 24) <= 1;
+    if (beforeShift) return { location: HOME_LOCATION, activity: `getting ready for ${label}` };
+    return { location: HOME_LOCATION, activity: "off duty" };
+  }
+
+  // Retail / market: open daily with shorter weekend hours.
+  if (kind === "retail") {
+    const openHour = weekend ? 10 : 9;
+    const closeHour = weekend ? 17 : 20;
+    if (hour >= openHour && hour < closeHour && locationOpen(baseWork, date)) {
+      if (hour === 12) return { location: baseWork, activity: "lunch break" };
+      return { location: baseWork, activity: "working" };
+    }
+    if (hour >= openHour - 1 && hour < openHour) return { location: HOME_LOCATION, activity: "commuting to work" };
+    if (hour >= closeHour && hour < closeHour + 1) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: weekend ? "weekend off" : "off duty" };
+  }
+
+  // Flexible / self-employed: loose hours, errands midday.
+  if (kind === "flexible") {
+    if (weekend || holiday) {
+      // Leisure / social on weekends.
+      if (hour >= 10 && hour < 13) return { location: "market-row", activity: "weekend errands" };
+      if (hour >= 14 && hour < 18) return { location: "summit-centre", activity: "networking" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    if (hour >= 9 && hour < 12) return { location: baseWork, activity: "working" };
+    if (hour >= 12 && hour < 13) return { location: "market-row", activity: "lunch / errands" };
+    if (hour >= 13 && hour < 17) return { location: baseWork, activity: "working" };
+    if (hour >= 8 && hour < 9) return { location: HOME_LOCATION, activity: "getting ready" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Home-bound (unemployed / retired): errands, social, rest.
+  if (kind === "home") {
+    if (hour >= 9 && hour < 11) return { location: "market-row", activity: "errands" };
+    if (hour >= 11 && hour < 13) return { location: "palm-heights", activity: "at home" };
+    if (hour >= 14 && hour < 16) return { location: "summit-centre", activity: "community activity" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Students.
+  if (kind === "student") {
+    if (weekend || holiday) {
+      if (hour >= 10 && hour < 13) return { location: nearbyParkFor(npc), activity: "study group / sport" };
+      if (hour >= 14 && hour < 17) return { location: "market-row", activity: "errands with friends" };
+      return { location: HOME_LOCATION, activity: holiday ? "school holiday" : "weekend" };
+    }
+    // Weekday school day
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting to school" };
+    if (hour >= 8 && hour < 10) return { location: baseWork, activity: "morning lessons" };
+    if (hour >= 10 && hour < 10.5) return { location: baseWork, activity: "break" };
+    if (hour >= 10.5 && hour < 12.5) return { location: baseWork, activity: "lessons" };
+    if (hour >= 12.5 && hour < 13.5) return { location: baseWork, activity: "lunch" };
+    if (hour >= 13.5 && hour < 15) return { location: baseWork, activity: "afternoon lessons" };
+    if (hour === 15) return { location: HOME_LOCATION, activity: "commuting home" };
+    if (hour >= 15 && hour < 18) return { location: HOME_LOCATION, activity: "homework / study" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Teachers / lecturers / instructors.
+  if (kind === "teacher") {
+    if (weekend || holiday) {
+      if (hour >= 9 && hour < 12) return { location: HOME_LOCATION, activity: "lesson preparation" };
+      return { location: HOME_LOCATION, activity: holiday ? "school holiday" : "weekend" };
+    }
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting to school" };
+    if (hour >= 8 && hour < 10) return { location: baseWork, activity: "teaching" };
+    if (hour >= 10 && hour < 10.5) return { location: baseWork, activity: "break duty" };
+    if (hour >= 10.5 && hour < 12.5) return { location: baseWork, activity: "teaching" };
+    if (hour >= 12.5 && hour < 13.5) return { location: baseWork, activity: "lunch / marking" };
+    if (hour >= 13.5 && hour < 15.5) return { location: baseWork, activity: "teaching / admin" };
+    if (hour >= 15.5 && hour < 16.5) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Medical staff.
+  if (kind === "medical") {
+    const isPharmacy = /pharmacist/.test(String(npc.role ?? "").toLowerCase());
+    const isAmbulance = /ambulance/.test(String(npc.role ?? "").toLowerCase());
+    if (isAmbulance) {
+      // On-call rotating shifts
+      if (hour >= 7 && hour < 19) return { location: baseWork, activity: "on duty / on call" };
+      return { location: HOME_LOCATION, activity: "off duty" };
+    }
+    if (isPharmacy) {
+      if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+      if (hour >= 8 && hour < 21) return { location: baseWork, activity: "dispensing" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    // Hospital/clinic staff
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 13) return { location: baseWork, activity: "consultations" };
+    if (hour >= 13 && hour < 14) return { location: baseWork, activity: "lunch" };
+    if (hour >= 14 && hour < 17) return { location: baseWork, activity: "rounds / admin" };
+    if (hour >= 17 && hour < 18) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Religious staff.
+  if (kind === "religious") {
+    const isMosque = /mosque|imam|muezzin/.test(String(npc.role ?? "").toLowerCase());
+    if (isMosque) {
+      // Daily prayers; Jumu'ah Friday midday
+      if (hour >= 4 && hour < 5) return { location: baseWork, activity: "preparing prayer" };
+      if (hour >= 5 && hour < 6) return { location: baseWork, activity: "Fajr prayer" };
+      if (hour >= 12 && hour < 13) return { location: baseWork, activity: "Dhuhr / Jumu'ah" };
+      if (hour >= 15 && hour < 16) return { location: baseWork, activity: "Asr prayer" };
+      if (hour >= 18 && hour < 19) return { location: baseWork, activity: "Maghrib prayer" };
+      if (hour >= 20 && hour < 21) return { location: baseWork, activity: "Isha prayer" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    // Church staff
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 13) return { location: baseWork, activity: "service / administration" };
+    if (hour >= 13 && hour < 14) return { location: baseWork, activity: "lunch / fellowship" };
+    if (hour >= 14 && hour < 16) return { location: baseWork, activity: "administration" };
+    if (hour >= 16 && hour < 17) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Sports staff.
+  if (kind === "sports") {
+    const isGrounds = /groundskeeper/.test(String(npc.role ?? "").toLowerCase());
+    if (isGrounds) {
+      if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+      if (hour >= 7 && hour < 17) return { location: baseWork, activity: "pitch maintenance" };
+      return { location: HOME_LOCATION, activity: "at home" };
+    }
+    if (hour >= 6 && hour < 7) return { location: HOME_LOCATION, activity: "getting ready" };
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 12) return { location: baseWork, activity: "training / admin" };
+    if (hour >= 12 && hour < 13) return { location: baseWork, activity: "lunch" };
+    if (hour >= 13 && hour < 17) return { location: baseWork, activity: "sessions / events" };
+    if (hour >= 17 && hour < 18) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Civic staff.
+  if (kind === "civic") {
+    const role = String(npc.role ?? "").toLowerCase();
+    const isEmergency = /police|firefighter/.test(role);
+    if (isEmergency) {
+      // Rotating shifts
+      if (hour >= 7 && hour < 19) return { location: baseWork, activity: "on duty" };
+      return { location: HOME_LOCATION, activity: "off duty" };
+    }
+    if (hour >= 7 && hour < 8) return { location: HOME_LOCATION, activity: "commuting" };
+    if (hour >= 8 && hour < 12) return { location: baseWork, activity: "public service" };
+    if (hour >= 12 && hour < 13) return { location: baseWork, activity: "lunch" };
+    if (hour >= 13 && hour < 17) return { location: baseWork, activity: "administration" };
+    if (hour >= 17 && hour < 18) return { location: HOME_LOCATION, activity: "commuting home" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Office workers (default).
+  if (weekend || holiday) {
+    // Weekend: home, with a possible social visit Saturday afternoon or park visit.
+    if (day === 6 && hour >= 9 && hour < 12 && seed % 3 === 0) {
+      return { location: nearbyParkFor(npc), activity: "morning walk" };
+    }
+    if (day === 6 && hour >= 15 && hour < 19) {
+      const visiting = (seed % 2 === 0);
+      if (visiting) return { location: "market-row", activity: "social visit" };
+      if (seed % 3 === 1) return { location: nearbyParkFor(npc), activity: "weekend leisure" };
+    }
+    if (day === 0 && hour >= 10 && hour < 14 && seed % 2 === 0) {
+      return { location: nearbyParkFor(npc), activity: "family outing" };
+    }
+    return { location: HOME_LOCATION, activity: holiday ? "public holiday" : "weekend off" };
+  }
+
+  // Weekday office routine with controlled variation.
+  const wakeHour = 5 + (variation > 15 ? 1 : 0);
+  if (hour < 6) return { location: HOME_LOCATION, activity: "asleep" };
+  if (hour === 6 && minute < 30) return { location: HOME_LOCATION, activity: "waking up" };
+  // Commute to work ~07:15-08:00
+  if (hour === 7 && minute >= 15 - (variation % 10)) {
+    if (hour === 7 && minute < 60) return { location: HOME_LOCATION, activity: "commuting to work" };
+  }
+  if (hour === 7) return { location: HOME_LOCATION, activity: "getting ready" };
+  // At work 08:00-17:00 (establishment must be open)
+  if (hour >= 8 && hour < 17) {
+    if (!locationOpen(baseWork, date)) return { location: HOME_LOCATION, activity: "off duty (closed)" };
+    if (hour === 12) return { location: baseWork, activity: "lunch break" };
+    if (hour === 13 && minute < 15) return { location: baseWork, activity: "returning from lunch" };
+    return { location: baseWork, activity: "working" };
+  }
+  // Commute home 17:00-18:00
+  if (hour === 17) return { location: HOME_LOCATION, activity: "commuting home" };
+  // Evening
+  if (hour >= 18 && hour < 21) {
+    // Occasional errand/social visit or park walk
+    if (seed % 5 === 0 && hour === 18) return { location: "market-row", activity: "evening errand" };
+    if (seed % 4 === 0 && hour === 18) return { location: nearbyParkFor(npc), activity: "evening walk" };
+    return { location: HOME_LOCATION, activity: "at home" };
+  }
+  if (hour >= 21) return { location: HOME_LOCATION, activity: "personal time" };
+  if (hour >= 22) return { location: HOME_LOCATION, activity: "asleep" };
+  return { location: HOME_LOCATION, activity: "at home" };
+}
+
+// ---------------------------------------------------------------------------
+// Habits and online schedule
+// ---------------------------------------------------------------------------
+
+export interface NpcAvailability {
+  asleep: boolean;
+  busy: boolean;
+  online: boolean;
+  activity: string;
+  label: string;
+  nextOnline: string;
+}
+
+/** When this person goes to bed and gets up. Younger people stay up later. */
+function npcSleepWindow(npc: Row): { sleep: number; wake: number } {
+  // The sleep window stored on the NPC row wins when it is set.
+  const storedStart = npc.sleep_start === null || npc.sleep_start === undefined ? NaN : Number(npc.sleep_start);
+  const storedEnd = npc.sleep_end === null || npc.sleep_end === undefined ? NaN : Number(npc.sleep_end);
+  if (Number.isFinite(storedStart) && Number.isFinite(storedEnd)) {
+    return { sleep: storedStart, wake: storedEnd };
+  }
+  const age = Number(npc.age) || 35;
+  const role = String(npc.role ?? "").toLowerCase();
+  const seed = npcSeed(String(npc.id ?? ""));
+  // Some night and emergency staff sleep in the day.
+  if (/night|security|guard|ambulance|nurse|hospital|driver/.test(role) && seed % 2 === 0) {
+    return { sleep: 8, wake: 16 };
+  }
+  if (/pastor|imam|muezzin/.test(role)) return { sleep: 22, wake: 5 };
+  if (age <= 24) return { sleep: 2, wake: 8 };
+  if (age <= 34) return { sleep: 1, wake: 7 };
+  if (age <= 49) return { sleep: 23, wake: 6 };
+  return { sleep: 22, wake: 5 };
+}
+
+function isAsleepAt(hour: number, w: { sleep: number; wake: number }): boolean {
+  if (w.sleep > w.wake) return hour >= w.sleep || hour < w.wake;
+  return hour >= w.sleep && hour < w.wake;
+}
+
+const BUSY_ACTIVITY =
+  /working|on duty|teaching|consult|commuting|service|dispensing|lessons|lunch|sessions|public service|administration|maintenance|prayer|rounds|training|errand|preparing|breaking|duty/i;
+
+/** Is this person awake, busy or free right now? */
+export function npcAvailability(npc: Row, iso: string): NpcAvailability {
+  const window = npcSleepWindow(npc);
+  const hour = new Date(iso).getUTCHours();
+  const routine = npcRoutine(npc, iso);
+  const asleep = isAsleepAt(hour, window);
+  const busy = !asleep && BUSY_ACTIVITY.test(routine.activity);
+  let nextOnline = iso;
+  if (asleep) {
+    const d = new Date(iso);
+    const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), window.wake, 0, 0));
+    if (target.getTime() <= d.getTime()) target.setUTCDate(target.getUTCDate() + 1);
+    nextOnline = target.toISOString();
+  }
+  const label = asleep
+    ? `Asleep · back around ${String(window.wake).padStart(2, "0")}:00`
+    : busy
+      ? `Busy · ${routine.activity}`
+      : `Online · ${routine.activity}`;
+  return { asleep, busy, online: !asleep, activity: routine.activity, label, nextOnline };
+}
+
+/** In-person talk is not possible once the person has gone to bed. */
+function inPersonBlocked(npc: Row, iso: string): string | null {
+  const avail = npcAvailability(npc, iso);
+  if (!avail.asleep) return null;
+  const wake = new Date(avail.nextOnline).toISOString().slice(11, 16);
+  return `${npc.name} has gone to bed. Try in person after ${wake}.`;
+}
+
+/** Game minutes until this person can answer a phone message. */
+function replyDelayMinutes(npc: Row, avail: NpcAvailability, now: string, channel: string): number {
+  if (channel === "face_to_face") return 0;
+  if (avail.asleep) {
+    return Math.max(1, Math.round((Date.parse(avail.nextOnline) - Date.parse(now)) / 60_000));
+  }
+  if (avail.busy) return 20 + (npcSeed(String(npc.id ?? "")) % 25);
+  return 2 + (npcSeed(String(npc.id ?? "")) % 4);
+}
+
+const addMinutes = (iso: string, minutes: number) =>
+  new Date(Date.parse(iso) + minutes * 60_000).toISOString();
+
+// Give every NPC a fixed row of schedule data. This runs once per process and
+// backfills older saves. From then on the NPC table decides where they are.
+let schedulesSynced = false;
+function syncNpcSchedules(): void {
+  if (schedulesSynced) return;
+  schedulesSynced = true;
+  const rows = many("SELECT * FROM npcs");
+  for (const row of rows) {
+    const id = String(row.id);
+    const audited = NPC_ROUTINES[id];
+    const kind = npcRoutineKind(row);
+    let shiftStart: number | null = null;
+    let shiftEnd: number | null = null;
+    if (kind === "shift") {
+      if (audited?.shiftStart !== undefined && audited.shiftEnd !== undefined) {
+        shiftStart = audited.shiftStart;
+        shiftEnd = audited.shiftEnd;
+      } else {
+        const shift = npcSeed(id) % 3;
+        [shiftStart, shiftEnd] = shift === 0 ? [6, 14] : shift === 1 ? [14, 22] : [22, 6];
+      }
+    }
+    const sleep = npcSleepWindow({ ...row, sleep_start: null, sleep_end: null });
+    const unchanged =
+      String(row.routine_kind ?? "") === kind &&
+      Number(row.shift_start ?? -1) === (shiftStart ?? -1) &&
+      Number(row.shift_end ?? -1) === (shiftEnd ?? -1) &&
+      Number(row.sleep_start ?? -1) === sleep.sleep &&
+      Number(row.sleep_end ?? -1) === sleep.wake;
+    if (unchanged) continue;
+    run(
+      "UPDATE npcs SET routine_kind = ?, shift_start = ?, shift_end = ?, sleep_start = ?, sleep_end = ? WHERE id = ?",
+      kind,
+      shiftStart,
+      shiftEnd,
+      sleep.sleep,
+      sleep.wake,
+      row.id,
+    );
+    console.log(`Schedule fixed for ${row.name}: ${row.routine_kind ?? "none"} -> ${kind}`);
+  }
+}
+
+function npcLocationAt(npc: Row, iso: string): string {
+  return npcRoutine(npc, iso).location;
+}
+
+function npcActivityAt(npc: Row, iso: string): string {
+  return npcRoutine(npc, iso).activity;
+}
+
+/** Clock, weekday, place and work-hours state at one game moment. */
+function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown, npcActivity?: string) {
+  const date = new Date(iso);
+  const hour = date.getUTCHours();
+  return {
+    time: `${String(hour).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`,
+    day: DAY_NAMES[date.getUTCDay()] ?? "Monday",
+    period: periodOfDay(hour),
+    playerLocation: locationName(playerLocationId),
+    npcLocation: locationName(npcLocationId),
+    together: Boolean(playerLocationId) && playerLocationId === npcLocationId,
+    afterHours: hour < 8 || hour >= 18,
+    workHours: hour >= 8 && hour < 17,
+    activity: npcActivity ?? "",
+  };
+}
+export const addDays = (iso: string, days: number) =>
+  new Date(Date.parse(iso) + days * 86400_000).toISOString();
+
+const START_DATE_UTC = Date.parse(START_TIME.slice(0, 10) + "T00:00:00.000Z");
+function dayOf(iso: string): number {
+  return 1 + Math.floor((Date.parse(iso) - START_DATE_UTC) / 86400_000);
+}
+
+// Run a block of database writes as one transaction. On any failure the changes
+// are rolled back so a save can never be left half-applied.
+export function transaction<T>(fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Ignore rollback errors; the original error is more useful.
+    }
+    throw error;
+  }
+}
+
+// World time runs 6x real time. Advance the game clock by elapsed real time.
+export function tickPlayerTime(playerId: string): void {
+  transaction(() => {
+    const save = one("SELECT now, day, last_seen_at FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  // Recover a corrupted or interrupted save before advancing time.
+  if (!Number.isFinite(Date.parse(String(save.now)))) {
+    run("UPDATE saves SET now = ?, day = 1, last_seen_at = ? WHERE player_id = ?", START_TIME, nowIso(), playerId);
+    return;
+  }
+  const parsedLastSeen = save.last_seen_at ? Date.parse(String(save.last_seen_at)) : NaN;
+  const lastSeen = Number.isFinite(parsedLastSeen) ? parsedLastSeen : Date.now();
+  const realElapsed = Date.now() - lastSeen;
+  if (realElapsed <= 0) {
+    run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
+    return;
+  }
+  // Cap to 4 real hours to avoid huge jumps after inactivity.
+  const capped = Math.min(realElapsed, 4 * 3600 * 1000);
+  const gameElapsed = capped * 6;
+  const oldNowMs = Date.parse(String(save.now));
+  const newNowMs = oldNowMs + gameElapsed;
+
+  // Process each whole game day that elapses, so salary, rent, reviews and
+  // world events still happen while the player is away (fair offline progress).
+  const msPerDay = 86400000;
+  const daysCrossed = Math.floor(gameElapsed / msPerDay);
+  let curMs = oldNowMs;
+  let curIso = String(save.now);
+  for (let k = 0; k < daysCrossed; k++) {
+    curMs += msPerDay;
+    curIso = new Date(curMs).toISOString();
+    processDay(playerId, curIso, k);
+  }
+  const finalIso = new Date(newNowMs).toISOString();
+  if (daysCrossed > 0) {
+    markMissedTasks(playerId, finalIso);
+    resolveCompanyProjects(playerId, finalIso);
+  }
+  applyPendingTrainings(playerId, finalIso);
+  run(
+    "UPDATE saves SET now = ?, day = ?, last_seen_at = ? WHERE player_id = ?",
+    finalIso,
+    dayOf(finalIso),
+    nowIso(),
+    playerId,
+  );
+
+  // Work keeps arriving through the working day.
+  const hour = new Date(finalIso).getUTCHours();
+  const employment = activeEmployment(playerId);
+  if (employment && hour >= 8 && hour < 18 && openTaskCount(playerId) < 5 && Math.random() < 0.45) {
+    createWorkTask(playerId, employment, finalIso, 1);
+  }
+  });
+  // NPC-initiated messages (fire and forget; only close/familiar contacts).
+  const save2 = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (save2) {
+    pruneInPersonMessages(playerId, String(save2.now));
+    scheduleNpcInitiatedMessages(playerId, String(save2.now));
+    maybePostNews(playerId, String(save2.now));
+  }
+}
+
+export type Row = Record<string, unknown>;
+
+export function one(sql: string, ...params: unknown[]): Row | undefined {
+  return db.prepare(sql).get(...(params as never[])) as Row | undefined;
+}
+export function many(sql: string, ...params: unknown[]): Row[] {
+  return db.prepare(sql).all(...(params as never[])) as Row[];
+}
+export function run(sql: string, ...params: unknown[]) {
+  return db.prepare(sql).run(...(params as never[]));
+}
+
+export function requirePlayer(playerKey: unknown): Row {
+  if (typeof playerKey !== "string" || playerKey.length < 8) {
+    throw new GameError("Missing player key.", 401);
+  }
+  const player = one("SELECT * FROM players WHERE player_key = ?", playerKey);
+  if (!player) throw new GameError("No save on this device. Create a character.", 404);
+  return player;
+}
+
+export function ledgerBalance(playerId: string, accountId: string): number {
+  const row = one(
+    "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'",
+    playerId,
+    accountId,
+  );
+  return Number(row?.total ?? 0);
+}
+
+export function postTransaction(input: {
+  playerId: string;
+  accountId: string;
+  amount: number;
+  type: string;
+  description: string;
+  reference: string;
+  timestamp: string;
+  idempotencyKey?: string | null;
+}) {
+  if (!Number.isFinite(input.amount) || input.amount === 0) {
+    throw new GameError("Transaction amount must be a non-zero number.");
+  }
+  const account = one("SELECT * FROM ledger_accounts WHERE id = ? AND player_id = ?", input.accountId, input.playerId);
+  if (!account) throw new GameError("Account not found for this player.", 403);
+
+  if (input.idempotencyKey) {
+    const existing = one("SELECT id FROM transactions WHERE idempotency_key = ?", input.idempotencyKey);
+    if (existing) return existing.id as string;
+  }
+
+  const nextBalance = ledgerBalance(input.playerId, input.accountId) + input.amount;
+  const limit = Number(account.credit_limit);
+  if (nextBalance < -limit) {
+    throw new GameError("Insufficient funds. The account cannot go below its credit limit.");
+  }
+
+  const id = randomUUID();
+  run(
+    `INSERT INTO transactions (id, player_id, account_id, amount, currency, type, description, reference, idempotency_key, timestamp, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted')`,
+    id,
+    input.playerId,
+    input.accountId,
+    Math.round(input.amount * 100) / 100,
+    account.currency,
+    input.type,
+    input.description,
+    input.reference,
+    input.idempotencyKey ?? null,
+    input.timestamp,
+  );
+  return id;
+}
+
+export function notify(playerId: string, app: string, title: string, body: string, eventId: string | null = null) {
+  const id = randomUUID();
+  run(
+    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+    id,
+    playerId,
+    app,
+    title,
+    body,
+    eventId,
+    nowIso(),
+  );
+  return id;
+}
+
+export async function complainToHr(
+  playerId: string,
+  topic?: unknown,
+  detail?: unknown,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const topicKey = typeof topic === "string" && topic.trim() ? topic.trim().slice(0, 60) : "general";
+  const detailText = typeof detail === "string" ? detail.trim().slice(0, 500) : "";
+  const complaintId = randomUUID();
+  run(
+    `INSERT INTO pending_hr_complaints (id, player_id, employment_id, topic, detail, created_at, status)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+    complaintId,
+    playerId,
+    employment.id,
+    topicKey,
+    detailText || null,
+    now,
+  );
+
+  const hrNpc = one("SELECT * FROM npcs WHERE id = ?", "npc-hr-officer-chika");
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  const complaintBody = detailText || `Complaint about ${topicKey}.`;
+  let assessment: string | null = null;
+  if (hrNpc && character && aiEnabled) {
+    try {
+      const ctx: any = {
+        npc: {
+          id: hrNpc.id,
+          name: hrNpc.name,
+          role: hrNpc.role,
+          company: null,
+          personality: hrNpc.personality,
+          bio: hrNpc.bio,
+          knowledge: hrNpc.knowledge_scope,
+        },
+        player: {
+          name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+          role: employment.role,
+          company: employment.company_name,
+          date: now.slice(0, 10),
+        },
+        relationship: { trust: 40, respect: 50, loyalty: 20, rivalry: 0 },
+        moment: {
+          time: now,
+          day: "",
+          period: "work hours",
+          playerLocation: "office",
+          npcLocation: "office",
+          together: true,
+          afterHours: false,
+          workHours: true,
+          activity: "HR duties",
+        },
+        recent: [],
+        memories: [],
+        channel: "face_to_face",
+      };
+      const message = `Employee complaint (${topicKey}): ${complaintBody}. Performance index ${employment.performance ?? 50}. Salary ${employment.salary}. Assess this complaint fairly and reply as HR.`;
+      const result = await generateNpcReply(ctx, message);
+      if (result?.dialogue) assessment = result.dialogue;
+    } catch (error) {
+      console.error("HR assessment failed:", error instanceof Error ? error.message : error);
+      assessment = null;
+    }
+  }
+
+  if (assessment) {
+    run("UPDATE pending_hr_complaints SET status = 'done' WHERE id = ?", complaintId);
+    notify(playerId, "mail", "HR response", assessment, null);
+    return { message: "HR reviewed your complaint. Check mail.", state: getState(playerId) };
+  }
+  notify(playerId, "mail", "HR complaint received", "We received your complaint and will get back to you in person.", null);
+  return { message: "Complaint logged. HR will get back to you.", state: getState(playerId) };
+}
+
+export async function completeOnboarding(
+  playerId: string,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name, c.headquarters AS company_location FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  if (Number(employment.access_card ?? 0) === 1) {
+    return { message: "Your access card is already issued.", state: getState(playerId) };
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+  if (String(character.location_id) !== String(employment.company_location)) {
+    return { message: "Travel to your company office to complete onboarding.", state: getState(playerId) };
+  }
+  const event = one(
+    `SELECT id FROM calendar_events WHERE player_id = ? AND status = 'scheduled' AND title = 'Onboarding session' LIMIT 1`,
+    playerId,
+  );
+  if (!event) {
+    return { message: "No onboarding session is scheduled for you.", state: getState(playerId) };
+  }
+  run("UPDATE employments SET access_card = 1, onboarding_completed_at = ? WHERE id = ?", now, String(employment.id));
+  run("UPDATE calendar_events SET status = 'done' WHERE id = ?", String(event.id));
+  const eventId = recordEvent(playerId, "onboarding.completed", { employmentId: employment.id }, "employment");
+  notify(playerId, "mail", "Access card issued", "Your onboarding is complete. Your access card is active for high-level company tasks.", eventId);
+  return { message: "Onboarding complete. Access card collected.", state: getState(playerId) };
+}
+
+export async function replyToMail(
+  playerId: string,
+  notificationId: unknown,
+  text: unknown,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const id = typeof notificationId === "string" ? notificationId : "";
+  const body = typeof text === "string" ? text.trim().slice(0, 500) : "";
+  if (!id || !body) return { message: "Choose a reply.", state: getState(playerId) };
+  const row = one("SELECT * FROM notifications WHERE id = ? AND player_id = ?", id, playerId);
+  if (!row) return { message: "Mail not found.", state: getState(playerId) };
+  run(
+    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at)
+     VALUES (?, ?, 'mail', ?, ?, NULL, 1, ?)`,
+    randomUUID(),
+    playerId,
+    `Reply sent - ${String(row.title)}`,
+    body,
+    new Date().toISOString(),
+  );
+  // HR feedback can continue as a message to the HR officer when a link exists.
+  if (String(row.title).toLowerCase().includes("hr")) {
+    const hrNpcId = "npc-hr-officer-chika";
+    let rel = one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, hrNpcId);
+    if (!rel) {
+      const seed = one("SELECT * FROM npcs WHERE id = ?", hrNpcId);
+      if (seed) {
+        run(
+          `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+           VALUES (?, ?, ?, 40, 50, 20, 20, 0, 0, 30, ?, ?, 'colleague', 'acquaintance', 1)`,
+          randomUUID(),
+          playerId,
+          hrNpcId,
+          "HR contact from a complaint.",
+          new Date().toISOString(),
+        );
+      }
+    }
+    try {
+      await sendMessage(playerId, hrNpcId, body, "phone");
+    } catch {
+      // Keep the reply recorded even if the message channel is unavailable.
+    }
+  }
+  return { message: "Reply sent.", state: getState(playerId) };
+}
+
+export async function getMailReplySuggestions(
+  playerId: string,
+  notificationId: unknown,
+): Promise<{ suggestions: string[]; state: ReturnType<typeof getState> }> {
+  const id = typeof notificationId === "string" ? notificationId : "";
+  const row = id ? one("SELECT * FROM notifications WHERE id = ? AND player_id = ?", id, playerId) : null;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const playerName = (character.preferred_name as string) || `${character.first_name} ${character.surname}`;
+  const title = row ? String(row.title) : "Corporate mail";
+  const body = row ? String(row.body) : "";
+  let suggestions: string[] | null = null;
+  if (aiEnabled) {
+    suggestions = await generateMailReplySuggestions(title, body, playerName);
+  }
+  if (!suggestions || suggestions.length === 0) {
+    suggestions = title.toLowerCase().includes("hr")
+      ? ["Thank you, I will review this.", "Could you clarify one point?", "Noted, I will follow up."]
+      : ["Thank you for the update.", "Noted.", "I will act on this."];
+  }
+  return { suggestions, state: getState(playerId) };
+}
+
+export async function retryPendingHrComplaints(): Promise<number> {
+  if (!aiEnabled) return 0;
+  const rows = many("SELECT * FROM pending_hr_complaints WHERE status = 'pending' ORDER BY created_at LIMIT 4");
+  if (rows.length === 0) return 0;
+  let delivered = 0;
+  for (const row of rows) {
+    const lastTry = row.last_try_at ? Date.parse(String(row.last_try_at)) : 0;
+    if (Date.now() - lastTry < 20_000) continue;
+    run("UPDATE pending_hr_complaints SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), String(row.id));
+    const playerId = String(row.player_id);
+    const employment = one(
+      `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id WHERE e.id = ?`,
+      String(row.employment_id),
+    );
+    const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+    const hrNpc = one("SELECT * FROM npcs WHERE id = ?", "npc-hr-officer-chika");
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+    if (!employment || !character || !hrNpc || !save) {
+      run("UPDATE pending_hr_complaints SET status = 'cancelled' WHERE id = ?", String(row.id));
+      continue;
+    }
+    const now = String(save.now);
+    try {
+      const ctx: any = {
+        npc: {
+          id: hrNpc.id,
+          name: hrNpc.name,
+          role: hrNpc.role,
+          company: null,
+          personality: hrNpc.personality,
+          bio: hrNpc.bio,
+          knowledge: hrNpc.knowledge_scope,
+        },
+        player: {
+          name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+          role: employment.role,
+          company: employment.company_name,
+          date: now.slice(0, 10),
+        },
+        relationship: { trust: 40, respect: 50, loyalty: 20, rivalry: 0 },
+        moment: {
+          time: now,
+          day: "",
+          period: "work hours",
+          playerLocation: "office",
+          npcLocation: "office",
+          together: true,
+          afterHours: false,
+          workHours: true,
+          activity: "HR duties",
+        },
+        recent: [],
+        memories: [],
+        channel: "face_to_face",
+      };
+      const message = `Employee complaint (${String(row.topic)}): ${String(row.detail || "general")}. Performance index ${employment.performance ?? 50}. Salary ${employment.salary}. Assess this complaint fairly and reply as HR.`;
+      const result = await generateNpcReply(ctx, message);
+      if (!result?.dialogue) continue;
+      run("UPDATE pending_hr_complaints SET status = 'done' WHERE id = ?", String(row.id));
+      notify(playerId, "mail", "HR response", result.dialogue, null);
+      delivered += 1;
+    } catch (error) {
+      console.error("HR complaint retry failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return delivered;
+}
+
+export function requestPerformanceReview(playerId: string): { message: string; state: ReturnType<typeof getState> } {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  if (Number(employment.access_card ?? 0) !== 1) return { message: "Collect your access card during onboarding first.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const tasks = many("SELECT status, score FROM work_tasks WHERE player_id = ?", playerId);
+  const done = tasks.filter((t) => t.status === "done").length;
+  const failed = tasks.filter((t) => t.status === "failed" || t.status === "missed").length;
+  const open = tasks.filter((t) => t.status === "open").length;
+  const avgScore = tasks.filter((t) => t.score !== null).reduce((s, t) => s + Number(t.score), 0) / Math.max(1, tasks.filter((t) => t.score !== null).length);
+  const performance = clamp(Number(employment.performance ?? 50));
+  const score = clamp(Math.round(performance * 0.6 + (done * 4) - (failed * 3) + (Number.isFinite(avgScore) ? avgScore * 0.2 : 0)));
+  const outcome = score >= 75 ? "exceeds_expectations" : score >= 50 ? "meets_expectations" : "needs_improvement";
+  const note = `Review for ${employment.role} at ${employment.company_name}. Tasks done ${done}, failed ${failed}, open ${open}. Average task score ${Number.isFinite(avgScore) ? Math.round(avgScore) : 0}. Performance index ${performance}.`;
+  const reviewId = randomUUID();
+  run(
+    `INSERT INTO performance_reviews (id, player_id, employment_id, score, outcome, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    reviewId,
+    playerId,
+    employment.id,
+    score,
+    outcome,
+    note,
+    now,
+  );
+  run(
+    "UPDATE employments SET performance = ?, last_review_at = ? WHERE id = ?",
+    score,
+    now,
+    employment.id,
+  );
+  const eventId = recordEvent(playerId, "work.review", { reviewId, score, outcome }, "player_action");
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
+     VALUES (?, ?, 'review', ?, ?, ?, 'done')`,
+    randomUUID(),
+    playerId,
+    `Performance review - ${employment.role}`,
+    note,
+    now,
+  );
+  notify(playerId, "mail", `Performance review - ${employment.company_name}`, `${outcome.replace(/_/g, " ")}. Score ${score}/100. ${note}`, eventId);
+  return { message: `Review recorded. Score ${score}/100.`, state: getState(playerId) };
+}
+
+export function conveneBoardMeeting(playerId: string): { message: string; state: ReturnType<typeof getState> } {
+  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const start = addHours(now, 2);
+  const eventId = recordEvent(playerId, "board.meeting", { companyId: owned.id }, "player_action");
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
+     VALUES (?, ?, 'meeting', ?, ?, ?, 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `Board meeting - ${owned.name}`,
+    "Agenda: capital budget, dividends, audit and resolutions.",
+    start,
+  );
+  notify(playerId, "mail", `Board meeting scheduled - ${owned.name}`, "The board convenes in two hours. Review the agenda in BoardPortal.", eventId);
+  return { message: "Board meeting scheduled.", state: getState(playerId) };
+}
+
+const DEALS: Record<string, { name: string; cost: number; payout: number; days: number; detail: string }> = {
+  "delivery-contract": { name: "Local delivery contract", cost: 120000, payout: 210000, days: 3, detail: "Small, fast, low margin." },
+  "retail-pilot": { name: "Retail supply pilot", cost: 250000, payout: 470000, days: 5, detail: "Larger volume, longer cycle." },
+  "services-retainer": { name: "Corporate services retainer", cost: 400000, payout: 780000, days: 7, detail: "Stable monthly revenue." },
+};
+
+export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof dealId !== "string" || !DEALS[dealId]) throw new GameError("Unknown deal.", 404);
+  const owned = one("SELECT id, name, cash FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
+  const deal = DEALS[dealId];
+  if (Number(owned.cash) < deal.cost) throw new GameError("Company cash is too low for this deal.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const endsAt = addDays(now, deal.days);
+  run("UPDATE companies SET cash = cash - ? WHERE id = ?", deal.cost, owned.id);
+  const projectId = randomUUID();
+  run(
+    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at, result)
+     VALUES (?, ?, ?, 'Operations', ?, ?, 'active', ?, ?, NULL)`,
+    projectId,
+    owned.id,
+    deal.name,
+    deal.cost,
+    deal.payout,
+    now,
+    endsAt,
+  );
+  const eventId = recordEvent(playerId, "deal.started", { dealId, projectId }, "player_action");
+  notify(playerId, "mail", `Deal started - ${deal.name}`, `${deal.detail} Cost ${deal.cost}. Payout up to ${deal.payout} by ${endsAt.slice(0, 10)}.`, eventId);
+  return { message: `${deal.name} is now running.`, state: getState(playerId) };
+}
+
+export function recordBoardVote(playerId: string, resolutionId: unknown, vote: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof resolutionId !== "string" || typeof vote !== "string") throw new GameError("Choose a resolution and a vote.");
+  if (!["Yes", "No", "Abstain"].includes(vote)) throw new GameError("Invalid vote.");
+  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
+  const eventId = recordEvent(playerId, "board.vote", { resolutionId, vote, companyId: owned.id }, "player_action");
+  return { message: `Vote recorded: ${vote}.`, state: getState(playerId) };
+}
+
+export interface TrainingProgram {
+  id: string;
+  name: string;
+  provider: string;
+  kind: "skill" | "attribute";
+  cost: number;
+  days: number;
+  blurb: string;
+  boost: Record<string, number>;
+}
+
+export function listTrainingPrograms(playerId: string): TrainingProgram[] {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  const programs: TrainingProgram[] = [
+    { id: "office-basics", name: "Office systems and filing", provider: "Meridian Learning Centre", kind: "skill", cost: 25000, days: 3, blurb: "Sharpen the daily office routine.", boost: { office: 6, discipline: 1 } },
+    { id: "analysis-bootcamp", name: "Data and analysis bootcamp", provider: "City Professional Centre", kind: "skill", cost: 60000, days: 5, blurb: "Numbers, reports and clear thinking.", boost: { analysis: 8, intelligence: 2 } },
+    { id: "leadership-lab", name: "Leadership lab", provider: "Meridian HR Academy", kind: "attribute", cost: 80000, days: 7, blurb: "Lead a team without shouting.", boost: { leadership: 3, communication: 2 } },
+    { id: "negotiation-clinic", name: "Negotiation clinic", provider: "Trade Institute NGO", kind: "attribute", cost: 45000, days: 4, blurb: "Terms, trade-offs and closing.", boost: { negotiation: 3, communication: 1 } },
+    { id: "tech-foundations", name: "Technology foundations", provider: "Innovation Hub", kind: "skill", cost: 70000, days: 6, blurb: "Tools, systems and debugging habits.", boost: { engineering: 8, intelligence: 1, creativity: 1 } },
+    { id: "community-outreach", name: "Community outreach", provider: "Lekota Citizens NGO", kind: "attribute", cost: 15000, days: 2, blurb: "Service, patience and public trust.", boost: { networking: 2, professionalism: 2, service: 4 } },
+  ];
+  // Employers open an extra in-house programme for staff.
+  if (employment) {
+    programs.push({
+      id: "employer-inhouse",
+      name: `${employment.company_name} in-house training`,
+      provider: String(employment.company_name),
+      kind: "skill",
+      cost: 0,
+      days: 4,
+      blurb: "Paid for by your employer. Builds the skill behind your role.",
+      boost: { [skillKeyFor(String(employment.department), String(employment.role))]: 6, professionalism: 1 },
+    });
+  }
+  return programs;
+}
+
+export function startTraining(playerId: string, programId: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof programId !== "string") throw new GameError("Choose a programme.");
+  const programs = listTrainingPrograms(playerId);
+  const program = programs.find((p) => p.id === programId);
+  if (!program) throw new GameError("Programme not found.", 404);
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personal) throw new GameError("No personal account.", 500);
+  if (program.cost > 0 && ledgerBalance(playerId, personal.id as string) < program.cost) {
+    throw new GameError("You cannot afford this programme.");
+  }
+  if (program.cost > 0) {
+    postTransaction({
+      playerId,
+      accountId: personal.id as string,
+      amount: -program.cost,
+      type: "training_fee",
+      description: `Training - ${program.name}`,
+      reference: `train-${program.id}-${Date.now()}`,
+      timestamp: nowIso(),
+    });
+  }
+  // Schedule the boosts to land after the programme length in game days. No
+  // clock is advanced here; the effects apply when that day is reached.
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const applyAt = addDays(now, program.days);
+  run(
+    `INSERT INTO pending_trainings (id, player_id, program_id, name, provider, boost, apply_at, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    randomUUID(),
+    playerId,
+    program.id,
+    program.name,
+    program.provider,
+    JSON.stringify(program.boost),
+    applyAt,
+    now,
+  );
+  const eventId = recordEvent(playerId, "training.started", { programId: program.id, applyAt }, "player_action");
+  notify(playerId, "mail", `Training started - ${program.name}`, `You enrolled in ${program.name} with ${program.provider}. Effects land in ${program.days} game days.`, eventId);
+  return { message: `Enrolled in ${program.name}. Effects land in ${program.days} game days.`, state: getState(playerId) };
+}
+
+const TRAINING_ATTRIBUTES = new Set([
+  "intelligence",
+  "communication",
+  "leadership",
+  "negotiation",
+  "creativity",
+  "networking",
+  "discipline",
+  "professionalism",
+]);
+
+function applyTrainingBoost(playerId: string, boost: Record<string, number>, now: string) {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const [k, v] of Object.entries(boost)) {
+    if (TRAINING_ATTRIBUTES.has(k)) {
+      sets.push(`${k} = MIN(99, ${k} + ?)`);
+      params.push(v);
+    } else {
+      const row = one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, k);
+      if (row) {
+        run(
+          "UPDATE player_skills SET level = MIN(99, level + ?), uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?",
+          v,
+          now,
+          playerId,
+          k,
+        );
+      } else {
+        run(
+          "INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, ?, 1, ?)",
+          playerId,
+          k,
+          30 + v,
+          now,
+        );
+      }
+    }
+  }
+  if (sets.length > 0) {
+    params.push(playerId);
+    run(`UPDATE characters SET ${sets.join(", ")} WHERE player_id = ?`, ...params);
+  }
+}
+
+export function applyPendingTrainings(playerId: string, now: string): number {
+  const rows = many(
+    "SELECT * FROM pending_trainings WHERE player_id = ? AND status = 'pending' AND apply_at <= ?",
+    playerId,
+    now,
+  );
+  let applied = 0;
+  for (const row of rows) {
+    try {
+      const boost = JSON.parse(String(row.boost || "{}")) as Record<string, number>;
+      applyTrainingBoost(playerId, boost, now);
+      run("UPDATE pending_trainings SET status = 'done' WHERE id = ?", String(row.id));
+      const eventId = recordEvent(playerId, "training.completed", { programId: row.program_id }, "simulation");
+      notify(playerId, "mail", `Training complete - ${row.name}`, `You finished ${row.name} with ${row.provider}.`, eventId);
+      applied += 1;
+    } catch (error) {
+      console.error("Training apply failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return applied;
+}
+
+export function recordEvent(
+  playerId: string,
+  type: string,
+  payload: Record<string, unknown>,
+  source = "simulation",
+): string {
+  const id = randomUUID();
+  run(
+    `INSERT INTO game_events (id, player_id, type, payload, source, visibility, created_at)
+     VALUES (?, ?, ?, ?, ?, 'player', ?)`,
+    id,
+    playerId,
+    type,
+    JSON.stringify(payload),
+    source,
+    nowIso(),
+  );
+  return id;
+}
+
+function addPost(playerId: string, authorName: string, authorRole: string, body: string, eventId: string | null, createdAt: string) {
+  run(
+    `INSERT INTO posts (id, player_id, author_name, author_role, body, source_event_id, likes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    authorName,
+    authorRole,
+    body,
+    eventId,
+    Math.floor(Math.random() * 40) + 3,
+    createdAt,
+  );
+}
+
+export function createPlayerPost(playerId: string, rawBody: unknown) {
+  const body = typeof rawBody === "string" ? rawBody.trim() : "";
+  if (body.length < 2 || body.length > 280) throw new GameError("A post must be 2-280 characters.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT first_name, surname, preferred_name FROM characters WHERE player_id = ?", playerId);
+  if (!character) throw new GameError("Character not found.", 404);
+  const employment = one(
+    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+     ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+  const name = (character.preferred_name as string) || `${character.first_name} ${character.surname}`;
+  const role = employment ? `${employment.role} · ${employment.company_name}` : "Job seeker · Lekota";
+  run(
+    `INSERT INTO posts (id, player_id, author_name, author_role, body, source_event_id, likes, created_at, kind)
+     VALUES (?, ?, ?, ?, ?, NULL, 0, ?, 'player')`,
+    randomUUID(),
+    playerId,
+    name,
+    role,
+    body,
+    save.now,
+  );
+  return { message: "Posted to UniConnect." };
+}
+
+/** Toggle one love reaction. The server stores the count and the per-player mark. */
+export function togglePostLike(playerId: string, postId: unknown) {
+  if (typeof postId !== "string") throw new GameError("Choose a post.");
+  const post = one("SELECT id FROM posts WHERE id = ? AND player_id = ?", postId, playerId);
+  if (!post) throw new GameError("Post not found.", 404);
+  const existing = one("SELECT 1 FROM post_likes WHERE player_id = ? AND post_id = ?", playerId, postId);
+  if (existing) {
+    run("DELETE FROM post_likes WHERE player_id = ? AND post_id = ?", playerId, postId);
+    run("UPDATE posts SET likes = MAX(0, likes - 1) WHERE id = ?", postId);
+    return { liked: false };
+  }
+  run("INSERT INTO post_likes (player_id, post_id, created_at) VALUES (?, ?, ?)", playerId, postId, nowIso());
+  run("UPDATE posts SET likes = likes + 1 WHERE id = ?", postId);
+  return { liked: true };
+}
+
+function seedStaticWorld() {
+  for (const c of COMPANIES) {
+    run(
+      `INSERT OR IGNORE INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned)
+       VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, 0)`,
+      c.id,
+      c.name,
+      c.industry,
+      c.valuation,
+      c.cash,
+      c.debt,
+      c.reputation,
+      c.hq,
+      c.founded,
+      c.employees,
+    );
+  }
+  for (const b of BUSINESSES) {
+    run(
+      `INSERT OR IGNORE INTO businesses (id, name, type, centre_id, owner_npc_id, employee_ids, opening_hours, rest_day, holiday_open, inventory, condition, reputation)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      b.id,
+      b.name,
+      b.type,
+      b.centreId,
+      b.ownerNpcId,
+      JSON.stringify(b.employeeNpcIds),
+      b.openingHours,
+      b.restDay,
+      b.holidayOpen ? 1 : 0,
+      JSON.stringify(b.inventory),
+      b.condition,
+      b.reputation,
+    );
+    run(`UPDATE businesses SET inventory = ? WHERE id = ?`, JSON.stringify(b.inventory), b.id);
+  }
+
+  for (const n of ALL_NPCS) {
+    run(
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id, extra)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      n.id,
+      n.name,
+      n.role,
+      n.companyId,
+      n.age,
+      n.personality,
+      n.bio,
+      n.locationId,
+      n.knows,
+      n.neighbourhoodId,
+      n.schoolId,
+      n.educationLevel,
+      n.healthFacilityId,
+      n.healthStatus ?? "healthy",
+      n.religion,
+      n.religiousInstitutionId,
+      n.sportFacilityId,
+      n.sportInterest,
+      n.civicInstitutionId,
+      n.corporateLocationId,
+      n.extra ? 1 : 0,
+    );
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ?, corporate_location_id = ?, extra = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.corporateLocationId, n.extra ? 1 : 0, n.id);
+    const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
+    if (!existing && n.companyId) {
+      run(
+        `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status)
+         VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, 'active')`,
+        randomUUID(),
+        n.companyId,
+        n.id,
+        n.role,
+        "Management",
+        0,
+        "2020-01-01T00:00:00.000Z",
+      );
+    }
+  }
+  for (const v of VACANCIES) {
+    run(
+      `INSERT OR IGNORE INTO vacancies (id, company_id, title, department, salary_min, salary_max, requirements, location_id, level, status, posted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+      v.id,
+      v.companyId,
+      v.title,
+      v.department,
+      v.salaryMin,
+      v.salaryMax,
+      v.requirements,
+      v.locationId,
+      v.level,
+      START_TIME,
+    );
+  }
+}
+seedStaticWorld();
+
+// Backfill relationship stages for rows created before the stage column existed.
+run(`UPDATE relationships SET stage = CASE
+  WHEN kind IN ('spouse','wife','husband','partner','family','mother','father','sibling','friend') THEN CASE WHEN trust >= 30 THEN 'close' ELSE 'familiar' END
+  WHEN trust >= 60 AND (affection >= 40 OR loyalty >= 40) AND fear < 30 THEN 'close'
+  WHEN trust >= 40 THEN 'familiar'
+  WHEN trust >= 20 THEN 'acquaintance'
+  ELSE 'stranger'
+END WHERE stage IS NULL OR stage = 'stranger'`);
+
+export interface CharacterInput {
+  firstName: string;
+  surname: string;
+  preferredName?: string;
+  age: number;
+  face: string;
+  skinTone: string;
+  hair: string;
+  attire: string;
+  background: string;
+  personality: string;
+  path: string;
+  allocation: Partial<Record<AttributeKey, number>>;
+  household?: string;
+}
+
+export function computeAttributes(input: CharacterInput) {
+  const background = BACKGROUNDS.find((b) => b.id === input.background);
+  const personality = PERSONALITIES.find((p) => p.id === input.personality);
+  if (!background) throw new GameError("Choose a valid background.");
+  if (!personality) throw new GameError("Choose a valid personality orientation.");
+
+  let spent = 0;
+  for (const key of ATTRIBUTE_KEYS) {
+    const value = input.allocation[key] ?? 0;
+    if (!Number.isInteger(value) || value < 0 || value > 10) {
+      throw new GameError("Each attribute point must be a whole number from 0 to 10.");
+    }
+    spent += value;
+  }
+  if (spent > ALLOCATION_POINTS) {
+    throw new GameError(`You can assign at most ${ALLOCATION_POINTS} points.`);
+  }
+
+  const result = {} as Record<AttributeKey, number>;
+  for (const key of ATTRIBUTE_KEYS) {
+    result[key] = clamp(
+      BASE_ATTRIBUTE + (input.allocation[key] ?? 0) + (background.bonuses[key] ?? 0) + (personality.bonuses[key] ?? 0),
+    );
+  }
+  return { attributes: result, background, personality, pointsSpent: spent };
+}
+
+export function createCharacter(playerKey: string, input: CharacterInput) {
+  if (typeof playerKey !== "string" || playerKey.length < 8) {
+    throw new GameError("Missing player key.", 401);
+  }
+  if (one("SELECT id FROM players WHERE player_key = ?", playerKey)) {
+    throw new GameError("This device already has a save. Load it instead.");
+  }
+  const firstName = (input.firstName ?? "").trim();
+  const surname = (input.surname ?? "").trim();
+  if (firstName.length < 2 || firstName.length > 30) throw new GameError("First name must be 2-30 characters.");
+  if (surname.length < 2 || surname.length > 30) throw new GameError("Surname must be 2-30 characters.");
+  if (!Number.isInteger(input.age) || input.age < 21 || input.age > 60) {
+    throw new GameError("Age must be between 21 and 60.");
+  }
+  const path = pathById(input.path);
+  if (!path) throw new GameError("Choose a valid starting path.");
+
+  const { attributes, background } = computeAttributes(input);
+  const playerId = randomUUID();
+  const characterId = randomUUID();
+  const displayName = `${firstName} ${surname}`;
+  const startTime = START_TIME;
+
+  db.prepare("INSERT INTO players (id, player_key, display_name, created_at) VALUES (?, ?, ?, ?)").run(
+    playerId,
+    playerKey,
+    displayName,
+    nowIso(),
+  );
+  run(
+    `INSERT INTO saves (id, player_id, world_id, now, day, objective, settings, save_version, last_seen_at)
+     VALUES (?, ?, ?, ?, 1, ?, '{}', 1, ?)`,
+    randomUUID(),
+    playerId,
+    WORLD_ID,
+    startTime,
+    path.objective,
+    nowIso(),
+  );
+  run(
+    `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire,
+      intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, home_neighbourhood, xp, birth_year)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'palm-heights', 'new-market-gardens', 0, ?)`,
+    characterId,
+    playerId,
+    firstName,
+    surname,
+    (input.preferredName ?? "").trim() || null,
+    input.age,
+    input.background,
+    input.personality,
+    input.path,
+    input.face,
+    input.skinTone,
+    input.hair,
+    input.attire,
+    attributes.intelligence,
+    attributes.communication,
+    attributes.leadership,
+    attributes.negotiation,
+    attributes.creativity,
+    attributes.networking,
+    attributes.discipline,
+    attributes.professionalism,
+    new Date(startTime).getUTCFullYear() - input.age,
+  );
+
+  // Ledger accounts: personal wallet always exists.
+  const personalAccount = randomUUID();
+  run(
+    `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
+     VALUES (?, ?, 'Personal wallet', 'personal', 'NGN', 0, ?)`,
+    personalAccount,
+    playerId,
+    accountNumberFor(personalAccount),
+  );
+  postTransaction({
+    playerId,
+    accountId: personalAccount,
+    amount: path.cash,
+    type: "opening_balance",
+    description: "Opening balance - personal savings",
+    reference: `open-${playerId.slice(0, 8)}`,
+    timestamp: startTime,
+  });
+
+  // Personal circle: a close friend always, plus a partner or spouse when chosen.
+  const household = input.household === "partner" || input.household === "married" ? input.household : "single";
+  const personalCircle: { id: string; kind: string }[] = [{ id: "npc-bisi", kind: "friend" }];
+  if (household === "partner") personalCircle.push({ id: "npc-kemi", kind: "partner" });
+  if (household === "married") personalCircle.push({ id: "npc-kemi", kind: "spouse" });
+  const personalIds = new Set(personalCircle.map((p) => p.id));
+
+  // Relationships: background network skill widens the first impression.
+  const networkBonus = Math.round((attributes.networking - 40) / 4) + background.network;
+  for (const npc of NPCS) {
+    if (personalIds.has(npc.id)) continue;
+    run(
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+      randomUUID(),
+      playerId,
+      npc.id,
+      clamp(npc.base.trust + networkBonus),
+      clamp(npc.base.respect + Math.round((attributes.professionalism - 40) / 3)),
+      clamp(npc.base.loyalty),
+      clamp(npc.base.affection),
+      clamp(npc.base.fear),
+      clamp(npc.base.rivalry),
+      clamp(npc.base.influence),
+      "",
+      startTime,
+      computeRelationshipStage(clamp(npc.base.trust + networkBonus), clamp(npc.base.affection), clamp(npc.base.loyalty), clamp(npc.base.fear), null),
+    );
+  }
+
+  // Background residents exist in the city but hold no tie to the player.
+  for (const npc of EXTRA_NPCS) {
+    run(
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 'stranger', 0)`,
+      randomUUID(),
+      playerId,
+      npc.id,
+      npc.base.trust,
+      npc.base.respect,
+      npc.base.loyalty,
+      npc.base.affection,
+      npc.base.fear,
+      npc.base.rivalry,
+      npc.base.influence,
+      startTime,
+    );
+  }
+
+  for (const member of personalCircle) {
+    const seed = NPCS.find((n) => n.id === member.id);
+    if (!seed) continue;
+    run(
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      randomUUID(),
+      playerId,
+      seed.id,
+      clamp(seed.base.trust + Math.round(networkBonus / 3)),
+      clamp(seed.base.respect),
+      clamp(seed.base.loyalty),
+      clamp(seed.base.affection),
+      clamp(seed.base.fear),
+      clamp(seed.base.rivalry),
+      clamp(seed.base.influence),
+      member.kind === "friend" ? "Grew up together in Lekota." : "Shares your home in Palm Heights.",
+      startTime,
+      member.kind,
+      computeRelationshipStage(clamp(seed.base.trust + Math.round(networkBonus / 3)), clamp(seed.base.affection), clamp(seed.base.loyalty), clamp(seed.base.fear), member.kind),
+    );
+  }
+
+  // Starting path consequences.
+  if (path.id === "employed") {
+    run(
+      `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status)
+       VALUES (?, 'co-meridian', ?, 'player', 'Junior Officer', 'Corporate Banking', 320000, ?, 'probation')`,
+      randomUUID(),
+      playerId,
+      startTime,
+    );
+    run("UPDATE saves SET objective = ? WHERE player_id = ?", "Survive probation and get your first performance review.", playerId);
+    const eventId = recordEvent(playerId, "employment.started", { companyId: "co-meridian", role: "Junior Officer" }, "character");
+    notify(
+      playerId,
+      "mail",
+      "Meridian Capital Bank - Offer letter accepted",
+      "Welcome to Corporate Banking. Your three-month probation starts today. Salary ₦320,000 per month, paid on the 25th.",
+      eventId,
+    );
+    notify(playerId, "calendar", "Onboarding: 09:00, Meridian HQ", "Report to Adaeze Nwosu on the 12th floor.", eventId);
+    for (const [offset, title, detail] of [
+      [1, "Onboarding session", "Meet your line manager and collect your access card."],
+      [3, "First credit file review", "Review a client file and prepare a one-page summary."],
+    ] as const) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'meeting', ?, ?, ?, ?, 'vault-quarter', 'scheduled')`,
+        randomUUID(),
+        playerId,
+        title,
+        detail,
+        addDays(startTime, offset),
+        addDays(startTime, offset + 1),
+      );
+    }
+    addPost(playerId, "Meridian Capital Bank", "Corporate account", "Welcome to our January intake of analysts and officers. Two hundred new colleagues across the group.", eventId, startTime);
+  }
+
+  if (path.id === "founder") {
+    const companyId = "co-player-" + playerId.slice(0, 8);
+    run(
+      `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned)
+       VALUES (?, ?, 'Services', 'active', ?, ?, 0, 40, 'market-row', 2026, 1, 1)`,
+      companyId,
+      `${surname} Ventures`,
+      250000,
+      250000,
+    );
+    seedCompanyDepartments(companyId, 1);
+    const companyAccount = randomUUID();
+    run(
+      `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
+       VALUES (?, ?, ?, 'company', 'NGN', 0, ?)`,
+      companyAccount,
+      playerId,
+      `${surname} Ventures - operating account`,
+      accountNumberFor(companyAccount),
+    );
+    postTransaction({
+      playerId,
+      accountId: companyAccount,
+      amount: 250000,
+      type: "capital_contribution",
+      description: "Founder capital contribution",
+      reference: `cap-${playerId.slice(0, 8)}`,
+      timestamp: startTime,
+    });
+    run(
+      `INSERT INTO shareholdings (id, company_id, shareholder_id, share_class, quantity, pct, voting_rights)
+       VALUES (?, ?, ?, 'ordinary', 1000, 100, 100)`,
+      randomUUID(),
+      companyId,
+      playerId,
+    );
+    const eventId = recordEvent(playerId, "company.founded", { companyId }, "character");
+    notify(playerId, "business", `${surname} Ventures registered`, "Civic Square accepted your registration. Operating base: Market Row.", eventId);
+    notify(playerId, "calendar", "Company registration pick-up", "Collect your certificate at Civic Square.", eventId);
+    addPost(playerId, "Lekota Business Daily", "News account", `${surname} Ventures has been registered in Lekota. New services entrants are watching the retail supply chain closely.`, eventId, startTime);
+  }
+
+  if (path.id === "graduate") {
+    const eventId = recordEvent(playerId, "career.seeking", { status: "job_seeker" }, "character");
+    notify(playerId, "linkedwork", "5 roles match your profile", "Entry-level openings at Meridian, Halcyon and Adunni.", eventId);
+    notify(playerId, "mail", "Balogun Talent - introduction", "Ngozi Balogun has your profile. Reply if you want an introduction to a hiring manager.", eventId);
+    addPost(playerId, "LinkedWork", "Career feed", "Hiring this week: 4 entry-level roles in banking and technology. 380 applicants per role.", eventId, startTime);
+  }
+
+  // World feed baseline.
+  addPost(playerId, "Halcyon Energy", "Corporate account", "Group results: revenue up 6%, debt service still the board's main concern.", null, startTime);
+  addPost(playerId, "Zainab Yusuf", "Officer, Meridian Capital Bank", "Anyone else stuck on the credit review queue? Third day of it.", null, startTime);
+  addPost(playerId, "NewsWire", "Business news", "Lekota inflation ticked up to 14.2%. Lenders are tightening consumer credit.", null, startTime);
+
+  // A new job starts with two open work tasks and its first bill run.
+  seedWorkTasks(playerId, startTime);
+  seedMonthlyBills(playerId, startTime);
+  const startingJob = activeEmployment(playerId);
+  if (startingJob) skillRow(playerId, skillKeyFor(String(startingJob.department), String(startingJob.role)), startTime);
+
+  run(
+    `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+     VALUES (?, ?, 'character.created', ?, ?)`,
+    randomUUID(),
+    playerId,
+    JSON.stringify({ startPath: path.id, background: input.background, personality: input.personality }),
+    nowIso(),
+  );
+
+  return playerId;
+}
+
+// ---------------------------------------------------------------------------
+// Skills: gain by doing, rust when left alone
+// ---------------------------------------------------------------------------
+
+const SKILL_LABELS: Record<string, string> = {
+  office: "Office admin",
+  analysis: "Analysis",
+  engineering: "Engineering",
+  operations: "Operations",
+  selling: "Selling",
+  people: "People",
+  marketing: "Marketing",
+  compliance: "Compliance",
+  service: "Service",
+};
+
+function skillKeyFor(department: string, title: string): string {
+  const text = `${department} ${title}`.toLowerCase();
+  if (/finance|bank|credit|account|audit|payroll|tax|budget|cash/.test(text)) return "analysis";
+  if (/technology|software|platform|api|query|bug|release|data engineering/.test(text)) return "engineering";
+  if (/operation|logistic|supply|warehouse|delivery|courier|stock|safety/.test(text)) return "operations";
+  if (/sales|quote|account|deal|lead|proposal|client/.test(text)) return "selling";
+  if (/human resource|recruit|cv|training|staff|attendance|roster/.test(text)) return "people";
+  if (/marketing|campaign|newsletter|website|brand|ad spend/.test(text)) return "marketing";
+  if (/legal|contract|compliance|filing|clause/.test(text)) return "compliance";
+  if (/customer|support|ticket|complaint|faq/.test(text)) return "service";
+  return "office";
+}
+
+function skillRow(playerId: string, skill: string, now: string): Row {
+  const existing = one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, skill);
+  if (existing) return existing;
+  run(
+    "INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, 30, 0, ?)",
+    playerId,
+    skill,
+    now,
+  );
+  return one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, skill)!;
+}
+
+function skillLevel(playerId: string, skill: string, now: string): number {
+  return Number(skillRow(playerId, skill, now).level);
+}
+
+/** Exposure always teaches something. A clean delivery teaches more. */
+function gainSkill(playerId: string, skill: string, amount: number, now: string): number {
+  const row = skillRow(playerId, skill, now);
+  const level = clamp(Number(row.level) + amount);
+  run(
+    "UPDATE player_skills SET level = ?, uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?",
+    level,
+    now,
+    playerId,
+    skill,
+  );
+  return level;
+}
+
+/**
+ * Work shapes the attributes behind the skill, a little at a time. The gain is
+ * small so a single task never rewrites a character, but steady work shows up
+ * in the profile over weeks.
+ */
+function applyWorkAttributeGain(
+  playerId: string,
+  skillKey: string,
+  approachKey: string,
+  success: boolean,
+  score: number,
+) {
+  const map: Record<string, string[]> = {
+    analysis: ["intelligence", "discipline"],
+    engineering: ["intelligence", "creativity"],
+    operations: ["discipline", "professionalism"],
+    selling: ["negotiation", "communication"],
+    people: ["communication", "leadership", "networking"],
+    marketing: ["creativity", "communication", "networking"],
+    compliance: ["professionalism", "discipline"],
+    service: ["communication", "professionalism"],
+    office: ["discipline", "professionalism"],
+  };
+  const keys = map[skillKey] ?? ["discipline", "professionalism"];
+  const base = success ? 1 : 0;
+  const bonus = score >= 80 ? 1 : 0;
+  const approachBonus = approachKey === "careful" || approachKey === "escalate" ? 1 : 0;
+  const deltas: Record<string, number> = {};
+  for (const k of keys) deltas[k] = (deltas[k] ?? 0) + base + bonus;
+  if (approachBonus) {
+    deltas.discipline = (deltas.discipline ?? 0) + 1;
+  }
+  // Fast work builds nerve but costs polish.
+  if (approachKey === "fast") {
+    deltas.professionalism = (deltas.professionalism ?? 0) - 0; // no change
+  }
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const [k, v] of Object.entries(deltas)) {
+    if (!v) continue;
+    sets.push(`${k} = MIN(99, ${k} + ?)`);
+    params.push(v);
+  }
+  if (sets.length === 0) return;
+  params.push(playerId);
+  run(`UPDATE characters SET ${sets.join(", ")} WHERE player_id = ?`, ...params);
+}
+
+/**
+ * Rust. After four idle days a skill drops 1.5 points a day, which is faster
+ * than a single use can build it back. Nothing rots below 10.
+ */
+function decaySkills(playerId: string, now: string): void {
+  const rows = many("SELECT * FROM player_skills WHERE player_id = ?", playerId);
+  for (const row of rows) {
+    const last = Date.parse(String(row.last_used_at));
+    if (!Number.isFinite(last)) continue;
+    const idleDays = Math.floor((Date.parse(now) - last) / 86400_000);
+    if (idleDays < 4) continue;
+    const drop = Math.round((idleDays - 3) * 1.5);
+    const level = Math.max(10, Number(row.level) - drop);
+    run(
+      "UPDATE player_skills SET level = ?, last_used_at = ? WHERE player_id = ? AND skill = ?",
+      level,
+      now,
+      playerId,
+      row.skill,
+    );
+  }
+}
+
+function skillsFor(playerId: string): { skill: string; label: string; level: number; uses: number; lastUsedAt: string }[] {
+  return many("SELECT * FROM player_skills WHERE player_id = ? ORDER BY level DESC", playerId).map((row) => ({
+    skill: String(row.skill),
+    label: SKILL_LABELS[String(row.skill)] ?? String(row.skill),
+    level: Number(row.level),
+    uses: Number(row.uses),
+    lastUsedAt: String(row.last_used_at),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Weather, sport and the market: read-only views built from the date
+// ---------------------------------------------------------------------------
+
+function hashSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+const WEATHER_KINDS = [
+  { label: "Sunny", icon: "☀️", rain: 5 },
+  { label: "Cloudy", icon: "⛅", rain: 20 },
+  { label: "Light rain", icon: "🌦️", rain: 55 },
+  { label: "Heavy rain", icon: "🌧️", rain: 85 },
+  { label: "Harmattan haze", icon: "🌫️", rain: 10 },
+];
+
+export function weatherFor(now: string) {
+  const days: { date: string; label: string; icon: string; high: number; low: number; rain: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const date = new Date(Date.parse(now) + i * 86400_000).toISOString().slice(0, 10);
+    const seed = hashSeed(`lekota-${date}`);
+    const kind = WEATHER_KINDS[seed % WEATHER_KINDS.length];
+    const high = 27 + (seed % 8);
+    days.push({
+      date,
+      label: kind.label,
+      icon: kind.icon,
+      high,
+      low: high - 8 - (seed % 3),
+      rain: kind.rain,
+    });
+  }
+  const today = days[0];
+  return {
+    city: "Lekota",
+    current: { ...today, humidity: 52 + (hashSeed(now.slice(0, 10)) % 35) },
+    forecast: days.slice(1),
+    advisory: today.rain >= 70 ? "Carry an umbrella. Roads will flood in the low areas." : today.high >= 33 ? "Hot day. Drink water and avoid the open sun at noon." : "Fair weather for travel across the city.",
+  };
+}
+
+const SPORT_CLUBS = ["Lekota United", "Vault City", "Crown Rangers", "Market Rovers", "Foundry FC", "Cedar Athletic", "Riverside Stars", "Summit Wanderers"];
+
+function fixtureDay(now: string) {
+  return Math.floor(Date.parse(now) / 86400_000);
+}
+
+export function sportWorld(now: string) {
+  const day = fixtureDay(now);
+  const table = SPORT_CLUBS.map((name, i) => {
+    const played = 18 + (day % 5);
+    const won = 5 + ((day + i * 3) % 8);
+    const drawn = 2 + ((day + i * 5) % 5);
+    const lost = Math.max(0, played - won - drawn);
+    const goals = 18 + ((day * 3 + i * 7) % 22);
+    return {
+      name,
+      played,
+      won,
+      drawn,
+      lost,
+      goals,
+      points: won * 3 + drawn,
+    };
+  }).sort((a, b) => b.points - a.points || b.goals - a.goals);
+
+  const fixtures: { id: string; date: string; kickoff: string; home: string; away: string; venue: string; score: string | null; ticket: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const date = new Date(Date.parse(now) + i * 86400_000).toISOString().slice(0, 10);
+    for (let m = 0; m < 2; m++) {
+      const seed = hashSeed(`${date}-${m}`);
+      const home = SPORT_CLUBS[seed % SPORT_CLUBS.length];
+      let away = SPORT_CLUBS[(seed + 3 + m) % SPORT_CLUBS.length];
+      if (away === home) away = SPORT_CLUBS[(seed + 5) % SPORT_CLUBS.length];
+      const played = i === 0 && m === 0 ? null : `${seed % 4} - ${(seed >> 3) % 4}`;
+      fixtures.push({
+        id: `fix-${date}-${m}`,
+        date,
+        kickoff: m === 0 ? "16:00" : "19:30",
+        home,
+        away,
+        venue: "City Stadium, Waterfront",
+        score: i === 0 && m === 0 ? null : played,
+        ticket: 5000 + m * 2000,
+      });
+    }
+  }
+  const results = fixtures.filter((f) => f.score);
+  return { league: "Lekota Premier League", table, fixtures, results: results.slice(0, 4) };
+}
+
+export function buyMatchTicket(playerId: string, fixtureId: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  if (typeof fixtureId !== "string") throw new GameError("Choose a match.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const match = sportWorld(now).fixtures.find((f) => f.id === fixtureId);
+  if (!match) throw new GameError("That match is not on sale.", 404);
+  if (match.score) throw new GameError("That match has already been played.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  if (ledgerBalance(playerId, account.id as string) < match.ticket) {
+    throw new GameError(`A ticket costs ${loanMoney(match.ticket)}. You do not have it.`);
+  }
+  const existing = one(
+    "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
+    playerId,
+    `${match.home} vs ${match.away}`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+  );
+  if (existing) throw new GameError("You already have a ticket for this match.");
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -match.ticket,
+    type: "entertainment",
+    description: `Match ticket - ${match.home} vs ${match.away}`,
+    reference: `ticket-${fixtureId}`,
+    timestamp: now,
+    idempotencyKey: `ticket-${playerId}-${fixtureId}`,
+  });
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES (?, ?, 'event', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `${match.home} vs ${match.away}`,
+    `Lekota Premier League at ${match.venue}. Seat paid ${loanMoney(match.ticket)}.`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+  );
+  const eventId = recordEvent(playerId, "sport.ticket", { fixtureId, price: match.ticket }, "player_action");
+  notify(playerId, "mail", "Match ticket booked", `${match.home} vs ${match.away} on ${match.date} at ${match.kickoff}.`, eventId);
+  return { message: `Ticket booked for ${match.home} vs ${match.away}, ${match.date} at ${match.kickoff}.`, state: getState(playerId) };
+}
+
+const MARKET_ASSETS = [
+  { ticker: "MER", name: "Meridian Capital", base: 420 },
+  { ticker: "HAL", name: "Halcyon Energy", base: 860 },
+  { ticker: "ORB", name: "Orbit Systems", base: 1240 },
+  { ticker: "ADN", name: "Adunni Foods", base: 310 },
+  { ticker: "VLT", name: "Vault Logistics", base: 540 },
+  { ticker: "KOT", name: "Kota Retail", base: 190 },
+  { ticker: "ZEN", name: "Zenith Cement", base: 720 },
+  { ticker: "LEK", name: "Lekota Index", base: 500 },
+];
+
+function priceOn(ticker: string, base: number, day: number): number {
+  const wave = Math.sin((day + hashSeed(ticker) % 11) / 6) * 0.07;
+  const noise = (unitSeed(`${ticker}-${day}`) - 0.5) * 0.04;
+  return Math.round(base * (1 + wave + noise));
+}
+
+export function marketPrices(now: string) {
+  const day = fixtureDay(now);
+  return MARKET_ASSETS.map((a) => {
+    const price = priceOn(a.ticker, a.base, day);
+    const previous = priceOn(a.ticker, a.base, day - 1);
+    const change = price - previous;
+    return {
+      ticker: a.ticker,
+      name: a.name,
+      price,
+      change,
+      changePct: previous ? Math.round((change / previous) * 1000) / 10 : 0,
+    };
+  });
+}
+
+export function tradeShares(playerId: string, tickerRaw: unknown, sideRaw: unknown, quantityRaw: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const ticker = typeof tickerRaw === "string" ? tickerRaw.toUpperCase() : "";
+  const asset = MARKET_ASSETS.find((a) => a.ticker === ticker);
+  if (!asset) throw new GameError("Choose a listed company.", 404);
+  const side = sideRaw === "sell" ? "sell" : "buy";
+  const quantity = Math.floor(Number(quantityRaw));
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) {
+    throw new GameError("Trade between 1 and 500 shares.");
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const price = marketPrices(now).find((m) => m.ticker === ticker)!.price;
+  const value = price * quantity;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const holding = one("SELECT * FROM player_trades WHERE player_id = ? AND ticker = ?", playerId, ticker);
+
+  if (side === "buy") {
+    if (ledgerBalance(playerId, account.id as string) < value) {
+      throw new GameError(`That costs ${loanMoney(value)}. Your balance is ${loanMoney(ledgerBalance(playerId, account.id as string))}.`);
+    }
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -value,
+      type: "share_purchase",
+      description: `Bought ${quantity} ${ticker} at ${loanMoney(price)}`,
+      reference: `trade-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+    if (holding) {
+      const totalQty = Number(holding.quantity) + quantity;
+      const avg = (Number(holding.avg_price) * Number(holding.quantity) + value) / totalQty;
+      run(
+        "UPDATE player_trades SET quantity = ?, avg_price = ?, updated_at = ? WHERE id = ?",
+        totalQty,
+        Math.round(avg * 100) / 100,
+        now,
+        holding.id,
+      );
+    } else {
+      run(
+        "INSERT INTO player_trades (id, player_id, ticker, name, quantity, avg_price, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        randomUUID(),
+        playerId,
+        ticker,
+        asset.name,
+        quantity,
+        price,
+        now,
+      );
+    }
+    notify(playerId, "mail", "Trade filled", `Bought ${quantity} ${ticker} at ${loanMoney(price)}.`, null);
+    return { message: `Bought ${quantity} ${ticker} at ${loanMoney(price)}.`, state: getState(playerId) };
+  }
+
+  if (!holding || Number(holding.quantity) < quantity) throw new GameError("You do not hold that many shares.");
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: value,
+    type: "share_sale",
+    description: `Sold ${quantity} ${ticker} at ${loanMoney(price)}`,
+    reference: `trade-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  const left = Number(holding.quantity) - quantity;
+  if (left === 0) run("DELETE FROM player_trades WHERE id = ?", holding.id);
+  else run("UPDATE player_trades SET quantity = ?, updated_at = ? WHERE id = ?", left, now, holding.id);
+  notify(playerId, "mail", "Trade filled", `Sold ${quantity} ${ticker} at ${loanMoney(price)}.`, null);
+  return { message: `Sold ${quantity} ${ticker} at ${loanMoney(price)}.`, state: getState(playerId) };
+}
+
+// ---------------------------------------------------------------------------
+// Bills paid on the phone
+// ---------------------------------------------------------------------------
+
+const BILL_KINDS = [
+  { kind: "electricity", title: "Electricity", provider: "Ikeja Power", amount: 12_000, dueDay: 9 },
+  { kind: "water", title: "Water", provider: "Lekota Water Board", amount: 4_500, dueDay: 11 },
+  { kind: "internet", title: "Internet", provider: "SwiftNet Fibre", amount: 18_000, dueDay: 7 },
+  { kind: "transport", title: "Transport pass", provider: "Lekota Transit", amount: 15_000, dueDay: 4 },
+];
+
+function currentPeriod(now: string): string {
+  return now.slice(0, 7);
+}
+
+function seedMonthlyBills(playerId: string, now: string): number {
+  const period = currentPeriod(now);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return 0;
+  let inserted = 0;
+  for (const b of BILL_KINDS) {
+    const exists = one("SELECT id FROM player_bills WHERE player_id = ? AND kind = ? AND period = ?", playerId, b.kind, period);
+    if (exists) continue;
+    const dueAt = new Date(Date.parse(`${period}-01T00:00:00.000Z`) + (b.dueDay - 1) * 86400_000).toISOString();
+    run(
+      `INSERT INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', NULL)`,
+      randomUUID(),
+      playerId,
+      b.kind,
+      b.title,
+      b.provider,
+      Math.round(b.amount * storyEffect(now).cost),
+      period,
+      dueAt,
+    );
+    inserted += 1;
+  }
+  if (inserted > 0) {
+    notify(
+      playerId,
+      "bills",
+      `Bills for ${period}`,
+      "Electricity, water, internet and the transport pass are due this month. Pay them in the Bills app.",
+      null,
+    );
+  }
+  return inserted;
+}
+
+function markLateBills(playerId: string, now: string): void {
+  const late = many(
+    "SELECT * FROM player_bills WHERE player_id = ? AND status = 'unpaid' AND due_at < ?",
+    playerId,
+    now,
+  );
+  for (const bill of late) {
+    const amount = Math.round(Number(bill.amount) * 1.05);
+    run(
+      "UPDATE player_bills SET status = 'late', amount = ?, note = ? WHERE id = ?",
+      amount,
+      "A 5% late fee was added.",
+      bill.id,
+    );
+    notify(
+      playerId,
+      "bills",
+      `${bill.title} is late`,
+      `${bill.provider} added a 5% late fee. You now owe ${loanMoney(amount)}.`,
+      null,
+    );
+  }
+}
+
+export function payBill(playerId: string, billId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof billId !== "string") throw new GameError("Choose a bill.");
+  const bill = one("SELECT * FROM player_bills WHERE id = ? AND player_id = ?", billId, playerId);
+  if (!bill) throw new GameError("Bill not found.", 404);
+  if (bill.status === "paid") throw new GameError("This bill is already paid.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const amount = Number(bill.amount);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < amount) {
+    throw new GameError(`You need ${loanMoney(amount)}. Your balance is ${loanMoney(balance)}.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -amount,
+    type: `bill_${String(bill.kind)}`,
+    description: `${bill.provider} - ${bill.title}`,
+    reference: `bill-${String(bill.id).slice(0, 8)}`,
+    timestamp: now,
+    idempotencyKey: `bill-${bill.id}`,
+  });
+  run("UPDATE player_bills SET status = 'paid', paid_at = ? WHERE id = ?", now, billId);
+  notify(playerId, "bills", `${bill.title} paid`, `${loanMoney(amount)} paid to ${bill.provider}.`, null);
+  return { message: `${bill.title} paid. ${loanMoney(amount)} left your wallet.`, state: getState(playerId) };
+}
+
+function listBills(playerId: string, now: string) {
+  return many("SELECT * FROM player_bills WHERE player_id = ? ORDER BY status = 'paid', due_at ASC LIMIT 24", playerId).map((bill) => ({
+    ...bill,
+    overdue: bill.status !== "paid" && String(bill.due_at) < now,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Jail: the last resort when a loan defaults and nothing is left to seize
+// ---------------------------------------------------------------------------
+
+const JAIL_DAYS = 7;
+
+export function jailStatus(character: Row, now: string) {
+  const until = character.jail_until ? String(character.jail_until) : null;
+  if (!until) return { active: false, until: null, reason: null, daysLeft: 0 };
+  const msLeft = Date.parse(until) - Date.parse(now);
+  if (!Number.isFinite(msLeft) || msLeft <= 0) return { active: false, until: null, reason: null, daysLeft: 0 };
+  return {
+    active: true,
+    until,
+    reason: (character.jail_reason as string) ?? "Unpaid loan",
+    daysLeft: Math.ceil(msLeft / 86400_000),
+  };
+}
+
+function assertFree(playerId: string): void {
+  const character = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId);
+  if (!character?.jail_until) return;
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  const status = jailStatus(character, String(save.now));
+  if (status.active) {
+    throw new GameError(
+      `You are in a police cell for ${status.reason}. ${status.daysLeft} day${status.daysLeft === 1 ? "" : "s"} left. Advance time to serve it.`,
+    );
+  }
+}
+
+function maybeJailForDebt(playerId: string, now: string): void {
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  if (jailStatus(character, now).active) return;
+  const defaulted = many(
+    "SELECT * FROM loans WHERE player_id = ? AND status = 'defaulted' AND (reminder_flags IS NULL OR reminder_flags NOT LIKE '%jailed%')",
+    playerId,
+  );
+  if (defaulted.length === 0) return;
+  // If any asset is still owned, the bank could take that instead.
+  const collateral = one("SELECT id FROM player_assets WHERE player_id = ? AND status = 'owned' LIMIT 1", playerId);
+  if (collateral) return;
+  const until = addDays(now, JAIL_DAYS);
+  const reason = "an unpaid loan with no collateral";
+  run(
+    "UPDATE characters SET jail_until = ?, jail_reason = ? WHERE player_id = ?",
+    until,
+    reason,
+    playerId,
+  );
+  for (const loan of defaulted) addLoanFlag(loan, "jailed");
+  run("UPDATE ledger_accounts SET credit_limit = 0 WHERE player_id = ?", playerId);
+  const eventId = recordEvent(playerId, "finance.jailed", { until, days: JAIL_DAYS }, "simulation");
+  notify(
+    playerId,
+    "mail",
+    "Court order - 7 days",
+    `The bank took you to court for ${reason}. Nothing was left to seize, so the court gave you ${JAIL_DAYS} days. Work and travel stop until the sentence ends on ${dateLabel(until)}.`,
+    eventId,
+  );
+}
+
+function releaseIfServed(playerId: string, now: string): void {
+  const character = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId);
+  if (!character?.jail_until) return;
+  const until = String(character.jail_until);
+  if (Date.parse(until) > Date.parse(now)) return;
+  run("UPDATE characters SET jail_until = NULL, jail_reason = NULL WHERE player_id = ?", playerId);
+  const eventId = recordEvent(playerId, "finance.released", { until }, "simulation");
+  notify(
+    playerId,
+    "mail",
+    "Sentence served",
+    "You are out of the cell. The debt is still on the record and credit stays frozen until it is settled.",
+    eventId,
+  );
+}
+
+export function getState(playerId: string) {
+  tickPlayerTime(playerId);
+  syncNpcSchedules();
+  const player = one("SELECT * FROM players WHERE id = ?", playerId)!;
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  settlePendingLoans(playerId, save.now as string);
+  serviceLoans(playerId, save.now as string);
+  maybeJailForDebt(playerId, save.now as string);
+  releaseIfServed(playerId, save.now as string);
+  const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
+    ...a,
+    balance: ledgerBalance(playerId, a.id as string),
+    account_number: (a.account_number as string) ?? accountNumberFor(a.id as string),
+  }));
+  const employment = one(
+    `SELECT e.*, c.name AS company_name, c.industry, c.reputation AS company_reputation, c.headquarters AS company_location
+     FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+  const companies = many(
+    "SELECT * FROM companies WHERE player_owned = 1 OR id IN (SELECT company_id FROM employments WHERE person_id = ?)",
+    playerId,
+  );
+  const myRank = playerRank(playerId);
+  const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
+  const relationships = many(
+    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, n.extra,
+       n.routine_kind, n.shift_start, n.shift_end, n.sleep_start, n.sleep_end, c.name AS company_name
+     FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
+     WHERE r.player_id = ? ORDER BY n.name`,
+    playerId,
+  ).map((r: any) => ({
+    ...r,
+    rank: npcRank(r.role),
+    phone: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")) ? phoneForNpc(r.npc_id as string) : null,
+    is_contact: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")),
+    can_talk: npcRank(r.role) <= myRank + 3,
+    current_location: npcLocationAt(r, save.now as string),
+    current_activity: npcActivityAt(r, save.now as string),
+    account_number: accountNumberFor(r.npc_id as string),
+    ...(() => {
+      const avail = npcAvailability(r, save.now as string);
+      return { online: avail.online, busy: avail.busy, online_label: avail.label, next_online: avail.nextOnline };
+    })(),
+    neighbourhood_id: (r.neighbourhood_id as string) ?? null,
+    school_id: (r.school_id as string) ?? null,
+    education_level: (r.education_level as string) ?? null,
+    health_facility_id: (r.health_facility_id as string) ?? null,
+    health_status: (r.health_status as string) ?? "healthy",
+    religion: (r.religion as string) ?? null,
+    religious_institution_id: (r.religious_institution_id as string) ?? null,
+    sport_facility_id: (r.sport_facility_id as string) ?? null,
+    sport_interest: (r.sport_interest as string) ?? null,
+    civic_institution_id: (r.civic_institution_id as string) ?? null,
+    corporate_location_id: (r.corporate_location_id as string) ?? null,
+    stage: (r.stage as string) ?? "stranger",
+    last_npc_message_at: (r.last_npc_message_at as string) ?? null,
+    extra: Number(r.extra ?? 0) === 1,
+  }));
+  const transactions = many(
+    "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
+    playerId,
+  );
+  const events = many(
+    "SELECT * FROM calendar_events WHERE player_id = ? ORDER BY start_time ASC",
+    playerId,
+  );
+  const notifications = many(
+    "SELECT * FROM notifications WHERE player_id = ? ORDER BY created_at DESC LIMIT 40",
+    playerId,
+  );
+  const posts = many(
+    `SELECT p.*, CASE WHEN l.post_id IS NULL THEN 0 ELSE 1 END AS liked
+     FROM posts p LEFT JOIN post_likes l ON l.post_id = p.id AND l.player_id = p.player_id
+     WHERE p.player_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT 40`,
+    playerId,
+  );
+  const vacancies = many(
+    `SELECT v.*, c.name AS company_name, c.industry, c.reputation AS company_reputation
+     FROM vacancies v JOIN companies c ON c.id = v.company_id ORDER BY v.level ASC, v.title ASC`,
+  );
+  const applications = many(
+    `SELECT a.*, v.title AS vacancy_title, v.department, v.level, v.salary_min, v.salary_max, v.requirements,
+            v.location_id, c.name AS company_name, c.industry,
+            n.name AS interviewer_name, n.role AS interviewer_role
+     FROM applications a
+     JOIN vacancies v ON v.id = a.vacancy_id
+     JOIN companies c ON c.id = a.company_id
+     LEFT JOIN npcs n ON n.id = a.interviewer_id
+     WHERE a.player_id = ? ORDER BY a.created_at DESC`,
+    playerId,
+  ).map((a) => ({
+    ...a,
+    questions:
+      a.status === "interview" && a.interviewer_id
+        ? publicQuestions(
+            buildInterviewQuestions(
+              {
+                id: a.vacancy_id as string,
+                title: a.vacancy_title as string,
+                department: a.department as string,
+                level: Number(a.level),
+                salary_min: Number(a.salary_min),
+                salary_max: Number(a.salary_max),
+                requirements: a.requirements as string,
+                company_name: a.company_name as string,
+                industry: a.industry as string,
+              },
+              {
+                name: (a.interviewer_name as string) ?? "Recruiter",
+                role: (a.interviewer_role as string) ?? "Hiring manager",
+              },
+            ),
+          )
+        : undefined,
+  }));
+  pruneInPersonMessages(playerId, String(save.now));
+  // A reply that is still waiting for the person to wake up stays hidden.
+  const messages = many(
+    "SELECT * FROM messages WHERE player_id = ? AND (deliver_at IS NULL OR deliver_at <= ?) ORDER BY created_at ASC, rowid ASC",
+    playerId,
+    String(save.now),
+  );
+  const workTasks = many(
+    `SELECT * FROM work_tasks WHERE player_id = ?
+     ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_at ASC LIMIT 30`,
+    playerId,
+  );
+  const reviews = many(
+    "SELECT * FROM performance_reviews WHERE player_id = ? ORDER BY created_at DESC LIMIT 12",
+    playerId,
+  );
+  const ownedCompany = one("SELECT id FROM companies WHERE player_owned = 1 LIMIT 1");
+  const departments = ownedCompany
+    ? many("SELECT * FROM company_departments WHERE company_id = ? ORDER BY name", ownedCompany.id)
+    : [];
+  const projects = ownedCompany
+    ? many("SELECT * FROM company_projects WHERE company_id = ? ORDER BY started_at DESC LIMIT 20", ownedCompany.id)
+    : [];
+  const worldEvents = many(
+    "SELECT * FROM game_events WHERE player_id = ? ORDER BY created_at DESC LIMIT 30",
+    playerId,
+  );
+  const loans = many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId).map(
+    (loan) => ({ ...loan, outstanding: loanOutstanding(loan) }),
+  );
+  const assets = many("SELECT * FROM player_assets WHERE player_id = ? ORDER BY acquired_at DESC", playerId);
+  const cash = accounts.reduce((sum, a) => sum + Number(a.balance), 0);
+  const assetValue = assets
+    .filter((a) => a.status === "owned")
+    .reduce((sum, a) => sum + Number(a.value), 0);
+  const debtValue = loans
+    .filter((l) => l.status === "active" || l.status === "overdue")
+    .reduce((sum, l) => sum + Number(l.outstanding), 0);
+  const netWorth = {
+    cash,
+    assets: assetValue,
+    debts: debtValue,
+    total: cash + assetValue - debtValue,
+  };
+  const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
+  const nowText = String(save.now);
+  const bills = listBills(playerId, nowText);
+  const weather = weatherFor(nowText);
+  const sports = sportWorld(nowText);
+  const market = marketPrices(nowText);
+  const holdings = many("SELECT * FROM player_trades WHERE player_id = ? ORDER BY ticker", playerId).map((h) => {
+    const quote = market.find((m) => m.ticker === h.ticker);
+    const price = quote?.price ?? Number(h.avg_price);
+    return {
+      ...h,
+      price,
+      value: price * Number(h.quantity),
+      gain: (price - Number(h.avg_price)) * Number(h.quantity),
+    };
+  });
+  const portfolioValue = holdings.reduce((sum, h) => sum + h.value, 0);
+  const skills = skillsFor(playerId);
+  // Jail may have started in this very call, so read the row again.
+  const jailRow = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId) ?? character;
+  const jail = jailStatus(jailRow, nowText);
+
+  return {
+    player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
+    save: {
+      id: save.id,
+      worldId: save.world_id,
+      now: save.now,
+      day: save.day,
+      objective: save.objective,
+      version: save.save_version,
+    },
+    character: { ...character, rank: myRank, age: characterAge(character, save.now as string) },
+    accounts,
+    employment,
+    companies,
+    relationships,
+    transactions,
+    calendar: events,
+    notifications,
+    posts,
+    vacancies,
+    applications,
+    messages,
+    workTasks,
+    reviews,
+    departments,
+    projects,
+    worldEvents,
+    loans,
+    assets,
+    netWorth,
+    shareholdings,
+    bills,
+    weather,
+    sports,
+    market,
+    holdings,
+    portfolioValue,
+    skills,
+    jail,
+    story: {
+      year: storyYear(save.now as string),
+      ...storyBeat(save.now as string),
+      effect: storyEffect(save.now as string),
+      effectLine: storyEffectLine(save.now as string),
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Work tasks and performance reviews
+// ---------------------------------------------------------------------------
+
+interface TaskTemplate {
+  title: string;
+  detail: string;
+  department: string;
+  difficulty: number;
+  priority: "low" | "normal" | "high" | "urgent";
+  estimateMinutes: number;
+}
+
+const TASK_POOL: TaskTemplate[] = [
+  // General office work that fits any role.
+  { title: "Close the weekly report", detail: "Pull the numbers, note the two biggest moves and send a one-page summary to your manager.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 45 },
+  { title: "Answer the client query queue", detail: "Clear the open tickets. Escalate anything that needs a credit or pricing call.", department: "General", difficulty: 1, priority: "high", estimateMinutes: 60 },
+  { title: "Tidy the shared drive", detail: "Rename the loose files, archive last month's folder and leave a short index note.", department: "General", difficulty: 1, priority: "low", estimateMinutes: 30 },
+  { title: "Book the meeting room", detail: "Find a slot that suits both teams and send the invite with an agenda.", department: "General", difficulty: 1, priority: "low", estimateMinutes: 15 },
+  { title: "Update the team roster", detail: "Check leave, training and shift swaps, then post the week's roster.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Draft the weekly stand-up notes", detail: "Three wins, three blockers, three next steps. Keep it to one screen.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 20 },
+  { title: "Chase the missing approvals", detail: "Find who is holding up the three pending sign-offs and get them moving.", department: "General", difficulty: 2, priority: "high", estimateMinutes: 40 },
+  { title: "File the expense claims", detail: "Match receipts to claims, reject the ones without proof, and submit the batch.", department: "General", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Prepare the month-end pack", detail: "Reconcile the figures and flag any line that will not close on time.", department: "Finance", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Review the overdue credit file", detail: "Read the file, write the exposure and the options, and send it to your manager.", department: "Finance", difficulty: 3, priority: "urgent", estimateMinutes: 120 },
+  { title: "Reconcile the suspense account", detail: "Match the stray entries to a ledger line and clear the rest to a holding account.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Run the payroll check", detail: "Compare gross to net, confirm tax and pension, and flag any variance over one percent.", department: "Finance", difficulty: 2, priority: "urgent", estimateMinutes: 75 },
+  { title: "Chase the late invoice", detail: "Call the client, agree a date, and log the promise in the receivables tracker.", department: "Finance", difficulty: 1, priority: "high", estimateMinutes: 30 },
+  { title: "Update the cash-flow forecast", detail: "Refresh the next eight weeks from the latest receipts and payments.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Check the variance report", detail: "Explain the three largest gaps between budget and actual spend.", department: "Finance", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Fix the release blocker", detail: "Reproduce the fault, write the cause and ship the smallest safe fix.", department: "Technology", difficulty: 2, priority: "urgent", estimateMinutes: 90 },
+  { title: "Test the new onboarding flow", detail: "Walk the flow as a new user and log every break with a screenshot.", department: "Technology", difficulty: 1, priority: "normal", estimateMinutes: 60 },
+  { title: "Clear the bug backlog", detail: "Close the stale tickets, reproduce the rest and tag them by area.", department: "Technology", difficulty: 2, priority: "normal", estimateMinutes: 75 },
+  { title: "Write the API change note", detail: "Document the new endpoint, the breaking change and the migration step.", department: "Technology", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "Review the pull request", detail: "Read the diff, run the tests and leave clear comments on the risky parts.", department: "Technology", difficulty: 2, priority: "normal", estimateMinutes: 40 },
+  { title: "Fix the slow query", detail: "Find the query, add the missing index and check the plan again.", department: "Technology", difficulty: 3, priority: "high", estimateMinutes: 90 },
+  { title: "Update the status page", detail: "Post the incident summary, the cause and the fix. Keep it plain.", department: "Technology", difficulty: 1, priority: "urgent", estimateMinutes: 20 },
+  { title: "Cover the short shift", detail: "Two people called in sick. Keep the critical posts covered and record the gap.", department: "Operations", difficulty: 2, priority: "urgent", estimateMinutes: 120 },
+  { title: "Check the supplier delivery", detail: "Count the delivery against the order and refuse short or damaged stock.", department: "Operations", difficulty: 1, priority: "high", estimateMinutes: 45 },
+  { title: "Recount the warehouse stock", detail: "Spot-check the top twenty lines and log any variance over five percent.", department: "Operations", difficulty: 2, priority: "normal", estimateMinutes: 90 },
+  { title: "Book the courier run", detail: "Group the urgent parcels, weigh them and print the labels before four.", department: "Operations", difficulty: 1, priority: "high", estimateMinutes: 30 },
+  { title: "Fix the broken printer", detail: "Clear the jam, replace the drum and test on three different paper sizes.", department: "Operations", difficulty: 1, priority: "normal", estimateMinutes: 25 },
+  { title: "Update the safety checklist", detail: "Walk the floor, tick the items and log the two things that need fixing.", department: "Operations", difficulty: 1, priority: "normal", estimateMinutes: 40 },
+  { title: "Rebuild the pitch deck", detail: "Cut it to ten slides and put the ask on the first one.", department: "Sales", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Call the three quiet accounts", detail: "Find out why they stopped buying and log one next step per account.", department: "Sales", difficulty: 1, priority: "high", estimateMinutes: 45 },
+  { title: "Update the lead tracker", detail: "Add the new leads, drop the dead ones and note the next action for each.", department: "Sales", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Prepare the quote", detail: "Price the request, check the margin and send it with a clear expiry date.", department: "Sales", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "Follow up the proposal", detail: "Call the contact, ask for the decision date and note any new objection.", department: "Sales", difficulty: 1, priority: "normal", estimateMinutes: 25 },
+  { title: "Log the lost deal", detail: "Record why it was lost and which competitor took it.", department: "Sales", difficulty: 1, priority: "low", estimateMinutes: 15 },
+  { title: "Screen the new CVs", detail: "Shortlist five, reject the rest with a short reason and book the calls.", department: "Human Resources", difficulty: 2, priority: "normal", estimateMinutes: 60 },
+  { title: "Book the training room", detail: "Confirm the trainer, the headcount and the catering, then send the invite.", department: "Human Resources", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Update the staff handbook", detail: "Add the new leave rule and remove the two lines that no longer apply.", department: "Human Resources", difficulty: 2, priority: "normal", estimateMinutes: 45 },
+  { title: "Run the attendance check", detail: "Match the clock-in log to the roster and flag the gaps.", department: "Human Resources", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Draft the job advert", detail: "Write the role, the pay band and the three must-have skills.", department: "Human Resources", difficulty: 2, priority: "high", estimateMinutes: 40 },
+  { title: "Plan the campaign brief", detail: "Set the goal, the audience, the budget and the one number that decides success.", department: "Marketing", difficulty: 2, priority: "high", estimateMinutes: 75 },
+  { title: "Write the newsletter", detail: "One story, one offer, one call to action. Keep it under two hundred words.", department: "Marketing", difficulty: 1, priority: "normal", estimateMinutes: 45 },
+  { title: "Review the ad spend", detail: "Cut the channel that is not paying and move the budget to the one that is.", department: "Marketing", difficulty: 2, priority: "normal", estimateMinutes: 40 },
+  { title: "Update the website copy", detail: "Fix the three typos, update the price and check the links.", department: "Marketing", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Check the contract clause", detail: "Read the termination line and note the notice period and the penalty.", department: "Legal", difficulty: 2, priority: "high", estimateMinutes: 45 },
+  { title: "File the compliance return", detail: "Complete the form, attach the supporting documents and submit before the deadline.", department: "Legal", difficulty: 2, priority: "urgent", estimateMinutes: 60 },
+  { title: "Log the customer complaint", detail: "Record the issue, the channel and the promised fix date.", department: "Customer Service", difficulty: 1, priority: "high", estimateMinutes: 20 },
+  { title: "Clear the support backlog", detail: "Answer the oldest twenty tickets and escalate the three that need a refund.", department: "Customer Service", difficulty: 2, priority: "high", estimateMinutes: 90 },
+  { title: "Write the FAQ entry", detail: "Answer the top recurring question in plain language.", department: "Customer Service", difficulty: 1, priority: "low", estimateMinutes: 25 },
+  { title: "Review the dashboard numbers", detail: "Check the five headline metrics and note anything that moved more than ten percent.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  { title: "Fix the broken report", detail: "Find the null in the source data and rerun the extract.", department: "Data", difficulty: 2, priority: "high", estimateMinutes: 60 },
+  { title: "Build the weekly extract", detail: "Pull the records, check the row count and drop the file in the shared folder.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+];
+
+function taskPoolFor(department: string): TaskTemplate[] {
+  const text = department.toLowerCase();
+  const match = TASK_POOL.filter((t) => {
+    if (t.department === "General") return true;
+    const d = t.department.toLowerCase();
+    if (d === "finance") return /finance|bank|credit|account|audit|treasury|risk/.test(text);
+    if (d === "technology") return /technology|product|platform|software|data|it\b|engineering|digital/.test(text);
+    if (d === "operations") return /operation|logistic|supply|warehouse|dispatch|facilit/.test(text);
+    if (d === "sales") return /commercial|retail|sales|buying|category|market|growth/.test(text);
+    if (d === "human resources") return /human resource|people|talent|hr\b/.test(text);
+    if (d === "marketing") return /marketing|brand|communication|content/.test(text);
+    if (d === "legal") return /legal|compliance|governance/.test(text);
+    if (d === "customer service") return /customer|support|service|care/.test(text);
+    if (d === "data") return /data|analytics|reporting/.test(text);
+    return false;
+  });
+  return match.length > 0 ? match : TASK_POOL.filter((t) => t.department === "General");
+}
+
+function activeEmployment(playerId: string): Row | undefined {
+  return one(
+    `SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player'
+     AND status IN ('probation', 'active') ORDER BY start_date DESC LIMIT 1`,
+    playerId,
+  );
+}
+
+/** Apply a salary fine. percent is a percent of monthly salary (e.g. 0.5 = 0.5%). */
+function applySalaryFine(playerId: string, percent: number, reason: string, when: string) {
+  const employment = activeEmployment(playerId);
+  if (!employment) return;
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personalAccount) return;
+  const fine = Math.round((Number(employment.salary) * percent) / 100);
+  if (fine <= 0) return;
+  try {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -fine,
+      type: "salary_fine",
+      description: `Salary fine - ${reason}`,
+      reference: `fine-${randomUUID().slice(0, 8)}`,
+      timestamp: when,
+    });
+    notify(playerId, "bank", "Salary deduction", `₦${fine.toLocaleString("en-NG")} deducted: ${reason}.`, null);
+  } catch {
+    // The fine must not stop the action that triggered it.
+  }
+}
+
+function openTaskCount(playerId: string): number {
+  const row = one("SELECT COUNT(*) AS n FROM work_tasks WHERE player_id = ? AND status = 'open'", playerId);
+  return Number(row?.n ?? 0);
+}
+
+function createWorkTask(playerId: string, employment: Row, now: string, dueInDays: number): string {
+  const pool = taskPoolFor(employment.department as string);
+  const template = pool[Math.floor(Math.random() * pool.length)];
+  const id = randomUUID();
+  run(
+    `INSERT INTO work_tasks
+      (id, player_id, employment_id, company_id, title, detail, department, difficulty, priority, estimate_minutes, status, due_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+    id,
+    playerId,
+    employment.id,
+    employment.company_id,
+    template.title,
+    template.detail,
+    employment.department,
+    template.difficulty,
+    template.priority,
+    template.estimateMinutes,
+    addDays(now, dueInDays),
+    now,
+  );
+  return id;
+}
+
+export function seedWorkTasks(playerId: string, now: string) {
+  const employment = activeEmployment(playerId);
+  if (!employment) return;
+  for (let i = 0; i < 3; i++) {
+    if (openTaskCount(playerId) >= 5) break;
+    createWorkTask(playerId, employment, now, i + 1);
+  }
+}
+
+function maybeCreateWorkTask(playerId: string, now: string) {
+  const employment = activeEmployment(playerId);
+  if (!employment) return;
+  if (openTaskCount(playerId) >= 5) return;
+  if (Math.random() < 0.75) createWorkTask(playerId, employment, now, 1 + Math.floor(Math.random() * 3));
+}
+
+function markMissedTasks(playerId: string, now: string) {
+  const overdue = many(
+    "SELECT * FROM work_tasks WHERE player_id = ? AND status = 'open' AND due_at < ?",
+    playerId,
+    now,
+  );
+  if (overdue.length === 0) return;
+  // One long time jump must not wipe out a career. The loss is capped per call.
+  const employment = activeEmployment(playerId);
+  if (employment) {
+    run(
+      "UPDATE employments SET performance = ? WHERE id = ?",
+      clamp(Number(employment.performance) - Math.min(9, overdue.length * 3)),
+      employment.id,
+    );
+  }
+  for (const task of overdue) {
+    applySalaryFine(playerId, 0.2, `Task missed - ${task.title}`, now);
+    run("UPDATE work_tasks SET status = 'missed' WHERE id = ?", task.id);
+    const eventId = recordEvent(
+      playerId,
+      "work.task_missed",
+      { taskId: task.id, title: task.title },
+      "simulation",
+    );
+    notify(
+      playerId,
+      "calendar",
+      `Deadline missed - ${task.title}`,
+      "The task went past its due date. Your performance score moved down.",
+      eventId,
+    );
+  }
+}
+
+const APPROACH: Record<string, { label: string; attributes: AttributeKey[]; quality: number }> = {
+  careful: { label: "Careful and complete", attributes: ["intelligence", "discipline"], quality: 8 },
+  fast: { label: "Fast and pragmatic", attributes: ["discipline", "creativity"], quality: 3 },
+  delegate: { label: "Brief the team", attributes: ["leadership", "communication"], quality: 5 },
+  escalate: { label: "Escalate with options", attributes: ["negotiation", "professionalism"], quality: 6 },
+};
+
+export function completeWorkTask(playerId: string, taskId: unknown, rawApproach: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const approachKey = typeof rawApproach === "string" ? rawApproach : "";
+  const approach = APPROACH[approachKey];
+  if (!approach) throw new GameError("Choose how you will do the task.");
+  if (typeof taskId !== "string" || taskId.length < 8) throw new GameError("Task not found.", 404);
+
+  const task = one("SELECT * FROM work_tasks WHERE id = ? AND player_id = ?", taskId, playerId);
+  if (!task) throw new GameError("Task not found.", 404);
+  if (task.status !== "open") throw new GameError("This task is already closed.");
+
+  const employment = one("SELECT * FROM employments WHERE id = ?", task.employment_id);
+  if (!employment || (employment.status !== "probation" && employment.status !== "active")) {
+    throw new GameError("You no longer hold this role.");
+  }
+
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const attrs = attributesOf(character);
+  const saveRow = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const nowText = String(saveRow.now);
+  const skillKey = skillKeyFor(String(task.department), String(task.title));
+  const skillBefore = skillLevel(playerId, skillKey, nowText);
+  const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
+  const difficulty = Number(task.difficulty);
+  const late = Date.parse(String(task.due_at)) < Date.parse(nowText);
+  const lowEnergy = Number(character.energy ?? 100) < 30;
+  // The result is the skill you bring times the way you handle the task. Fast
+  // work is quicker and a little sharper. Careful work trades speed for calm.
+  const speed = approachKey === "fast" ? 1.1 : approachKey === "careful" ? 0.98 : 1.04;
+  const score = clamp(
+    24 + skillBefore * 0.44 * speed + approach.quality * 2.4 + (needed - 50) * 0.22 - difficulty * 3.5 + (lowEnergy ? -8 : 0) + Math.random() * 8,
+    5,
+    99,
+  );
+  const success = score >= 50;
+  const gain = success ? (score >= 80 ? 4 : 3) : 1;
+  const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
+  // Work also shapes the underlying attributes, a little at a time.
+  applyWorkAttributeGain(playerId, skillKey, approachKey, success, score);
+  const stamp = nowIso();
+
+  run(
+    "UPDATE work_tasks SET status = ?, approach = ?, score = ?, completed_at = ? WHERE id = ?",
+    success ? "done" : "failed",
+    approachKey,
+    Math.round(score),
+    stamp,
+    task.id,
+  );
+
+  const performanceDelta = success ? (score >= 80 ? 7 : 4) : -3;
+  run(
+    "UPDATE employments SET performance = ?, last_review_at = COALESCE(last_review_at, start_date) WHERE id = ?",
+    clamp(Number(employment.performance) + performanceDelta - (late ? 2 : 0)),
+    employment.id,
+  );
+  run(
+    "UPDATE characters SET xp = xp + ?, energy = ?, food = ? WHERE player_id = ?",
+    success ? 12 : 4,
+    Math.max(0, Number(character.energy ?? 100) - 10),
+    Math.max(0, Number(character.food ?? 100) - 6),
+    playerId,
+  );
+
+  let bonus = 0;
+  if (success && score >= 85) {
+    bonus = 5000;
+    const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+    if (account) {
+      postTransaction({
+        playerId,
+        accountId: account.id as string,
+        amount: bonus,
+        type: "performance_bonus",
+        description: `Spot bonus - ${task.title}`,
+        reference: `bonus-${String(task.id).slice(0, 8)}`,
+        timestamp: stamp,
+        idempotencyKey: `bonus-${task.id}`,
+      });
+    }
+  }
+
+  if (!success) applySalaryFine(playerId, 0.2, `Task not completed in time - ${task.title}`, stamp);
+  const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
+  const note = success
+    ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}.`
+    : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass. ${skillNote}.`;
+  const eventId = recordEvent(
+    playerId,
+    success ? "work.task_done" : "work.task_failed",
+    { taskId: task.id, score: Math.round(score), approach: approachKey, late },
+    "player_action",
+  );
+  notify(playerId, "calendar", success ? `Task complete - ${task.title}` : `Task needs work - ${task.title}`, note, eventId);
+
+  // Doing a task takes a short slice of the working day, at most 30 minutes.
+  const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const taskNow = addMinutes(save.now as string, taskMinutes);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
+  maybePostNews(playerId, taskNow);
+
+  return {
+    status: success ? ("done" as const) : ("failed" as const),
+    score: Math.round(score),
+    bonus,
+    skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
+    message: note,
+    state: getState(playerId),
+  };
+}
+
+function promotionLadderFor(department: string): string[] {
+  const d = String(department || "").toLowerCase();
+  if (/bank|finance|credit|account|audit/.test(d))
+    return ["Graduate Trainee", "Analyst", "Senior Analyst", "Finance Manager", "Head of Finance", "CFO"];
+  if (/tech|product|data|software|it/.test(d))
+    return ["Graduate Trainee", "Junior Developer", "Developer", "Senior Developer", "Lead Engineer", "Engineering Manager", "Head of Engineering", "CTO"];
+  if (/operation|logistics|dispatch|warehouse/.test(d))
+    return ["Trainee", "Operator", "Supervisor", "Operations Manager", "Head of Operations", "COO"];
+  if (/commercial|retail|category|sales|market/.test(d))
+    return ["Assistant", "Category Analyst", "Category Manager", "Head of Commercial", "Commercial Director"];
+  if (/corporate banking/.test(d))
+    return ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
+  return ["Intern / Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director", "CEO"];
+}
+
+function maybeRunReview(playerId: string, now: string) {
+  const employment = activeEmployment(playerId);
+  if (!employment) return;
+  const since = (employment.last_review_at as string | null) ?? (employment.start_date as string);
+  if (Date.parse(now) - Date.parse(since) < 30 * 86400_000) return;
+
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  const performance = Number(employment.performance);
+  const support = (Number(character.discipline) + Number(character.professionalism)) / 2;
+  const score = clamp(performance * 0.7 + support * 0.3);
+  const company = one("SELECT name FROM companies WHERE id = ?", employment.company_id);
+  const companyName = (company?.name as string) ?? "The company";
+
+  let outcome: string;
+  let note: string;
+  const onProbation = employment.status === "probation";
+  if (onProbation && score < 40) {
+    outcome = "probation_failed";
+    note = `Probation review scored ${score}. The role is not confirmed.`;
+    run("UPDATE employments SET status = 'terminated', last_review_at = ? WHERE id = ?", now, employment.id);
+    run("UPDATE saves SET objective = ? WHERE player_id = ?", "Find a new role and rebuild your record.", playerId);
+  } else if (onProbation && score < 50) {
+    outcome = "probation_warning";
+    note = `Probation review scored ${score}. Probation continues. Clear your open tasks before the next review.`;
+    run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
+  } else if (score >= 75) {
+    const PROMOTION_LADDER = promotionLadderFor(String(employment.department));
+    const currentIdx = PROMOTION_LADDER.findIndex((r) => r === String(employment.role) || String(employment.role).includes(r));
+    const nextRole = currentIdx >= 0 && currentIdx < PROMOTION_LADDER.length - 1 ? PROMOTION_LADDER[currentIdx + 1] : null;
+    const promoted = Boolean(nextRole) && score >= 85 && performance >= 70;
+    const newRole = promoted ? (nextRole as string) : String(employment.role);
+    const raiseFactor = promoted ? 1.15 : 1.08;
+    const raised = Math.round((Number(employment.salary) * raiseFactor) / 1000) * 1000;
+    outcome = promoted ? "promotion" : "exceeds";
+    note = promoted
+      ? `Review score ${score}. Promoted to ${newRole}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`
+      : `Review score ${score}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`;
+    run(
+      "UPDATE employments SET role = ?, salary = ?, status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
+      newRole,
+      raised,
+      now,
+      clamp(performance + (promoted ? 5 : 2)),
+      employment.id,
+    );
+    if (promoted) {
+      notify(playerId, "mail", `Promotion - ${newRole}`, note, null);
+    }
+  } else if (score >= 50) {
+    outcome = "meets";
+    note = `Review score ${score}. The role continues on the same terms.`;
+    run("UPDATE employments SET status = 'active', last_review_at = ? WHERE id = ?", now, employment.id);
+  } else {
+    outcome = "warning";
+    note = `Review score ${score}. Performance is below the line. One more weak period risks the role.`;
+    run(
+      "UPDATE employments SET status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
+      now,
+      clamp(performance - 5),
+      employment.id,
+    );
+  }
+
+  run(
+    `INSERT INTO performance_reviews (id, player_id, employment_id, score, outcome, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    employment.id,
+    score,
+    outcome,
+    note,
+    now,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "work.review",
+    { employmentId: employment.id, score, outcome },
+    "simulation",
+  );
+  notify(playerId, "mail", `${companyName} - performance review`, note, eventId);
+}
+
+// ---------------------------------------------------------------------------
+// Company operations (owner only)
+// ---------------------------------------------------------------------------
+
+const DEPARTMENT_SEED: { name: string; salary: number }[] = [
+  { name: "Operations", salary: 180000 },
+  { name: "Sales", salary: 160000 },
+  { name: "Finance", salary: 200000 },
+  { name: "Delivery", salary: 140000 },
+];
+
+export function seedCompanyDepartments(companyId: string, operationsHeadcount = 1) {
+  for (const dept of DEPARTMENT_SEED) {
+    run(
+      `INSERT OR IGNORE INTO company_departments (id, company_id, name, headcount, salary)
+       VALUES (?, ?, ?, ?, ?)`,
+      randomUUID(),
+      companyId,
+      dept.name,
+      dept.name === "Operations" ? operationsHeadcount : 0,
+      dept.salary,
+    );
+  }
+}
+
+function ownedCompany(playerId: string): Row {
+  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!company) throw new GameError("You do not own a company.", 403);
+  const account = one("SELECT * FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+  if (!account) throw new GameError("The company has no operating account.", 500);
+  return { ...company, accountId: account.id as string };
+}
+
+function syncCompanyCash(playerId: string, companyId: string, accountId: string) {
+  run("UPDATE companies SET cash = ? WHERE id = ?", ledgerBalance(playerId, accountId), companyId);
+}
+
+const PROJECT_TEMPLATES: Record<string, { name: string; department: string; cost: number; days: number; payout: number }> = {
+  "local-delivery": { name: "Local delivery contract", department: "Operations", cost: 120000, days: 7, payout: 210000 },
+  "retail-pilot": { name: "Retail supply pilot", department: "Sales", cost: 250000, days: 14, payout: 470000 },
+  "corporate-retainer": { name: "Corporate services retainer", department: "Sales", cost: 400000, days: 21, payout: 780000 },
+};
+
+export function listProjectTemplates() {
+  return Object.entries(PROJECT_TEMPLATES).map(([id, t]) => ({ id, ...t }));
+}
+
+export function hireCompanyStaff(playerId: string, departmentName: unknown) {
+  if (typeof departmentName !== "string") throw new GameError("Choose a department.");
+  const company = ownedCompany(playerId);
+  const dept = one(
+    "SELECT * FROM company_departments WHERE company_id = ? AND name = ?",
+    company.id,
+    departmentName,
+  );
+  if (!dept) throw new GameError("Department not found.", 404);
+
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  // A tight job market makes recruitment dearer, and the reverse.
+  const fee = Math.round(40000 / storyEffect(now).jobs);
+  if (ledgerBalance(playerId, company.accountId as string) < fee) {
+    throw new GameError("The company account cannot cover the hiring fee.");
+  }
+  postTransaction({
+    playerId,
+    accountId: company.accountId as string,
+    amount: -fee,
+    type: "hiring_fee",
+    description: `Hiring fee - ${dept.name}`,
+    reference: `hire-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run("UPDATE company_departments SET headcount = headcount + 1 WHERE id = ?", dept.id);
+  run("UPDATE companies SET employees = employees + 1 WHERE id = ?", company.id);
+  syncCompanyCash(playerId, company.id as string, company.accountId as string);
+
+  const eventId = recordEvent(
+    playerId,
+    "company.hire",
+    { companyId: company.id, department: dept.name, monthlySalary: dept.salary, fee },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "business",
+    `New hire - ${dept.name}`,
+    `One person joined ${dept.name}. Salary ₦${Number(dept.salary).toLocaleString("en-NG")} per month, paid from the company account. Hiring fee ₦${fee.toLocaleString("en-NG")}.`,
+    eventId,
+  );
+  return { message: `Hired one person in ${dept.name}.`, state: getState(playerId) };
+}
+
+export function startCompanyProject(playerId: string, templateId: unknown) {
+  if (typeof templateId !== "string") throw new GameError("Choose a contract.");
+  const template = PROJECT_TEMPLATES[templateId];
+  if (!template) throw new GameError("Unknown contract.", 404);
+  const company = ownedCompany(playerId);
+  if (ledgerBalance(playerId, company.accountId as string) < template.cost) {
+    throw new GameError("The company account cannot cover the contract cost.");
+  }
+  const active = one(
+    "SELECT id FROM company_projects WHERE company_id = ? AND status = 'active' LIMIT 1",
+    company.id,
+  );
+  if (active) throw new GameError("Finish the current contract before you start another.");
+
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: company.accountId as string,
+    amount: -template.cost,
+    type: "project_cost",
+    description: `Contract cost - ${template.name}`,
+    reference: `proj-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+    randomUUID(),
+    company.id,
+    template.name,
+    template.department,
+    template.cost,
+    template.payout,
+    now,
+    addDays(now, template.days),
+  );
+  syncCompanyCash(playerId, company.id as string, company.accountId as string);
+  const eventId = recordEvent(
+    playerId,
+    "company.project_started",
+    { companyId: company.id, templateId, cost: template.cost },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "business",
+    `Contract signed - ${template.name}`,
+    `₦${template.cost.toLocaleString("en-NG")} committed. Delivery is due in ${template.days} days.`,
+    eventId,
+  );
+  return { message: `Contract started: ${template.name}.`, state: getState(playerId) };
+}
+
+function resolveCompanyProjects(playerId: string, now: string) {
+  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!company) return;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+  if (!account) return;
+  const due = many(
+    "SELECT * FROM company_projects WHERE company_id = ? AND status = 'active' AND ends_at <= ?",
+    company.id,
+    now,
+  );
+  for (const project of due) {
+    const staff = one(
+      "SELECT COALESCE(SUM(headcount), 0) AS heads FROM company_departments WHERE company_id = ?",
+      company.id,
+    );
+    const heads = Number(staff?.heads ?? 0);
+    const chance = Math.max(0.4, Math.min(0.95, 0.5 + Number(company.reputation) / 400 + heads * 0.03));
+    const success = Math.random() < chance;
+    const payout = Number(project.payout);
+    const result = success
+      ? `Delivered. ₦${payout.toLocaleString("en-NG")} received.`
+      : "The client rejected the delivery. The cost is lost.";
+    if (success) {
+      postTransaction({
+        playerId,
+        accountId: account.id as string,
+        amount: payout,
+        type: "project_revenue",
+        description: `Contract revenue - ${project.name}`,
+        reference: `proj-rev-${String(project.id).slice(0, 8)}`,
+        timestamp: now,
+        idempotencyKey: `project-${project.id}`,
+      });
+      run(
+        "UPDATE companies SET reputation = ?, valuation = valuation + ? WHERE id = ?",
+        clamp(Number(company.reputation) + 2),
+        Math.round(payout * 0.4),
+        company.id,
+      );
+    } else {
+      run(
+        "UPDATE companies SET reputation = ? WHERE id = ?",
+        clamp(Number(company.reputation) - 3),
+        company.id,
+      );
+    }
+    run(
+      "UPDATE company_projects SET status = ?, completed_at = ?, result = ? WHERE id = ?",
+      success ? "completed" : "failed",
+      now,
+      result,
+      project.id,
+    );
+    syncCompanyCash(playerId, company.id as string, account.id as string);
+    const eventId = recordEvent(
+      playerId,
+      success ? "company.project_completed" : "company.project_failed",
+      { projectId: project.id, payout: success ? payout : 0 },
+      "simulation",
+    );
+    notify(playerId, "business", `${project.name} - ${success ? "delivered" : "failed"}`, result, eventId);
+  }
+}
+
+function payCompanyPayroll(playerId: string, now: string) {
+  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!company) return;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+  if (!account) return;
+  const totals = one(
+    "SELECT COALESCE(SUM(headcount * salary), 0) AS total FROM company_departments WHERE company_id = ?",
+    company.id,
+  );
+  const total = Number(totals?.total ?? 0);
+  if (total <= 0) return;
+  try {
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -total,
+      type: "payroll",
+      description: `Payroll - ${company.name}`,
+      reference: `payroll-${now.slice(0, 7)}`,
+      timestamp: now,
+      idempotencyKey: `payroll-${company.id}-${now.slice(0, 7)}`,
+    });
+    syncCompanyCash(playerId, company.id as string, account.id as string);
+    notify(playerId, "business", "Payroll paid", `₦${total.toLocaleString("en-NG")} left the company account for staff salaries.`, null);
+  } catch {
+    run("UPDATE companies SET reputation = ? WHERE id = ?", clamp(Number(company.reputation) - 5), company.id);
+    notify(playerId, "business", "Payroll failed", "The company account could not cover staff salaries. Reputation fell.", null);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Time engine
+// ---------------------------------------------------------------------------
+
+const WORLD_EVENTS = [
+  { title: "Lekota inflation holds at 14.2%", source: "NewsWire", body: "Lenders keep consumer credit tight. Retail volumes are flat." },
+  { title: "Orbit Technologies opens a second engineering floor", source: "Orbit Technologies", body: "Hiring continues in product and platform teams." },
+  { title: "Halcyon Energy refinances ₦40bn of debt", source: "NewsWire", body: "The group pushes maturities out by three years." },
+  { title: "Vantage Logistics wins a port haulage contract", source: "Vantage Logistics", body: "Dispatch volumes rise. Operations hiring follows." },
+  { title: "City registry slows company filings", source: "NewsWire", body: "Civic Square cites system maintenance. Expect two-week delays." },
+  { title: "Adunni Retail renegotiates supplier terms", source: "Market Row", body: "Small suppliers report 60-day payment terms." },
+  { title: "Summit Centre hosts the Lekota Capital Forum", source: "Summit Centre", body: "Investors are looking for services and logistics deals." },
+  { title: "Bastion Construction faces a labour dispute", source: "NewsWire", body: "Two sites slow down. Contract penalties are possible." },
+  { title: "Lekota inflation ticks up to 14.4%", source: "NewsWire", body: "Lenders keep consumer credit tight. Retail volumes are flat." },
+  { title: "Lekota inflation eases to 13.9%", source: "NewsWire", body: "A small break for borrowers. Prices are still high." },
+  { title: "Rainstorm floods two market roads", source: "NewsWire", body: "Traffic slows. Some shops close early." },
+  { title: "Heatwave warning for Lekota", source: "NewsWire", body: "Stay hydrated. Outdoor work slows in the afternoon." },
+  { title: "Cooler weather expected this week", source: "NewsWire", body: "A break from the heat. Foot traffic improves." },
+  { title: "Road works on the ring road", source: "NewsWire", body: "Expect delays. Plan extra travel time." },
+  { title: "Power outage in Industrial district", source: "NewsWire", body: "Factories pause. Generators run." },
+  { title: "New bus route to Waterfront", source: "NewsWire", body: "Commutes get easier for evening events." },
+  { title: "Market prices rise for staple foods", source: "NewsWire", body: "Household budgets feel the squeeze." },
+  { title: "Fuel price adjusted upward", source: "NewsWire", body: "Transport costs rise across the city." },
+  { title: "Fuel price drops slightly", source: "NewsWire", body: "A small relief for commuters and hauliers." },
+  { title: "City registry reopens fully", source: "NewsWire", body: "Company filings move faster again." },
+  { title: "Bank rates hold steady", source: "NewsWire", body: "Borrowers see no change this month." },
+  { title: "School term begins", source: "NewsWire", body: "Traffic is heavier in the mornings." },
+  { title: "Public holiday announced", source: "NewsWire", body: "Offices close. Shops keep reduced hours." },
+];
+
+function nextMonthSameDay(iso: string, targetDay: number): string {
+  const d = new Date(iso);
+  let y = d.getUTCFullYear();
+  let m = d.getUTCMonth() + 1;
+  if (m > 11) {
+    m = 0;
+    y += 1;
+  }
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const day = Math.min(targetDay, lastDay);
+  return new Date(Date.UTC(y, m, day, 9, 0, 0)).toISOString();
+}
+
+function calendarEventExists(playerId: string, title: string, startTime: string): boolean {
+  const row = one(
+    "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
+    playerId,
+    title,
+    startTime,
+  );
+  return Boolean(row);
+}
+
+function maybePostNews(playerId: string, now: string) {
+  const last = one("SELECT created_at FROM posts WHERE player_id = ? ORDER BY created_at DESC LIMIT 1", playerId);
+  if (last && Date.parse(now) - Date.parse(String(last.created_at)) < 3600000) return;
+  // Post this year's storyline beat once, then keep the hourly news flowing.
+  const beat = storyBeat(now);
+  const beatPosted = one("SELECT id FROM posts WHERE player_id = ? AND body LIKE ? || '%'", playerId, beat.body);
+  const pick = beatPosted
+    ? WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)]
+    : { title: beat.headline, source: beat.source, body: `${beat.body} ${storyEffectLine(now)}` };
+  const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
+  addPost(playerId, pick.source, "News account", pick.body, eventId, now);
+  if (!beatPosted || Math.random() < 0.35) notify(playerId, "newswire", pick.title, pick.body, eventId);
+}
+
+function processDay(playerId: string, now: string, i: number) {
+  // Loan reviews and due reminders land while the player is away too.
+  settlePendingLoans(playerId, now);
+  serviceLoans(playerId, now);
+  const date = new Date(now);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  const dayOfMonth = date.getUTCDate();
+  const month = date.getUTCMonth();
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const employment = activeEmployment(playerId);
+
+  // Debt, skills and monthly bills move with the clock.
+  maybeJailForDebt(playerId, now);
+  releaseIfServed(playerId, now);
+  decaySkills(playerId, now);
+  applyPendingTrainings(playerId, now);
+  if (dayOfMonth === 1) seedMonthlyBills(playerId, now);
+  markLateBills(playerId, now);
+
+  if (employment && personalAccount && dayOfMonth === 25) {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: Number(employment.salary),
+      type: "salary",
+      description: `Salary - ${employment.role}`,
+      reference: `sal-${now.slice(0, 10)}`,
+      timestamp: now,
+      idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
+    });
+    notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
+    // Schedule the next salary day so it shows in the calendar, if not already scheduled.
+    const nextSalaryDate = nextMonthSameDay(now, 25);
+    const salaryTitle = `Salary day - ${employment.role}`;
+    if (!calendarEventExists(playerId, salaryTitle, nextSalaryDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        salaryTitle,
+        `Monthly salary of ₦${Number(employment.salary).toLocaleString("en-NG")} is paid on the 25th.`,
+        nextSalaryDate,
+        nextSalaryDate,
+      );
+    }
+  }
+
+  seedMonthlyBills(playerId, now);
+
+  // Work tasks appear while employed, and late tasks cost performance.
+  maybeCreateWorkTask(playerId, now);
+  maybeRunReview(playerId, now);
+
+  // Simulate NPC commerce demand for open businesses.
+  const bizRows = many("SELECT id, opening_hours, rest_day, holiday_open, condition, inventory FROM businesses WHERE status = 'active'");
+  for (const b of bizRows) {
+    if (!businessOpen(b, now)) continue;
+    const inv = JSON.parse((b.inventory as string) || "[]");
+    let changed = false;
+    let addedRevenue = 0;
+    for (const item of inv) {
+      if (item.quantity <= item.minThreshold) continue;
+      if (Math.random() < 0.35) {
+        const sell = 1 + Math.floor(Math.random() * 3);
+        const amt = Math.min(sell, item.quantity - item.minThreshold);
+        if (amt > 0) {
+          item.quantity -= amt;
+          addedRevenue += amt * item.price;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      run("UPDATE businesses SET inventory = ?, revenue = revenue + ? WHERE id = ?", JSON.stringify(inv), addedRevenue, b.id);
+    }
+  }
+
+  if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
+
+  // A house the player owns removes the monthly rent.
+  if (personalAccount && dayOfMonth === 1 && !ownsPropertyKind(playerId, "house")) {
+    const homeNb = (character.home_neighbourhood as string) || "new-market-gardens";
+    const rentInfo = rentForNeighbourhood(homeNb);
+    // The storyline changes what a home costs.
+    const rent = Math.round(rentInfo.amount * storyEffect(now).cost);
+    try {
+      postTransaction({
+        playerId,
+        accountId: personalAccount.id as string,
+        amount: -rent,
+        type: "rent",
+        description: `Monthly rent - ${rentInfo.name}`,
+        reference: `rent-${now.slice(0, 7)}`,
+        timestamp: now,
+        idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
+      });
+      notify(playerId, "bank", "Rent paid", `₦${rent.toLocaleString()} debited for ${rentInfo.name}.`, null);
+      // The Bills app shows the rent as paid by standing order.
+      run(
+        `INSERT OR IGNORE INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, paid_at, note)
+         VALUES (?, ?, 'rent', 'Rent', ?, ?, ?, ?, 'paid', ?, 'Paid automatically by standing order.')`,
+        randomUUID(),
+        playerId,
+        rentInfo.name,
+        rent,
+        currentPeriod(now),
+        `${currentPeriod(now)}-01T00:00:00.000Z`,
+        now,
+      );
+    } catch {
+      // The standing order bounced. Put the rent in the Bills app so it can be paid there.
+      run(
+        `INSERT OR IGNORE INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, note)
+         VALUES (?, ?, 'rent', 'Rent', ?, ?, ?, ?, 'late', 'The standing order failed. Pay it here.')`,
+        randomUUID(),
+        playerId,
+        rentInfo.name,
+        rent,
+        currentPeriod(now),
+        now,
+      );
+      notify(playerId, "bills", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Pay it in the Bills app.`, null);
+    }
+    const nextRentDate = nextMonthSameDay(now, 1);
+    if (!calendarEventExists(playerId, `Rent due - ${rentInfo.name}`, nextRentDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        `Rent due - ${rentInfo.name}`,
+        `Monthly rent of ₦${rent.toLocaleString()} for ${rentInfo.name}.`,
+        nextRentDate,
+        nextRentDate,
+      );
+    }
+  }
+
+  // Property income and upkeep settle once a month.
+  if (personalAccount && dayOfMonth === 5) {
+    const assets = many("SELECT * FROM player_assets WHERE player_id = ? AND status = 'owned'", playerId);
+    if (assets.length > 0) {
+      const income = assets.reduce((sum, a) => sum + Number(a.monthly_income), 0);
+      const upkeep = assets.reduce((sum, a) => sum + Number(a.monthly_upkeep), 0);
+      const net = Math.round(income - upkeep);
+      if (net !== 0) {
+        try {
+          postTransaction({
+            playerId,
+            accountId: personalAccount.id as string,
+            amount: net,
+            type: net > 0 ? "property_income" : "property_cost",
+            description: net > 0 ? "Property income after upkeep" : "Property upkeep",
+            reference: `property-${now.slice(0, 7)}`,
+            timestamp: now,
+            idempotencyKey: `property-${playerId}-${now.slice(0, 7)}`,
+          });
+        } catch {
+          // A failed upkeep charge must not stop the rest of the day.
+        }
+      }
+      notify(
+        playerId,
+        "mail",
+        "Property month",
+        net >= 0
+          ? `Your properties earned ₦${Math.round(income).toLocaleString("en-NG")} and cost ₦${Math.round(upkeep).toLocaleString("en-NG")} in upkeep. Net ₦${net.toLocaleString("en-NG")}.`
+          : `Your properties earned ₦${Math.round(income).toLocaleString("en-NG")} but upkeep was ₦${Math.round(upkeep).toLocaleString("en-NG")}. Net loss ₦${Math.abs(net).toLocaleString("en-NG")}.`,
+        null,
+      );
+    }
+  }
+
+  // Recurring corporate deadlines: quarterly AGM, annual tax filing.
+  if (dayOfMonth === 1 && (month === 0 || month === 3 || month === 6 || month === 9)) {
+    const quarter = Math.floor(month / 3) + 1;
+    const agmDate = addDays(now, 14);
+    const agmTitle = `AGM - Q${quarter}`;
+    if (!calendarEventExists(playerId, agmTitle, agmDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'meeting', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
+        randomUUID(),
+        playerId,
+        agmTitle,
+        "Annual general meeting. Review performance, budgets and board questions.",
+        agmDate,
+        agmDate,
+      );
+      notify(playerId, "calendar", `AGM scheduled - Q${quarter}`, "The annual general meeting is in two weeks.", null);
+    }
+  }
+  if (dayOfMonth === 1 && month === 2) {
+    const taxDate = addDays(now, 30);
+    if (!calendarEventExists(playerId, "Tax filing deadline", taxDate)) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'deadline', ?, ?, ?, ?, NULL, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        "Tax filing deadline",
+        "File the annual tax return. Late filing draws penalties.",
+        taxDate,
+        taxDate,
+      );
+      notify(playerId, "mail", "Tax deadline set", "Your annual tax filing is due in 30 days.", null);
+    }
+  }
+
+  // Keep overdue items current as the clock moves.
+  run(
+    `UPDATE calendar_events SET status = 'overdue'
+     WHERE player_id = ? AND status = 'scheduled' AND deadline IS NOT NULL AND deadline < ?`,
+    playerId,
+    now,
+  );
+  run(
+    `UPDATE applications SET status = 'expired', updated_at = ?
+     WHERE player_id = ? AND status = 'offered' AND offer_expires_at IS NOT NULL AND offer_expires_at < ?`,
+    now,
+    playerId,
+    now,
+  );
+
+  maybePostNews(playerId, now);
+
+  // Part 2 (relationships): trust and respect drift toward baseline when there
+  // has been no contact for a week, so relationships need upkeep.
+  const relationships = many("SELECT * FROM relationships WHERE player_id = ?", playerId);
+  for (const rel of relationships) {
+    const updatedMs = Date.parse(String(rel.updated_at ?? now));
+    const daysSince = Number.isFinite(updatedMs) ? (Date.parse(now) - updatedMs) / 86400_000 : 0;
+    const weeks = Math.floor(daysSince / 7);
+    if (weeks < 1) continue;
+    const step = Math.min(weeks, 3);
+    const trust = Number(rel.trust);
+    const respect = Number(rel.respect);
+    const newTrust = trust > 50 ? Math.max(50, trust - step) : trust < 50 ? Math.min(50, trust + step) : trust;
+    const newRespect = respect > 50 ? Math.max(50, respect - step) : respect < 50 ? Math.min(50, respect + step) : respect;
+    run(
+      "UPDATE relationships SET trust = ?, respect = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
+      newTrust,
+      newRespect,
+      now,
+      computeRelationshipStage(newTrust, Number(rel.affection), Number(rel.loyalty), Number(rel.fear), rel.kind as string),
+      playerId,
+      rel.npc_id,
+    );
+  }
+
+  // Keep memory stores bounded: retain the 12 most important memories per NPC.
+  const memoryNpcs = many("SELECT DISTINCT npc_id FROM memories WHERE player_id = ?", playerId);
+  for (const row of memoryNpcs) {
+    const all = many(
+      "SELECT id FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC",
+      playerId,
+      row.npc_id,
+    );
+    for (const stale of all.slice(12)) {
+      run("DELETE FROM memories WHERE id = ?", stale.id);
+    }
+  }
+
+  // An occasional check-in from someone the player is close to. No scripted reply.
+  if (Math.random() < 0.15) {
+    const warm = relationships.filter((r) => Number(r.trust) >= 60);
+    if (warm.length > 0) {
+      const pick = warm[Math.floor(Math.random() * warm.length)];
+      const npc = one("SELECT name FROM npcs WHERE id = ?", pick.npc_id);
+      if (npc) {
+        notify(playerId, "messages", String(npc.name), `${npc.name} sent you a short note.`, null);
+      }
+    }
+  }
+}
+
+export function advanceTime(playerId: string, days: unknown): { now: string; days: number } {
+  tickPlayerTime(playerId);
+  const requested = Number(days ?? 1);
+  if (!Number.isInteger(requested) || requested < 1 || requested > 30) {
+    throw new GameError("Advance between 1 and 30 days.");
+  }
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+
+  let now = save.now as string;
+  for (let i = 0; i < requested; i++) {
+    now = addDays(now, 1);
+    processDay(playerId, now, i);
+  }
+
+  markMissedTasks(playerId, now);
+  resolveCompanyProjects(playerId, now);
+
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  pruneInPersonMessages(playerId, now);
+  run(
+    `UPDATE calendar_events SET status = 'overdue'
+     WHERE player_id = ? AND status = 'scheduled' AND deadline IS NOT NULL AND deadline < ?`,
+    playerId,
+    now,
+  );
+  run(
+    `UPDATE applications SET status = 'expired', updated_at = ?
+     WHERE player_id = ? AND status = 'offered' AND offer_expires_at IS NOT NULL AND offer_expires_at < ?`,
+    now,
+    playerId,
+    now,
+  );
+  return { now, days: requested };
+}
+
+export function visitLocation(playerId: string, locationId: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const location = LOCATIONS.find((l) => l.id === locationId);
+  if (!location) throw new GameError("Unknown location.");
+  if (!locationOpen(location.id, new Date(save.now as string))) {
+    throw new GameError(`${location.name} is closed at this hour.`);
+  }
+  const character = one("SELECT location_id, energy, hunger, food FROM characters WHERE player_id = ?", playerId)!;
+  const fromId = character.location_id;
+  const employment = activeEmployment(playerId);
+  const company = employment ? one("SELECT headquarters FROM companies WHERE id = ?", employment.company_id) : null;
+  const workLocation = (company?.headquarters as string) ?? null;
+  const hour = new Date(save.now as string).getUTCHours();
+  // Leaving the workplace during work hours costs a fine.
+  if (employment && workLocation && fromId === workLocation && hour >= 8 && hour < 17 && location.id !== workLocation) {
+    applySalaryFine(playerId, 0.5, "Left work during work hours", save.now as string);
+  }
+  // Arriving late to work costs a fine per hour late.
+  if (employment && workLocation && location.id === workLocation && hour > 8) {
+    const lateHours = Math.min(9, hour - 8);
+    if (lateHours > 0) applySalaryFine(playerId, 0.05 * lateHours, `Late to work by ${lateHours} hour${lateHours === 1 ? "" : "s"}`, save.now as string);
+  }
+  // A car halves the fare. The garage keeps the rest of the cost.
+  const fare = ownsPropertyKind(playerId, "car")
+    ? Math.round(transportFare(fromId, location.id, save.now as string) / 2)
+    : transportFare(fromId, location.id, save.now as string);
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (fare > 0 && personalAccount) {
+    if (ledgerBalance(playerId, personalAccount.id as string) < fare) {
+      throw new GameError("You cannot afford the transport fare.");
+    }
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -fare,
+      type: "transport",
+      description: `Transport to ${location.name}`,
+      reference: `transport-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
+  // The trip takes real game minutes: same district under 20, a border
+  // neighbour 40 minutes, and a district across the city 70 minutes.
+  const travel = districtTravelMinutes(districtOf(fromId), location.districtId ?? null);
+  const now = addMinutes(save.now as string, travel + 30);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  const rainExtra = weatherFor(String(save.now)).current.rain >= 70 ? 3 : 0;
+  run(
+    "UPDATE characters SET location_id = ?, energy = ?, food = ? WHERE player_id = ?",
+    location.id,
+    Math.max(0, Number(character.energy ?? 100) - (4 + Math.round(travel / 10) + rainExtra)),
+    Math.max(0, Number(character.food ?? 100) - (3 + Math.round(travel / 20))),
+    playerId,
+  );
+
+  const tone: Record<string, string> = {
+    "crown-district": "You spend two hours in the lobby. Two meetings run late, one recruiter takes your name.",
+    "market-row": "You walk the rows. Prices are up, foot traffic is thin, and two shop owners complain about supplier terms.",
+    "vault-quarter": "The queue at the counter is long. You hear a credit officer refuse a small business loan.",
+    "foundry-belt": "Forklifts, diesel fumes and a shift supervisor who says capacity is at 70%.",
+    "palm-heights": "You go home, cook, and sleep properly for the first time this week.",
+    "civic-square": "Forty minutes of queue, then a clerk tells you the registry system is slow today.",
+    "summit-centre": "A panel on capital in African cities. Half the room is looking for deal flow.",
+    "airport-hub": "Departures board flickers. Regional travel is possible but expensive.",
+  };
+  const summary = tone[location.id] ?? "You spend two hours at the location.";
+  const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
+  notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
+  maybePostNews(playerId, now);
+  return { now, summary };
+}
+
+export function eatMeal(playerId: string) {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const cost = Math.round(3000 * storyEffect(save.now as string).cost);
+  if (personalAccount && ledgerBalance(playerId, personalAccount.id as string) < cost) {
+    throw new GameError("You cannot afford a meal.");
+  }
+  if (personalAccount) {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -cost,
+      type: "food",
+      description: "Meal",
+      reference: `meal-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
+  const now = addHours(save.now as string, 1);
+  run(
+    "UPDATE characters SET energy = ?, food = ? WHERE player_id = ?",
+    Math.min(100, Number(character.energy ?? 100) + 5),
+    Math.min(100, Number(character.food ?? 100) + 25),
+    playerId,
+  );
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  const eventId = recordEvent(playerId, "life.ate", { cost }, "player_action");
+  notify(playerId, "world", "Meal", "You ate. The food bar recovered.", eventId);
+  return { message: "You ate. Food +25, energy +5.", state: getState(playerId) };
+}
+
+// Sleep at home (free, up to 5 hours, energy up to 65) or at a hotel (a fee
+// per night, up to 8 hours, energy up to 100).
+export function sleepRest(playerId: string, rawPlace: unknown, rawHours: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const place = rawPlace === "hotel" ? "hotel" : "home";
+  const cap = place === "hotel" ? 8 : 5;
+  const hours = Math.max(1, Math.min(cap, Math.floor(Number(rawHours) || 1)));
+  const character = one("SELECT energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const fee = place === "hotel" ? 12000 : 0;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (fee > 0) {
+    if (!account || ledgerBalance(playerId, account.id as string) < fee) {
+      throw new GameError("You cannot afford the hotel.");
+    }
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -fee,
+      type: "lodging",
+      description: "Hotel sleep",
+      reference: `sleep-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
+  const gain = hours * (place === "hotel" ? 16 : 13);
+  const ceiling = place === "hotel" ? 100 : 65;
+  // Sleep only adds energy. Home sleep stops at 65, hotel sleep at 100.
+  const energy = Math.max(
+    Number(character.energy ?? 100),
+    Math.min(ceiling, Number(character.energy ?? 100) + gain),
+  );
+  const food = Math.max(0, Number(character.food ?? 100) - hours * 2);
+  const now = addMinutes(save.now as string, hours * 60);
+  run("UPDATE characters SET energy = ?, food = ? WHERE player_id = ?", energy, food, playerId);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  const where = place === "hotel" ? "a hotel" : "home";
+  const eventId = recordEvent(playerId, "life.slept", { place, hours, fee }, "player_action");
+  notify(playerId, "world", "Sleep", `You slept ${hours}h at ${where}.`, eventId);
+  return {
+    message: `Slept ${hours}h at ${where}. Energy ${Math.round(energy)}%.${fee ? ` Fee ${fee.toLocaleString("en-NG")}.` : ""}`,
+    state: getState(playerId),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Shopping: businesses, inventory, purchases
+// ---------------------------------------------------------------------------
+
+export function listBusinesses(centreId?: unknown) {
+  const rows = centreId
+    ? many("SELECT * FROM businesses WHERE centre_id = ? AND status = 'active'", centreId)
+    : many("SELECT * FROM businesses WHERE status = 'active'");
+  return rows.map((r: any) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    centreId: r.centre_id,
+    ownerNpcId: r.owner_npc_id,
+    openingHours: r.opening_hours,
+    restDay: r.rest_day,
+    holidayOpen: Boolean(r.holiday_open),
+    condition: r.condition,
+    reputation: Number(r.reputation),
+    revenue: Number(r.revenue),
+    expenses: Number(r.expenses),
+    openNow: businessOpen(r, nowIso()),
+    inventory: JSON.parse(r.inventory || "[]"),
+  }));
+}
+
+export function purchaseFromBusiness(playerId: string, businessId: unknown, category: unknown, quantity: unknown) {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const biz = one("SELECT * FROM businesses WHERE id = ?", businessId);
+  if (!biz) throw new GameError("Business not found.", 404);
+  if (!businessOpen(biz, save.now as string)) throw new GameError("This business is closed.");
+  const qty = Math.max(1, Math.floor(Number(quantity) || 1));
+  const inventory = JSON.parse((biz.inventory as string) || "[]");
+  const item = inventory.find((i: any) => i.category === category);
+  if (!item) throw new GameError("That item is not sold here.");
+  if (item.quantity < qty) throw new GameError("Not enough stock.");
+  const total = Math.round(Number(item.price) * qty * storyEffect(save.now as string).cost);
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personalAccount) throw new GameError("No personal wallet.");
+  if (ledgerBalance(playerId, personalAccount.id as string) < total) {
+    throw new GameError("You cannot afford this purchase.");
+  }
+  postTransaction({
+    playerId,
+    accountId: personalAccount.id as string,
+    amount: -total,
+    type: "purchase",
+    description: `${biz.name} - ${category} x${qty}`,
+    reference: `purchase-${randomUUID().slice(0, 8)}`,
+    timestamp: save.now as string,
+  });
+  item.quantity -= qty;
+  run("UPDATE businesses SET inventory = ?, revenue = revenue + ? WHERE id = ?", JSON.stringify(inventory), total, businessId);
+  const eventId = recordEvent(playerId, "commerce.purchase", { businessId, category, quantity: qty, total }, "player_action");
+  notify(playerId, "bank", "Purchase", `₦${total.toLocaleString()} spent at ${biz.name}.`, eventId);
+  return { message: `Purchased ${category} x${qty} for ₦${total.toLocaleString()}.`, state: getState(playerId) };
+}
+
+// ---------------------------------------------------------------------------
+// Career: application, interview, offer, acceptance
+// ---------------------------------------------------------------------------
+
+function attributesOf(character: Row): Record<AttributeKey, number> {
+  return {
+    intelligence: Number(character.intelligence),
+    communication: Number(character.communication),
+    leadership: Number(character.leadership),
+    negotiation: Number(character.negotiation),
+    creativity: Number(character.creativity),
+    networking: Number(character.networking),
+    discipline: Number(character.discipline),
+    professionalism: Number(character.professionalism),
+  };
+}
+
+function vacancyFor(vacancyId: string): Row {
+  const vacancy = one(
+    `SELECT v.*, c.name AS company_name, c.industry, c.reputation AS company_reputation
+     FROM vacancies v JOIN companies c ON c.id = v.company_id WHERE v.id = ?`,
+    vacancyId,
+  );
+  if (!vacancy) throw new GameError("Vacancy not found.", 404);
+  return vacancy;
+}
+
+function toVacancyInfo(vacancy: Row): VacancyInfo {
+  return {
+    id: vacancy.id as string,
+    title: vacancy.title as string,
+    department: vacancy.department as string,
+    level: Number(vacancy.level),
+    salary_min: Number(vacancy.salary_min),
+    salary_max: Number(vacancy.salary_max),
+    requirements: vacancy.requirements as string,
+    company_name: vacancy.company_name as string,
+    industry: vacancy.industry as string,
+  };
+}
+
+const INTERVIEWERS: Record<string, string> = {
+  "co-meridian": "npc-adaeze",
+  "co-orbit": "npc-tunde",
+  "co-halcyon": "npc-ifeoma",
+  "co-adunni": "npc-kunle",
+  "co-vantage": "npc-ngozi",
+};
+
+function interviewerFor(companyId: string): Row {
+  const npc = one("SELECT * FROM npcs WHERE id = ?", INTERVIEWERS[companyId] ?? "npc-ngozi");
+  if (!npc) throw new GameError("No interviewer is available.", 500);
+  return npc;
+}
+
+function applicationFor(playerId: string, applicationId: unknown): Row {
+  if (typeof applicationId !== "string" || applicationId.length < 8) {
+    throw new GameError("Application not found.", 404);
+  }
+  const application = one("SELECT * FROM applications WHERE id = ? AND player_id = ?", applicationId, playerId);
+  if (!application) throw new GameError("Application not found.", 404);
+  return application;
+}
+
+function interviewQuestionsFor(application: Row): InterviewQuestion[] {
+  const vacancy = vacancyFor(application.vacancy_id as string);
+  const interviewer = one("SELECT * FROM npcs WHERE id = ?", application.interviewer_id) ?? {
+    name: "Recruiter",
+    role: "Hiring manager",
+    personality: "",
+  };
+  return buildInterviewQuestions(toVacancyInfo(vacancy), {
+    name: interviewer.name as string,
+    role: interviewer.role as string,
+    personality: (interviewer.personality as string) ?? "",
+  });
+}
+
+export function applyToVacancy(playerId: string, vacancyId: unknown) {
+  if (typeof vacancyId !== "string") throw new GameError("Choose a vacancy.");
+  const vacancy = vacancyFor(vacancyId);
+  if (vacancy.status !== "open") throw new GameError("This vacancy is closed.");
+
+  // A closed attempt does not block a new one. A live application does.
+  const existing = one(
+    `SELECT id, status FROM applications WHERE player_id = ? AND vacancy_id = ?
+     AND status IN ('interview', 'offered', 'accepted') ORDER BY created_at DESC LIMIT 1`,
+    playerId,
+    vacancyId,
+  );
+  if (existing) throw new GameError("You already applied for this role. Open it to see the status.");
+
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!character || !save) throw new GameError("Save not found.", 404);
+  if (Number(character.age) < 21) throw new GameError("You must be 21 or older to apply.");
+
+  const interviewer = interviewerFor(vacancy.company_id as string);
+  const stamp = nowIso();
+  const id = randomUUID();
+
+  // Pre-interview screening: weak profiles are stopped here. No panel time is booked.
+  // The year's job market moves the bar: hiring ×0.90 is a much harder field.
+  const jobsMultiplier = storyEffect(save.now as string).jobs;
+  let screening = screenApplication(attributesOf(character), toVacancyInfo(vacancy));
+  if (jobsMultiplier !== 1) {
+    const bar = Math.min(95, Math.max(1, Math.round(screening.required / jobsMultiplier)));
+    if (screening.passed && screening.score < bar) {
+      screening = {
+        ...screening,
+        passed: false,
+        required: bar,
+        note: `Screening not passed. Hiring is ×${jobsMultiplier.toFixed(2)} this year, so the role needs ${bar}; your profile scores ${screening.score}. Build a stronger record or try in a better year.`,
+      };
+    } else {
+      screening = { ...screening, note: `${screening.note} Hiring ×${jobsMultiplier.toFixed(2)}.` };
+    }
+  }
+  if (!screening.passed) {
+    run(
+      `INSERT INTO applications
+        (id, player_id, vacancy_id, company_id, status, note, created_at, fit_score, rejection_stage, updated_at)
+       VALUES (?, ?, ?, ?, 'rejected', ?, ?, ?, 'screening', ?)`,
+      id,
+      playerId,
+      vacancyId,
+      vacancy.company_id,
+      screening.note,
+      stamp,
+      screening.score,
+      stamp,
+    );
+    const eventId = recordEvent(
+      playerId,
+      "career.screened_out",
+      { vacancyId, companyId: vacancy.company_id, score: screening.score, required: screening.required },
+      "simulation",
+    );
+    notify(
+      playerId,
+      "linkedwork",
+      `Screening result - ${vacancy.title}`,
+      `${vacancy.company_name}: ${screening.note}`,
+      eventId,
+    );
+    run(
+      `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+       VALUES (?, ?, 'application.screened_out', ?, ?)`,
+      randomUUID(),
+      playerId,
+      JSON.stringify({ vacancyId, score: screening.score, required: screening.required }),
+      stamp,
+    );
+    return {
+      applicationId: id,
+      status: "rejected" as const,
+      message: `${vacancy.company_name}: ${screening.note}`,
+      state: getState(playerId),
+    };
+  }
+
+  const interviewAt = addHours(save.now as string, 24);
+
+  run(
+    `INSERT INTO applications
+      (id, player_id, vacancy_id, company_id, status, note, created_at, interview_at, interviewer_id, fit_score, rejection_stage, updated_at)
+     VALUES (?, ?, ?, ?, 'interview', ?, ?, ?, ?, ?, NULL, ?)`,
+    id,
+    playerId,
+    vacancyId,
+    vacancy.company_id,
+    screening.note,
+    stamp,
+    interviewAt,
+    interviewer.id,
+    screening.score,
+    stamp,
+  );
+
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES (?, ?, 'interview', ?, ?, ?, ?, ?, 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `Interview - ${vacancy.title}`,
+    `Meet ${interviewer.name}, ${interviewer.role}. Prepare evidence for each answer.`,
+    interviewAt,
+    addHours(interviewAt, 2),
+    vacancy.location_id,
+  );
+
+  const eventId = recordEvent(
+    playerId,
+    "career.applied",
+    { vacancyId, companyId: vacancy.company_id, interviewerId: interviewer.id },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "linkedwork",
+    `Screening passed - ${vacancy.title}`,
+    `${vacancy.company_name}: ${screening.note} The interview is on ${dateLabel(interviewAt)} and is in your Calendar.`,
+    eventId,
+  );
+  run(
+    `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+     VALUES (?, ?, 'application.created', ?, ?)`,
+    randomUUID(),
+    playerId,
+    JSON.stringify({ vacancyId, interviewerId: interviewer.id }),
+    stamp,
+  );
+
+  return {
+    applicationId: id,
+    interviewAt,
+    status: "interview" as const,
+    screening,
+    message: `Screening passed. Interview with ${interviewer.name} on ${dateLabel(interviewAt)}.`,
+  };
+}
+
+export function submitInterview(playerId: string, applicationId: unknown, answers: unknown) {
+  const application = applicationFor(playerId, applicationId);
+  if (application.status !== "interview") throw new GameError("This application is not waiting for an interview.");
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const interviewAt = application.interview_at as string | null;
+  if (interviewAt && Date.parse(interviewAt) > Date.parse(now)) {
+    throw new GameError(`The interview is scheduled for ${dateLabel(interviewAt)}. Advance time first.`);
+  }
+  if (!Array.isArray(answers) || answers.some((a) => typeof a !== "string")) {
+    throw new GameError("Answer each question.");
+  }
+
+  const vacancyRow = vacancyFor(application.vacancy_id as string);
+  const questions = interviewQuestionsFor(application);
+  if (answers.length !== questions.length) throw new GameError("Answer each question.");
+
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const relationship = one(
+    "SELECT trust, respect FROM relationships WHERE player_id = ? AND npc_id = ?",
+    playerId,
+    application.interviewer_id,
+  ) ?? { trust: 40, respect: 40 };
+
+  let result: ReturnType<typeof scoreInterview>;
+  try {
+    result = scoreInterview(
+      answers as string[],
+      questions,
+      attributesOf(character),
+      toVacancyInfo(vacancyRow),
+      { trust: Number(relationship.trust), respect: Number(relationship.respect) },
+    );
+  } catch {
+    throw new GameError("Answer each question with a valid option.");
+  }
+
+  const stamp = nowIso();
+  const passed = result.fit >= 45;
+  const note = passed
+    ? `Fit score ${result.fit}. ${result.strength}`
+    : `Not selected. ${result.weakness} ${result.strength}`;
+
+  if (!passed) {
+    run(
+      "UPDATE applications SET status = 'rejected', fit_score = ?, note = ?, updated_at = ?, answers = ? WHERE id = ?",
+      result.fit,
+      note,
+      stamp,
+      JSON.stringify(answers),
+      application.id,
+    );
+    const eventId = recordEvent(
+      playerId,
+      "career.rejected",
+      { applicationId: application.id, fitScore: result.fit },
+      "simulation",
+    );
+    notify(
+      playerId,
+      "linkedwork",
+      `Application update - ${vacancyRow.title}`,
+      `${vacancyRow.company_name} did not make an offer. ${result.weakness}`,
+      eventId,
+    );
+    return { status: "rejected" as const, fitScore: result.fit, message: note, state: getState(playerId) };
+  }
+
+  const salary = offerSalary(toVacancyInfo(vacancyRow), result.fit);
+  const expiresAt = addDays(now, 5);
+  run(
+    `UPDATE applications
+     SET status = 'offered', fit_score = ?, note = ?, offer_salary = ?, offer_expires_at = ?, answers = ?, updated_at = ?
+     WHERE id = ?`,
+    result.fit,
+    note,
+    salary,
+    expiresAt,
+    JSON.stringify(answers),
+    stamp,
+    application.id,
+  );
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES (?, ?, 'deadline', ?, ?, ?, ?, NULL, 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `Respond to offer - ${vacancyRow.title}`,
+    `Offer expires on ${expiresAt.slice(0, 10)}. Accept, negotiate once, or decline.`,
+    expiresAt,
+    expiresAt,
+  );
+
+  const eventId = recordEvent(
+    playerId,
+    "career.offer",
+    { applicationId: application.id, salary, fitScore: result.fit, expiresAt },
+    "simulation",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Offer - ${vacancyRow.title} at ${vacancyRow.company_name}`,
+    `Salary ₦${salary.toLocaleString("en-NG")} per month. Probation applies. Respond by ${expiresAt.slice(0, 10)}.`,
+    eventId,
+  );
+
+  return {
+    status: "offered" as const,
+    fitScore: result.fit,
+    salary,
+    expiresAt,
+    message: `Offer received: ₦${salary.toLocaleString("en-NG")} per month. ${result.strength}`,
+    state: getState(playerId),
+  };
+}
+
+export function respondToOffer(playerId: string, applicationId: unknown, action: unknown) {
+  if (action !== "accept" && action !== "decline" && action !== "negotiate") {
+    throw new GameError("Choose accept, decline or negotiate.");
+  }
+  const application = applicationFor(playerId, applicationId);
+  if (application.status !== "offered") throw new GameError("There is no open offer on this application.");
+
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const expiresAt = application.offer_expires_at as string | null;
+  if (expiresAt && Date.parse(expiresAt) < Date.parse(now)) {
+    run("UPDATE applications SET status = 'expired', updated_at = ? WHERE id = ?", nowIso(), application.id);
+    throw new GameError("This offer has expired. Apply again or look for another role.");
+  }
+
+  const vacancy = vacancyFor(application.vacancy_id as string);
+  const company = one("SELECT * FROM companies WHERE id = ?", application.company_id)!;
+  const salary = Number(application.offer_salary);
+  if (!Number.isFinite(salary) || salary <= 0) throw new GameError("The offer has no valid salary.", 500);
+
+  if (action === "decline") {
+    run(
+      "UPDATE applications SET status = 'declined', note = ?, updated_at = ? WHERE id = ?",
+      "Offer declined by the candidate.",
+      nowIso(),
+      application.id,
+    );
+    const eventId = recordEvent(playerId, "career.offer_declined", { applicationId: application.id }, "player_action");
+    notify(playerId, "mail", `Offer declined - ${vacancy.title}`, `${company.name} has been told.`, eventId);
+    return { status: "declined" as const, message: "Offer declined.", state: getState(playerId) };
+  }
+
+  if (action === "negotiate") {
+    if (Number(application.negotiated) === 1) throw new GameError("You already negotiated this offer once.");
+    const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+    const success = negotiationSucceeds(attributesOf(character), Number(application.fit_score));
+    const raised = Math.min(Number(vacancy.salary_max), Math.round((salary * 1.08) / 1000) * 1000);
+    const nextSalary = success && raised > salary ? raised : salary;
+    const note = success
+      ? `Negotiated once. Salary moved from ₦${salary.toLocaleString("en-NG")} to ₦${nextSalary.toLocaleString("en-NG")}.`
+      : "Negotiation refused. The original offer stands.";
+    run(
+      "UPDATE applications SET offer_salary = ?, negotiated = 1, note = ?, updated_at = ? WHERE id = ?",
+      nextSalary,
+      note,
+      nowIso(),
+      application.id,
+    );
+    notify(playerId, "mail", `Negotiation - ${vacancy.title}`, note, null);
+    return {
+      status: "offered" as const,
+      salary: nextSalary,
+      message: note,
+      state: getState(playerId),
+    };
+  }
+
+  // Accept: close the old role and create the contract.
+  run(
+    `UPDATE work_tasks SET status = 'cancelled'
+     WHERE player_id = ? AND status = 'open'`,
+    playerId,
+  );
+  run(
+    `UPDATE employments SET status = 'resigned'
+     WHERE person_id = ? AND person_kind = 'player' AND status IN ('probation', 'active')`,
+    playerId,
+  );
+  run(
+    `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status)
+     VALUES (?, ?, ?, 'player', ?, ?, ?, ?, 'probation')`,
+    randomUUID(),
+    application.company_id,
+    playerId,
+    vacancy.title,
+    vacancy.department,
+    salary,
+    now,
+  );
+  seedWorkTasks(playerId, now);
+  run("UPDATE saves SET objective = ? WHERE player_id = ?", `Settle into your new role as ${vacancy.title}.`, playerId);
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES (?, ?, 'meeting', ?, ?, ?, ?, ?, 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `Onboarding - ${company.name}`,
+    `Meet your new manager, collect your access card, and confirm your probation terms.`,
+    addDays(now, 1),
+    addDays(now, 2),
+    vacancy.location_id,
+  );
+  run(
+    "UPDATE applications SET status = 'accepted', note = ?, updated_at = ? WHERE id = ?",
+    `Offer accepted at ₦${salary.toLocaleString("en-NG")} per month. Three-month probation.`,
+    nowIso(),
+    application.id,
+  );
+
+  const eventId = recordEvent(
+    playerId,
+    "employment.started",
+    { companyId: application.company_id, role: vacancy.title, salary },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Welcome to ${company.name}`,
+    `Your contract starts today as ${vacancy.title}. Salary ₦${salary.toLocaleString("en-NG")} per month, paid on the 25th. Probation is three months.`,
+    eventId,
+  );
+  run(
+    `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+     VALUES (?, ?, 'offer.accepted', ?, ?)`,
+    randomUUID(),
+    playerId,
+    JSON.stringify({ applicationId: application.id, companyId: application.company_id, salary }),
+    nowIso(),
+  );
+
+  return {
+    status: "accepted" as const,
+    salary,
+    message: `You accepted ${vacancy.title} at ${company.name}.`,
+    state: getState(playerId),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Messages (AI with scripted fallback)
+// ---------------------------------------------------------------------------
+
+// One place that turns a contact and the present moment into an AI context.
+// The reply and the suggested lines must see the same facts and history.
+function dialogueContext(
+  playerId: string,
+  npc: Row,
+  relationship: Row,
+  character: Row,
+  employment: Row | undefined,
+  channelKey: "phone" | "face_to_face",
+  now: string,
+): AiContext {
+  const recent = many(
+    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
+    playerId,
+    npc.id as string,
+  ).reverse();
+  const memories = many(
+    `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 6`,
+    playerId,
+    npc.id as string,
+  );
+  const company = npc.company_id ? one("SELECT name FROM companies WHERE id = ?", npc.company_id) : undefined;
+
+  return {
+    npc: {
+      id: npc.id as string,
+      name: npc.name as string,
+      role: npc.role as string,
+      company: (company?.name as string) ?? null,
+      personality: npc.personality as string,
+      bio: npc.bio as string,
+      knowledge: npc.knowledge_scope as string,
+    },
+    player: {
+      name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+      role: (employment?.role as string) ?? null,
+      company: (employment?.company_name as string) ?? null,
+      date: now.slice(0, 10),
+    },
+    relationship: {
+      trust: Number(relationship.trust),
+      respect: Number(relationship.respect),
+      loyalty: Number(relationship.loyalty),
+      rivalry: Number(relationship.rivalry),
+    },
+    tie: (relationship.kind as string) ?? "colleague",
+    moment: momentAt(now, character.location_id, npcLocationAt(npc, now), npcActivityAt(npc, now)),
+    channel: channelKey,
+    recent: recent.map((m) => ({
+      sender: m.sender as string,
+      body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}`,
+    })),
+    memories: memories.map((m) => m.summary as string),
+  };
+}
+
+// A short, busy line from a background person. Some of them are rude.
+const EXTRA_DISMISSALS = [
+  "Sorry, I am working. Not now.",
+  "I do not know you. Please move.",
+  "No time. Ask someone else.",
+  "Are you buying? No? Then let me work.",
+  "We are not talking. Have a good day.",
+  "This is a busy place. Step aside.",
+  "I have a queue. Go away.",
+  "Not interested. Move on.",
+];
+
+function extraDismissLine(npc: Row): string {
+  const seed = npcSeed(String(npc.id));
+  return EXTRA_DISMISSALS[seed % EXTRA_DISMISSALS.length];
+}
+
+// Chat waits for the AI. When it is down the message stays unanswered and a
+// background sweep keeps trying, so no fake reply ever reaches the player.
+// The queue lives in the database, so a deploy or restart cannot lose it.
+function queuePendingReply(item: { playerId: string; npcId: string; body: string; channel: "phone" | "face_to_face"; createdAt: string }): void {
+  try {
+    run(
+      `INSERT OR IGNORE INTO pending_replies (id, player_id, npc_id, body, channel, created_at, attempts, last_try_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, NULL)`,
+      randomUUID(),
+      item.playerId,
+      item.npcId,
+      item.body,
+      item.channel,
+      item.createdAt,
+    );
+  } catch (error) {
+    console.error("Queue pending reply failed:", error instanceof Error ? error.message : error);
+  }
+}
+
+const LATE_LINES = [
+  "Sorry, the network here is bad. Just seeing this.",
+  "I was in a meeting. Only reading this now.",
+  "My phone was off all morning. Sorry.",
+  "Busy day. I only got to this now.",
+  "Network dropped. What did you need?",
+];
+
+/**
+ * Try every unanswered message again. The server calls this on a timer. When
+ * the AI answers, the reply carries an apology for the wait now and then.
+ */
+export async function retryPendingReplies(): Promise<number> {
+  if (!aiEnabled) return 0;
+  const rows = many("SELECT * FROM pending_replies ORDER BY created_at LIMIT 4");
+  if (rows.length === 0) return 0;
+  let delivered = 0;
+  for (const row of rows) {
+    const item = {
+      id: String(row.id),
+      playerId: String(row.player_id),
+      npcId: String(row.npc_id),
+      body: String(row.body),
+      channel: (String(row.channel) === "face_to_face" ? "face_to_face" : "phone") as "phone" | "face_to_face",
+      createdAt: String(row.created_at),
+    };
+    const lastTry = row.last_try_at ? Date.parse(String(row.last_try_at)) : 0;
+    if (Date.now() - lastTry < 20_000) continue;
+    run("UPDATE pending_replies SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), item.id);
+    try {
+      const npc = one("SELECT * FROM npcs WHERE id = ?", item.npcId);
+      const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", item.playerId, item.npcId);
+      const character = one("SELECT * FROM characters WHERE player_id = ?", item.playerId);
+      const save = one("SELECT now FROM saves WHERE player_id = ?", item.playerId);
+      if (!npc || !relationship || !character || !save) {
+        run("DELETE FROM pending_replies WHERE id = ?", item.id);
+        continue;
+      }
+      const employment = one(
+        `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+         WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+         ORDER BY e.start_date DESC LIMIT 1`,
+        item.playerId,
+      );
+      const context = dialogueContext(item.playerId, npc, relationship, character, employment, item.channel, String(save.now));
+      const result = await generateNpcReply(context, item.body);
+      if (!result) continue;
+      const waitedMinutes = Math.max(0, Math.round((Date.now() - Date.parse(item.createdAt)) / 60_000));
+      const apology = unitSeed(`${item.npcId}-${item.createdAt}`) > 0.5;
+      const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(item.createdAt + item.npcId) * LATE_LINES.length)]} ` : "";
+      run(
+        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        item.playerId,
+        item.npcId,
+        `${prefix}${result.dialogue}`,
+        String(save.now),
+        JSON.stringify({ provider: result.provider, intent: result.intent, proposedAction: result.proposedAction, fallback: false, delayed: true, waitedMinutes }),
+        item.channel,
+        String(save.now),
+      );
+      run(
+        "UPDATE relationships SET trust = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+        clamp(Number(relationship.trust) + 1),
+        String(save.now),
+        item.playerId,
+        item.npcId,
+      );
+      run("DELETE FROM pending_replies WHERE id = ?", item.id);
+      delivered += 1;
+    } catch (error) {
+      console.error("Pending reply retry failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return delivered;
+}
+
+export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
+  if (typeof npcId !== "string") throw new GameError("Choose a contact.");
+  tickPlayerTime(playerId);
+  syncNpcSchedules();
+  const body = typeof rawBody === "string" ? rawBody.trim() : "";
+  if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
+  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
+
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  // Phone chat needs the number. In-person chat needs the same room and standing.
+  if (channelKey === "phone") {
+    const closeKinds = ["friend", "partner", "spouse", "family", "mother", "father", "sibling"];
+    if (Number(relationship.phone_shared) !== 1 && !closeKinds.includes(String(relationship.kind ?? ""))) {
+      throw new GameError("You need their number first. Ask in person, then add it in Contacts.");
+    }
+  } else {
+    const npcPlace = npcLocationAt(npc, save.now as string);
+    if (npcPlace !== character.location_id) {
+      throw new GameError(
+        `${npc.name} is at ${locationName(npcPlace)} now. You are at ${locationName(character.location_id)}. In-person talk needs you both in the same place.`,
+      );
+    }
+    if (npcRank(npc.role) > playerRank(playerId) + 3) {
+      throw new GameError(`${npc.name} is too senior to speak with you here.`);
+    }
+    const bedtime = inPersonBlocked(npc, save.now as string);
+    if (bedtime) throw new GameError(bedtime);
+  }
+
+  // Background people want nothing from the player. They cut the talk short
+  // and never answer a phone message.
+  if (Number(npc.extra ?? 0) === 1) {
+    const stamp = save.now as string;
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
+      randomUUID(),
+      playerId,
+      npcId,
+      body,
+      stamp,
+      channelKey,
+      stamp,
+    );
+    if (channelKey === "face_to_face") {
+      const line = extraDismissLine(npc);
+      run(
+        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        playerId,
+        npcId,
+        line,
+        stamp,
+        JSON.stringify({ provider: "scripted", kind: "dismissal", fallback: true }),
+        channelKey,
+        stamp,
+      );
+      return {
+        reply: line,
+        replyAt: null,
+        waiting: false,
+        dismissed: true,
+        availability: "in a hurry",
+        now: stamp,
+        fallback: true,
+        proposedAction: null,
+      };
+    }
+    return {
+      reply: null,
+      replyAt: null,
+      waiting: true,
+      dismissed: true,
+      availability: "no answer ever",
+      now: stamp,
+      fallback: false,
+      proposedAction: null,
+      aiPending: true,
+    };
+  }
+
+  const employment = one(
+    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+     ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+  const now = save.now as string;
+  pruneInPersonMessages(playerId, now);
+  const availability = npcAvailability(npc, now);
+  const delay = replyDelayMinutes(npc, availability, now, channelKey);
+  const deliverAt = addMinutes(now, delay);
+
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    npcId,
+    body,
+    now,
+    channelKey,
+    now,
+  );
+
+  const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
+
+  // Ask the AI. If it is off or busy the message stays unanswered. A background
+  // sweep keeps retrying and the reply lands when the model is free again.
+  let ai: Awaited<ReturnType<typeof generateNpcReply>> = null;
+  try {
+    ai = takeAiBudget(playerId) ? await generateNpcReply(context, body) : null;
+  } catch (error) {
+    console.error("AI reply failed:", error instanceof Error ? error.message : error);
+    ai = null;
+  }
+  if (!ai) {
+    queuePendingReply({ playerId, npcId, body, channel: channelKey, createdAt: now, attempts: 0, lastTry: 0 });
+    return {
+      reply: null,
+      replyAt: null,
+      waiting: true,
+      availability: availability.label,
+      now,
+      fallback: false,
+      proposedAction: null,
+      aiPending: true,
+    };
+  }
+  const result = ai;
+
+  const meta = JSON.stringify({
+    provider: result.provider,
+    intent: result.intent,
+    proposedAction: result.proposedAction,
+    uncertainty: result.uncertainty,
+    fallback: result.provider === "scripted",
+  });
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    npcId,
+    result.dialogue,
+    now,
+    meta,
+    channelKey,
+    deliverAt,
+  );
+
+  // The server, not the model, decides the relationship change.
+  const asked = requestsStateChange(body);
+  const trustDelta = asked || result.intent === "refuse" || result.intent === "warn" ? 0 : 1;
+  const respectDelta = asked || result.intent === "refuse" ? -2 : result.intent === "warn" ? 0 : 1;
+  const summary = result.memoryCandidate ?? (relationship.summary as string) ?? "";
+  const newTrust = clamp(Number(relationship.trust) + trustDelta);
+  const newRespect = clamp(Number(relationship.respect) + respectDelta);
+  run(
+    `UPDATE relationships SET trust = ?, respect = ?, summary = ?, updated_at = ?, stage = ?
+     WHERE player_id = ? AND npc_id = ?`,
+    newTrust,
+    newRespect,
+    summary.slice(0, 300),
+    now,
+    computeRelationshipStage(newTrust, Number(relationship.affection), Number(relationship.loyalty), Number(relationship.fear), relationship.kind as string),
+    playerId,
+    npcId,
+  );
+
+  if (result.memoryCandidate) {
+    const duplicate = one(
+      "SELECT id FROM memories WHERE player_id = ? AND npc_id = ? AND summary = ? LIMIT 1",
+      playerId,
+      npcId,
+      result.memoryCandidate,
+    );
+    if (!duplicate) {
+      run(
+        `INSERT INTO memories (id, player_id, npc_id, event_id, memory_type, summary, importance, created_at)
+         VALUES (?, ?, ?, NULL, 'conversation', ?, 2, ?)`,
+        randomUUID(),
+        playerId,
+        npcId,
+        result.memoryCandidate,
+        now,
+      );
+    }
+  }
+
+  const eventId = recordEvent(
+    playerId,
+    "conversation.npc",
+    {
+      npcId,
+      intent: result.intent,
+      provider: result.provider,
+      fallback: result.provider === "scripted",
+      proposedAction: result.proposedAction,
+    },
+    result.provider === "ai" ? "ai" : "simulation",
+  );
+  run(
+    `INSERT INTO audit_log (id, player_id, action, detail, created_at)
+     VALUES (?, ?, 'message.sent', ?, ?)`,
+    randomUUID(),
+    playerId,
+    JSON.stringify({
+      npcId,
+      eventId,
+      provider: result.provider,
+      model: result.model,
+      latencyMs: result.latencyMs,
+      fallback: result.provider === "scripted",
+      intent: result.intent,
+      safetyFlags: result.safetyFlags,
+    }),
+    nowIso(),
+  );
+
+  return {
+    // A person who is asleep or busy answers later. Their line lands when they are online.
+    reply: delay <= 3 ? result.dialogue : null,
+    replyAt: delay > 3 ? deliverAt : null,
+    waiting: delay > 3,
+    availability: availability.label,
+    now,
+    fallback: result.provider === "scripted",
+    proposedAction: result.proposedAction as ProposedAction | null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Suggested lines for the player
+// ---------------------------------------------------------------------------
+
+interface SuggestionBody {
+  suggestions: string[];
+  provider: "ai" | "scripted";
+}
+
+// Suggestions cost money too. Cache them per conversation state and per surface.
+const suggestionCache = new Map<string, { at: number; body: SuggestionBody }>();
+const SUGGEST_TTL_MS = 10 * 60_000;
+
+/** Short lines the player can send next. Built from the same memory the reply uses. */
+export async function suggestReplies(playerId: string, npcId: unknown, channel: unknown = "phone", refresh: unknown = false): Promise<SuggestionBody> {
+  if (typeof npcId !== "string") throw new GameError("Choose a contact.");
+  const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
+  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+
+  const last = one(
+    `SELECT id FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ?
+     ORDER BY created_at DESC, id DESC LIMIT 1`,
+    playerId,
+    npcId,
+    channelKey,
+  );
+  const cacheKey = `${playerId}:${npcId}:${channelKey}:${(last?.id as string) ?? "none"}`;
+  const cached = suggestionCache.get(cacheKey);
+  if (!refresh && cached && Date.now() - cached.at < SUGGEST_TTL_MS) return cached.body;
+
+  const empty: SuggestionBody = { suggestions: [], provider: "scripted" };
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!save || !character) return empty;
+  const employment = one(
+    `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+     ORDER BY e.start_date DESC LIMIT 1`,
+    playerId,
+  );
+
+  if (!takeSuggestionBudget(playerId)) return empty;
+  const now = save.now as string;
+  pruneInPersonMessages(playerId, now);
+  const result = await generateSuggestions(
+    dialogueContext(playerId, npc, relationship, character, employment, channelKey, now),
+  );
+  const body: SuggestionBody = result ? { suggestions: result.suggestions, provider: "ai" } : empty;
+  if (suggestionCache.size > 200) suggestionCache.clear();
+  suggestionCache.set(cacheKey, { at: Date.now(), body });
+  return body;
+}
+
+function requestsStateChange(body: string): boolean {
+  return /\b(transfer|pay me|send me|promote me|give me money|increase my salary|approve (my|the) loan|hire me)\b/i.test(
+    body,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Part 7: transfers and credit
+// ---------------------------------------------------------------------------
+
+export function transferFunds(playerId: string, fromAccountId: unknown, toAccountId: unknown, amountRaw: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof fromAccountId !== "string" || typeof toAccountId !== "string") {
+    throw new GameError("Choose both accounts.");
+  }
+  if (fromAccountId === toAccountId) throw new GameError("Choose two different accounts.");
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Amount must be a positive number.");
+  const from = one("SELECT * FROM ledger_accounts WHERE id = ? AND player_id = ?", fromAccountId, playerId);
+  const to = one("SELECT * FROM ledger_accounts WHERE id = ? AND player_id = ?", toAccountId, playerId);
+  if (!from || !to) throw new GameError("Account not found.", 404);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const reference = `trf-${randomUUID().slice(0, 8)}`;
+  postTransaction({
+    playerId,
+    accountId: fromAccountId,
+    amount: -amount,
+    type: "transfer_out",
+    description: `Transfer to ${to.label}`,
+    reference,
+    timestamp: now,
+  });
+  postTransaction({
+    playerId,
+    accountId: toAccountId,
+    amount,
+    type: "transfer_in",
+    description: `Transfer from ${from.label}`,
+    reference: `${reference}-in`,
+    timestamp: now,
+  });
+  // Keep company cash in sync when a company account is involved.
+  const owned = one("SELECT id FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (owned) {
+    const compAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+    if (compAccount) syncCompanyCash(playerId, owned.id as string, compAccount.id as string);
+  }
+  const eventId = recordEvent(playerId, "finance.transfer", { from: from.label, to: to.label, amount }, "player_action");
+  notify(playerId, "bank", "Transfer complete", `₦${amount.toLocaleString("en-NG")} moved from ${from.label} to ${to.label}.`, eventId);
+  return { message: `Transferred ₦${amount.toLocaleString("en-NG")}.`, state: getState(playerId) };
+}
+
+/** Send money to a person by their 10-digit account number. */
+export function transferToPerson(playerId: string, identifier: unknown, amountRaw: unknown) {
+  tickPlayerTime(playerId);
+  const digits = String(identifier ?? "").replace(/\D/g, "");
+  if (digits.length !== 10) throw new GameError("Enter the 10-digit account number.");
+  const npc = NPCS.find((n) => accountNumberFor(n.id) === digits);
+  if (!npc) throw new GameError("No account uses that number.");
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npc.id);
+  if (!relationship) throw new GameError("No account uses that number.");
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Amount must be a positive number.");
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personal) throw new GameError("No personal account.", 500);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: personal.id as string,
+    amount: -amount,
+    type: "transfer_out",
+    description: `Transfer to ${npc.name} - ${formatAccount(digits)}`,
+    reference: `send-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    "UPDATE relationships SET trust = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+    clamp(Number(relationship.trust) + 2),
+    now,
+    playerId,
+    npc.id,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "finance.transfer_person",
+    { npcId: npc.id, amount, account: digits },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "bank",
+    "Transfer sent",
+    `₦${Math.round(amount).toLocaleString("en-NG")} sent to ${npc.name} (${formatAccount(digits)}).`,
+    eventId,
+  );
+  return {
+    message: `₦${Math.round(amount).toLocaleString("en-NG")} sent to ${npc.name}.`,
+    state: getState(playerId),
+  };
+}
+
+const LOAN_INTEREST = 0.12;
+
+/**
+ * Would the bank lend this amount? The decision leans on salary: after rent and
+ * the loans already running, the monthly repayment must fit with room to spare.
+ */
+function assessLoan(playerId: string, amount: number, termDays: number, now: string) {
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) throw new GameError("Character not found.", 404);
+  const employment = activeEmployment(playerId);
+  const salary = employment ? Number(employment.salary) : 0;
+  const rent = Math.round(
+    rentForNeighbourhood(character.home_neighbourhood ?? "new-market-gardens").amount * storyEffect(now).cost,
+  );
+  const activeLoans = many("SELECT * FROM loans WHERE player_id = ? AND status = 'active'", playerId);
+  const existingMonthly = activeLoans.reduce((sum, l) => {
+    const months = Math.max(1, Math.round(Number(l.term_days) / 30));
+    return sum + (Number(l.amount) * (1 + Number(l.interest_rate))) / months;
+  }, 0);
+  const months = Math.max(1, Math.round(termDays / 30));
+  const monthly = Math.round((amount * (1 + LOAN_INTEREST)) / months);
+  const disposable = Math.max(0, salary - rent - existingMonthly);
+  const score = clamp(
+    (employment ? Number(employment.performance) : 20) * 0.5 +
+      (Number(character.discipline) + Number(character.professionalism)) / 4,
+  );
+  const coverage = monthly > 0 ? disposable / monthly : 0;
+  const money = (v: number) => `₦${Math.round(v).toLocaleString("en-NG")}`;
+
+  let note: string | null = null;
+  if (!employment) {
+    note = "No salary income. The bank cannot see how you would repay this loan.";
+  } else if (score < 40) {
+    note = `Credit score ${score} is too low for a new facility. Build your record first.`;
+  } else if (activeLoans.length >= 2) {
+    note = "You already carry two active loans. Repay one before you borrow again.";
+  } else if (coverage < 1.4) {
+    note = `Salary ${money(salary)} leaves about ${money(disposable)} a month after rent and other loans. This loan needs ${money(monthly)} a month. That is not enough room.`;
+  }
+  return {
+    approve: note === null,
+    note:
+      note ??
+      `Salary ${money(salary)} covers the ${money(monthly)} monthly repayment with room to spare.`,
+    salary,
+    monthly,
+    score,
+    coverage,
+  };
+}
+
+export function requestLoan(playerId: string, amountRaw: unknown, termDaysRaw: unknown = 90) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const amount = Number(amountRaw);
+  if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Loan amount must be a positive number.");
+  if (amount > 2_000_000) throw new GameError("The bank does not lend more than ₦2,000,000 at once.");
+  const termDays = Math.max(30, Math.min(180, Number(termDaysRaw) || 90));
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  const pending = one(
+    "SELECT id FROM loans WHERE player_id = ? AND status = 'pending' LIMIT 1",
+    playerId,
+  );
+  if (pending) throw new GameError("You have an application under review. Wait for the decision.");
+  const assessment = assessLoan(playerId, amount, termDays, now);
+  // The bank answers in one or two working days, not on the spot.
+  const reviewDays = amount >= 500_000 ? 2 : 1;
+  const reviewAt = addDays(now, reviewDays);
+  const loanId = randomUUID();
+  run(
+    `INSERT INTO loans (id, player_id, amount, interest_rate, term_days, disbursed_at, due_at, status, review_at, score, salary_income)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    loanId,
+    playerId,
+    Math.round(amount),
+    LOAN_INTEREST,
+    termDays,
+    now,
+    reviewAt,
+    reviewAt,
+    assessment.score,
+    assessment.salary,
+  );
+  const eventId = recordEvent(playerId, "finance.loan_request", { amount, termDays, reviewAt }, "player_action");
+  notify(
+    playerId,
+    "bank",
+    "Loan application received",
+    `₦${Math.round(amount).toLocaleString("en-NG")} requested for ${termDays} days. The bank reviews salary and existing debt. Decision by ${dateLabel(reviewAt)}.`,
+    eventId,
+  );
+  return {
+    approved: false,
+    pending: true,
+    reviewAt,
+    message: `Application received. The bank reviews it in ${reviewDays} day${reviewDays > 1 ? "s" : ""}, by ${dateLabel(reviewAt)}.`,
+    state: getState(playerId),
+  };
+}
+
+/** Decide every loan whose review day has arrived. Called as the clock moves. */
+export function settlePendingLoans(playerId: string, now: string): void {
+  const pending = many(
+    "SELECT * FROM loans WHERE player_id = ? AND status = 'pending' AND review_at IS NOT NULL AND review_at <= ?",
+    playerId,
+    now,
+  );
+  for (const loan of pending) {
+    try {
+      const amount = Number(loan.amount);
+      const termDays = Number(loan.term_days);
+      const assessment = assessLoan(playerId, amount, termDays, now);
+      if (!assessment.approve) {
+        run(
+          "UPDATE loans SET status = 'rejected', disbursed_at = ?, decision_note = ?, score = ?, salary_income = ? WHERE id = ?",
+          now,
+          assessment.note,
+          assessment.score,
+          assessment.salary,
+          loan.id,
+        );
+        const eventId = recordEvent(
+          playerId,
+          "finance.loan_rejected",
+          { loanId: loan.id, amount, score: assessment.score, salary: assessment.salary },
+          "simulation",
+        );
+        notify(
+          playerId,
+          "bank",
+          "Loan declined",
+          `Your ₦${amount.toLocaleString("en-NG")} application was declined. ${assessment.note}`,
+          eventId,
+        );
+        continue;
+      }
+      const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+      if (!account) continue;
+      const due = addDays(now, termDays);
+      const installment = assessment.monthly;
+      run(
+        "UPDATE loans SET status = 'active', disbursed_at = ?, due_at = ?, decision_note = ?, score = ?, salary_income = ?, installment = ?, next_due_at = ? WHERE id = ?",
+        now,
+        due,
+        assessment.note,
+        assessment.score,
+        assessment.salary,
+        installment,
+        addDays(now, 30),
+        loan.id,
+      );
+      postTransaction({
+        playerId,
+        accountId: account.id as string,
+        amount,
+        type: "loan_disbursement",
+        description: `Loan disbursed - ${termDays} days at ${(LOAN_INTEREST * 100).toFixed(0)}%`,
+        reference: `loan-${String(loan.id).slice(0, 8)}`,
+        timestamp: now,
+      });
+      const eventId = recordEvent(
+        playerId,
+        "finance.loan",
+        { amount, termDays, interestRate: LOAN_INTEREST, reviewDays: 0 },
+        "simulation",
+      );
+      notify(
+        playerId,
+        "bank",
+        "Loan approved",
+        `₦${amount.toLocaleString("en-NG")} credited. ${assessment.note} Pay ${loanMoney(installment)} a month, or repay all by ${dateLabel(due)}.`,
+        eventId,
+      );
+    } catch (error) {
+      console.error("Loan review failed:", error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+export function repayLoan(playerId: string, loanId: unknown, mode: unknown = "full") {
+  tickPlayerTime(playerId);
+  if (typeof loanId !== "string") throw new GameError("Choose a loan.");
+  const loan = one("SELECT * FROM loans WHERE id = ? AND player_id = ?", loanId, playerId);
+  if (!loan) throw new GameError("Loan not found.", 404);
+  if (loan.status !== "active" && loan.status !== "overdue") throw new GameError("This loan is already closed.");
+  const outstanding = loanOutstanding(loan);
+  const installment = Number(loan.installment ?? 0) || Math.round(outstanding / Math.max(1, Math.round(Number(loan.term_days) / 30)));
+  const amount = mode === "installment" ? Math.min(installment, outstanding) : outstanding;
+  if (amount <= 0) throw new GameError("This loan is settled.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < amount) {
+    throw new GameError(
+      `You need ${loanMoney(amount)}. Your personal balance is ${loanMoney(balance)}.`,
+    );
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -amount,
+    type: "loan_repayment",
+    description: mode === "installment" ? "Loan installment" : "Loan repayment - full balance",
+    reference: `repay-${String(loanId).slice(0, 8)}`,
+    timestamp: now,
+  });
+  const paid = Number(loan.paid ?? 0) + amount;
+  const cleared = paid >= loanTotal(loan) - 0.5;
+  run(
+    "UPDATE loans SET paid = ?, status = ?, repaid_at = ?, decision_note = ?, next_due_at = ? WHERE id = ?",
+    Math.min(paid, loanTotal(loan)),
+    cleared ? "repaid" : loan.status,
+    cleared ? now : null,
+    cleared ? "Loan fully repaid." : `Installment paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains.`,
+    cleared ? null : addDays(now, 30),
+    loanId,
+  );
+  const eventId = recordEvent(
+    playerId,
+    cleared ? "finance.loan_repaid" : "finance.loan_installment",
+    { loanId, amount, paid },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    cleared ? "Loan repaid in full" : "Loan installment received",
+    cleared
+      ? `${loanMoney(amount)} paid. The loan is now closed.`
+      : `${loanMoney(amount)} paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains. Next installment due ${dateLabel(addDays(now, 30))}.`,
+    eventId,
+  );
+  return {
+    message: cleared
+      ? "Loan repaid in full."
+      : `${loanMoney(amount)} paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains.`,
+    state: getState(playerId),
+  };
+}
+
+export function listLoans(playerId: string) {
+  return many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+}
+
+// ---------------------------------------------------------------------------
+// Loan reminders, late penalties and asset seizure
+// ---------------------------------------------------------------------------
+
+const LOAN_GRACE_DAYS = 3;
+const LARGE_LOAN_AMOUNT = 500_000;
+const LOAN_PENALTY_RATE = 0.15;
+
+function loanTotal(loan: Row): number {
+  return Number(loan.amount) * (1 + Number(loan.interest_rate)) + Number(loan.penalty ?? 0);
+}
+
+/** Principal, interest and penalty, minus every installment already paid. */
+function loanOutstanding(loan: Row): number {
+  return Math.max(0, loanTotal(loan) - Number(loan.paid ?? 0));
+}
+
+function loanMoney(value: number): string {
+  return `₦${Math.round(value).toLocaleString("en-NG")}`;
+}
+
+function addLoanFlag(loan: Row, key: string): void {
+  const flags = String(loan.reminder_flags ?? "")
+    .split(",")
+    .filter(Boolean);
+  if (!flags.includes(key)) flags.push(key);
+  run("UPDATE loans SET reminder_flags = ? WHERE id = ?", flags.join(","), loan.id);
+}
+
+/**
+ * Send due reminders and apply the late penalties. Large loans that stay unpaid
+ * lose the player's assets. Called as the clock moves and on state reads.
+ */
+export function serviceLoans(playerId: string, now: string): void {
+  const loans = many(
+    "SELECT * FROM loans WHERE player_id = ? AND status IN ('active','overdue')",
+    playerId,
+  );
+  for (const loan of loans) {
+    try {
+      const dueMs = Date.parse(String(loan.due_at));
+      const nowMs = Date.parse(now);
+      if (!Number.isFinite(dueMs) || !Number.isFinite(nowMs)) continue;
+      const flags = String(loan.reminder_flags ?? "");
+      const daysLeft = (dueMs - nowMs) / 86400_000;
+      const total = loanOutstanding(loan);
+      const installment = Number(loan.installment ?? 0);
+
+      // A monthly plan follows its own next due date. Reminders and the
+      // "installment due" note key off that date, so each month gets a fresh
+      // set of mails. The final due date still drives the penalty.
+      const nextDue = loan.next_due_at ? String(loan.next_due_at) : "";
+      const monthly = installment > 0 && total > installment + 0.5 && nextDue.length > 0;
+      const cycleDue = monthly ? nextDue : String(loan.due_at);
+      const cycleMs = Date.parse(cycleDue);
+      if (Number.isFinite(cycleMs)) {
+        const key = cycleDue.slice(0, 10);
+        const cycleDays = (cycleMs - nowMs) / 86400_000;
+        const part = monthly ? `Your next installment of ${loanMoney(installment)}` : `Your loan of ${loanMoney(Number(loan.amount))}`;
+        if (cycleDays > 0 && cycleDays <= 7 && !flags.includes(`due7@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            monthly ? "Installment due in 7 days" : "Loan due in 7 days",
+            `${part} is due on ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Pay in the Bank app to stay on track. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
+            null,
+          );
+          addLoanFlag(loan, `due7@${key}`);
+        }
+        if (cycleDays > 0 && cycleDays <= 1 && !flags.includes(`due1@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            monthly ? "Installment due tomorrow" : "Loan due tomorrow",
+            `${part} is due tomorrow, ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
+            null,
+          );
+          addLoanFlag(loan, `due1@${key}`);
+        }
+        if (monthly && cycleDays <= 0 && !flags.includes(`missed@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            "Installment due - pay now",
+            `Your installment of ${loanMoney(installment)} was due on ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Pay in the Bank app. The final loan date is ${dateLabel(String(loan.due_at))}.`,
+            null,
+          );
+          addLoanFlag(loan, `missed@${key}`);
+        }
+      }
+
+      const finalKey = String(loan.due_at).slice(0, 10);
+      const finalFlagged = (flag: string) => flags.includes(flag) || flags.includes(`${flag}@${finalKey}`);
+      if (daysLeft > 0 && daysLeft <= 7 && !finalFlagged("due7")) {
+        notify(
+          playerId,
+          "mail",
+          "Loan due in 7 days",
+          `Your loan of ${loanMoney(Number(loan.amount))} is due on ${dateLabel(String(loan.due_at))}. ${loanMoney(total)} is still unpaid. Pay an installment or the full balance in the Bank app. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
+          null,
+        );
+        addLoanFlag(loan, "due7");
+      }
+      if (daysLeft > 0 && daysLeft <= 1 && !finalFlagged("due1")) {
+        notify(
+          playerId,
+          "mail",
+          "Loan due tomorrow",
+          `Your loan of ${loanMoney(Number(loan.amount))} is due tomorrow, ${dateLabel(String(loan.due_at))}. ${loanMoney(total)} is still unpaid. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
+          null,
+        );
+        addLoanFlag(loan, "due1");
+      }
+      if (daysLeft <= 0 && loan.status === "active") {
+        run("UPDATE loans SET status = 'overdue' WHERE id = ?", loan.id);
+        notify(
+          playerId,
+          "mail",
+          "Loan overdue - action needed",
+          `Your loan of ${loanMoney(Number(loan.amount))} was due on ${dateLabel(String(loan.due_at))}. You now have ${LOAN_GRACE_DAYS} days to pay ${loanMoney(total)}. After that the bank adds a 15% penalty. A loan of ${loanMoney(LARGE_LOAN_AMOUNT)} or more can lead to seizure of your houses, cars and businesses.`,
+          null,
+        );
+        addLoanFlag(loan, "due");
+        continue;
+      }
+      if (nowMs < dueMs + LOAN_GRACE_DAYS * 86400_000) continue;
+
+      // The grace period is over. Charge the penalty once.
+      let penalty = Number(loan.penalty ?? 0);
+      if (!flags.includes("penalty")) {
+        penalty = Math.round(loanOutstanding(loan) * LOAN_PENALTY_RATE);
+        run("UPDATE loans SET penalty = ? WHERE id = ?", penalty, loan.id);
+        notify(
+          playerId,
+          "mail",
+          "Late payment penalty",
+          `A 15% penalty of ${loanMoney(penalty)} was added to your loan. Outstanding balance: ${loanMoney(loanOutstanding({ ...loan, penalty }))}.`,
+          null,
+        );
+        addLoanFlag(loan, "penalty");
+      }
+
+      let debt = loanOutstanding({ ...loan, penalty });
+      const seized: string[] = [];
+      if (Number(loan.amount) >= LARGE_LOAN_AMOUNT) {
+        const assets = many(
+          "SELECT * FROM player_assets WHERE player_id = ? AND status = 'owned' ORDER BY value DESC",
+          playerId,
+        );
+        for (const asset of assets) {
+          if (debt <= 0) break;
+          const value = Number(asset.value);
+          run(
+            "UPDATE player_assets SET status = 'repossessed', note = ? WHERE id = ?",
+            `Seized by the bank to settle a defaulted loan of ${loanMoney(Number(loan.amount))}.`,
+            asset.id,
+          );
+          seized.push(`${asset.name} (${loanMoney(value)})`);
+          debt = Math.max(0, debt - value);
+        }
+      }
+
+      // Then take what cash the personal account holds.
+      if (debt > 0) {
+        const account = one(
+          "SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'",
+          playerId,
+        );
+        if (account) {
+          const balance = ledgerBalance(playerId, account.id as string);
+          const take = Math.min(balance, debt);
+          if (take > 0) {
+            postTransaction({
+              playerId,
+              accountId: account.id as string,
+              amount: -take,
+              type: "loan_recovery",
+              description: "Loan recovery - defaulted loan",
+              reference: `recover-${String(loan.id).slice(0, 8)}`,
+              timestamp: now,
+            });
+            debt -= take;
+          }
+        }
+      }
+
+      const settled = debt <= 0;
+      const note = settled
+        ? seized.length > 0
+          ? `Loan settled after the bank seized: ${seized.join(", ")}.`
+          : "Loan settled from your personal account after the due date."
+        : `Loan defaulted. The bank took what it could. ${loanMoney(debt)} is still unpaid and your credit is frozen.`;
+      run(
+        "UPDATE loans SET status = ?, decision_note = ?, repaid_at = ? WHERE id = ?",
+        settled ? "settled" : "defaulted",
+        note,
+        settled ? now : null,
+        loan.id,
+      );
+      if (!settled) {
+        run(
+          "UPDATE ledger_accounts SET credit_limit = 0 WHERE player_id = ? AND kind = 'personal'",
+          playerId,
+        );
+      }
+      notify(
+        playerId,
+        "mail",
+        settled ? "Loan settled after default" : "Loan defaulted - serious penalty",
+        seized.length > 0
+          ? `${note} Repossessed: ${seized.join(", ")}.`
+          : note,
+        null,
+      );
+    } catch (error) {
+      console.error("Loan service failed:", error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Property and asset acquisition
+// ---------------------------------------------------------------------------
+
+function ownsPropertyKind(playerId: string, kind: string): boolean {
+  return Boolean(
+    one(
+      "SELECT id FROM player_assets WHERE player_id = ? AND kind = ? AND status = 'owned' LIMIT 1",
+      playerId,
+      kind,
+    ),
+  );
+}
+
+export function buyProperty(playerId: string, propertyId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof propertyId !== "string") throw new GameError("Choose a property.");
+  const def = PROPERTY_CATALOGUE.find((p) => p.id === propertyId);
+  if (!def) throw new GameError("That property is not for sale.", 404);
+  const existing = one(
+    "SELECT id FROM player_assets WHERE player_id = ? AND property_id = ? AND status = 'owned'",
+    playerId,
+    def.id,
+  );
+  if (existing) throw new GameError("You already own this property.");
+  const account = one(
+    "SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'",
+    playerId,
+  );
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < def.price) {
+    throw new GameError(
+      `You need ${loanMoney(def.price)}. Your personal balance is ${loanMoney(balance)}.`,
+    );
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -def.price,
+    type: "property_purchase",
+    description: `Bought ${def.name}`,
+    reference: `prop-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    `INSERT INTO player_assets (id, player_id, property_id, kind, name, price, value, monthly_income, monthly_upkeep, status, acquired_at, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'owned', ?, NULL)`,
+    randomUUID(),
+    playerId,
+    def.id,
+    def.kind,
+    def.name,
+    def.price,
+    def.price,
+    def.monthlyIncome,
+    def.monthlyUpkeep,
+    now,
+  );
+  if (def.kind === "house") {
+    run("UPDATE characters SET home_neighbourhood = ? WHERE player_id = ?", def.location, playerId);
+  }
+  const eventId = recordEvent(
+    playerId,
+    "property.bought",
+    { propertyId: def.id, name: def.name, kind: def.kind, price: def.price },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Property acquired - ${def.name}`,
+    `${loanMoney(def.price)} paid. ${
+      def.kind === "house"
+        ? "Your monthly rent has stopped."
+        : def.kind === "car"
+          ? "Every transport fare is now half price."
+          : `The property pays about ${loanMoney(def.monthlyIncome - def.monthlyUpkeep)} a month after upkeep.`
+    } Keep up with loan repayment: a large default can cost you this asset.`,
+    eventId,
+  );
+  return {
+    message: `${def.name} is now yours for ${loanMoney(def.price)}.`,
+    state: getState(playerId),
+  };
+}
+
+export function sellProperty(playerId: string, assetId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof assetId !== "string") throw new GameError("Choose an asset.");
+  const asset = one("SELECT * FROM player_assets WHERE id = ? AND player_id = ?", assetId, playerId);
+  if (!asset) throw new GameError("Asset not found.", 404);
+  if (asset.status !== "owned") throw new GameError("You do not own this asset.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  // A quick sale loses 15% of the asset value.
+  const proceeds = Math.round(Number(asset.value) * 0.85);
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: proceeds,
+    type: "property_sale",
+    description: `Sold ${asset.name}`,
+    reference: `sale-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    "UPDATE player_assets SET status = 'sold', note = ? WHERE id = ?",
+    `Sold for ${loanMoney(proceeds)} on ${dateLabel(now)}.`,
+    asset.id,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "property.sold",
+    { assetId: asset.id, name: asset.name, proceeds },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Asset sold - ${asset.name}`,
+    `${loanMoney(proceeds)} was paid into your personal account. The sale price is 85% of the asset value.`,
+    eventId,
+  );
+  return { message: `${asset.name} sold for ${loanMoney(proceeds)}.`, state: getState(playerId) };
+}
+
+const MAX_ASSET_LEVEL = 3;
+
+export function upgradeProperty(playerId: string, assetId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof assetId !== "string") throw new GameError("Choose an asset.");
+  const asset = one("SELECT * FROM player_assets WHERE id = ? AND player_id = ?", assetId, playerId);
+  if (!asset) throw new GameError("Asset not found.", 404);
+  if (asset.status !== "owned") throw new GameError("You do not own this asset.");
+  const level = Number(asset.level ?? 1);
+  if (level >= MAX_ASSET_LEVEL) throw new GameError("This asset is already at the top level.");
+  // Each level adds value, income and upkeep.
+  const cost = Math.round(Number(asset.price) * 0.3 * level);
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < cost) {
+    throw new GameError(`An upgrade costs ${loanMoney(cost)}. Your balance is ${loanMoney(balance)}.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -cost,
+    type: "property_upgrade",
+    description: `Upgrade ${asset.name} to level ${level + 1}`,
+    reference: `upgrade-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  const value = Number(asset.value) + cost;
+  const income = Math.round(Number(asset.monthly_income) * 1.2);
+  const upkeep = Math.round(Number(asset.monthly_upkeep) * 1.1);
+  run(
+    "UPDATE player_assets SET level = ?, value = ?, monthly_income = ?, monthly_upkeep = ? WHERE id = ?",
+    level + 1,
+    value,
+    income,
+    upkeep,
+    asset.id,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "property.upgraded",
+    { assetId: asset.id, name: asset.name, level: level + 1, cost },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Asset upgraded - ${asset.name}`,
+    `Level ${level + 1} cost ${loanMoney(cost)}. Asset value is now ${loanMoney(value)}.`,
+    eventId,
+  );
+  return {
+    message: `${asset.name} is now level ${level + 1} for ${loanMoney(cost)}.`,
+    state: getState(playerId),
+  };
+}
+
+export function scheduleNpcInitiatedMessages(playerId: string, now: string): void {
+  void (async () => {
+    try {
+      const player = one("SELECT * FROM players WHERE id = ?", playerId);
+      if (!player) return;
+      const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+      if (!character) return;
+      const employment = one(
+        `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+         WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+         ORDER BY e.start_date DESC LIMIT 1`,
+        playerId,
+      );
+      const rels = many(
+        "SELECT * FROM relationships WHERE player_id = ? AND stage IN ('familiar','close')",
+        playerId,
+      );
+      for (const rel of rels) {
+        const last = rel.last_npc_message_at ? Date.parse(String(rel.last_npc_message_at)) : 0;
+        const nowMs = Date.parse(now);
+        const hoursSince = last ? (nowMs - last) / 3600000 : 999;
+        if (hoursSince < 8) continue;
+        // Nobody sends a chat while asleep or on a shift.
+        const availability = npcAvailability(one("SELECT * FROM npcs WHERE id = ?", rel.npc_id) ?? {}, now);
+        if (availability.asleep || availability.busy) continue;
+        const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
+        if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
+        if (Math.random() > 0.2) continue;
+        const npcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
+        if (!npcRow) continue;
+        if (!takeAiBudget(playerId)) continue;
+        const company = npcRow.company_id ? one("SELECT name FROM companies WHERE id = ?", npcRow.company_id) : undefined;
+        const recent = many(
+          `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 6`,
+          playerId,
+          rel.npc_id,
+        ).reverse();
+        const memories = many(
+          `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 4`,
+          playerId,
+          rel.npc_id,
+        );
+        const context: AiContext = {
+          npc: {
+            id: npcRow.id as string,
+            name: npcRow.name as string,
+            role: npcRow.role as string,
+            company: (company?.name as string) ?? null,
+            personality: npcRow.personality as string,
+            bio: npcRow.bio as string,
+            knowledge: npcRow.knowledge_scope as string,
+          },
+          player: {
+            name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+            role: (employment?.role as string) ?? null,
+            company: (employment?.company_name as string) ?? null,
+            date: now.slice(0, 10),
+          },
+          relationship: {
+            trust: Number(rel.trust),
+            respect: Number(rel.respect),
+            loyalty: Number(rel.loyalty),
+            rivalry: Number(rel.rivalry),
+          },
+          tie: (rel.kind as string) ?? "colleague",
+          moment: momentAt(now, character.location_id as string, npcLocationAt(npcRow, now), npcActivityAt(npcRow, now)),
+          channel: "phone",
+          recent: recent.map((m) => ({ sender: m.sender as string, body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}` })),
+          memories: memories.map((m) => m.summary as string),
+        };
+        // No AI, no message. A background person never invents a reply.
+        const result = await generateNpcReply(context, "");
+        if (!result?.dialogue) continue;
+        run(
+          `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?)`,
+          randomUUID(),
+          playerId,
+          rel.npc_id,
+          result.dialogue,
+          now,
+          JSON.stringify({ proposedAction: result.proposedAction, referencedFacts: result.referencedFacts, uncertainty: result.uncertainty, safetyFlags: result.safetyFlags, fallback: false, provider: result.provider, model: result.model, latencyMs: result.latencyMs }),
+          "phone",
+        );
+        run(
+          "UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ? AND npc_id = ?",
+          now,
+          playerId,
+          rel.npc_id,
+        );
+      }
+    } catch (error) {
+      console.error("NPC initiate failed:", error instanceof Error ? error.message : error);
+    }
+  })();
+}
