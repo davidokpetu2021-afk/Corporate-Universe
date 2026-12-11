@@ -40,6 +40,7 @@ import {
   retryPendingHrComplaints,
   complainToHr,
   completeOnboarding,
+  getMailReplySuggestions,
   replyToMail,
   requestPerformanceReview,
   conveneBoardMeeting,
@@ -233,6 +234,15 @@ app.post("/api/mail/reply", async (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
     res.json(await replyToMail(player.id as string, req.body?.notificationId, req.body?.text));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/mail/suggestions", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await getMailReplySuggestions(player.id as string, req.body?.notificationId));
   } catch (error) {
     next(error);
   }

@@ -593,6 +593,67 @@ export function cleanSuggestions(raw: unknown, avoid?: string | string[]): strin
   return valid.slice(0, 3);
 }
 
+export async function generateMailReplySuggestions(
+  mailTitle: string,
+  mailBody: string,
+  playerName: string,
+): Promise<string[] | null> {
+  if (!aiEnabled || aiThrottled()) return null;
+  const system = [
+    "You write reply options for a corporate email in THE CORPORATE UNIVERSE.",
+    "Return one JSON object: {\"suggestions\": string[]} with exactly 3 short replies.",
+    "Rules:",
+    "- Each reply is 3 to 10 words.",
+    "- Professional, polite and direct.",
+    "- Plain text, no quotes, no lists.",
+    "- Do not claim money, roles or approvals changed.",
+  ].join("\n");
+  const user = JSON.stringify({ title: mailTitle, body: mailBody, player: playerName });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const response = await fetch(`${BASE_URL}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${API_KEY}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: MODEL,
+        temperature: 0.7,
+        max_tokens: 160,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`AI provider returned ${response.status}`);
+    const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
+    const parsed = firstJson(data.choices?.[0]?.message?.content ?? "");
+    if (!parsed || !Array.isArray(parsed.suggestions)) return null;
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed.suggestions) {
+      const line = cleanText(item, 80);
+      if (line.length < 3 || line.length > 60) continue;
+      const key = line.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(line);
+      if (out.length >= 3) break;
+    }
+    return out.length > 0 ? out : null;
+  } catch (error) {
+    console.error("Mail suggestions unavailable:", error instanceof Error ? error.message : error);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function aiModelInfo() {
   return { primary: MODEL, fallback: MODEL_FALLBACK, suggestion: SUGGEST_MODEL };
 }

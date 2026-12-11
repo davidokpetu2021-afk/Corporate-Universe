@@ -13,6 +13,7 @@ import {
 } from "./careers.ts";
 import {
   aiEnabled,
+  generateMailReplySuggestions,
   generateNpcReply,
   generateSuggestions,
   scriptedReply,
@@ -1129,6 +1130,28 @@ export async function replyToMail(
     }
   }
   return { message: "Reply sent.", state: getState(playerId) };
+}
+
+export async function getMailReplySuggestions(
+  playerId: string,
+  notificationId: unknown,
+): Promise<{ suggestions: string[]; state: ReturnType<typeof getState> }> {
+  const id = typeof notificationId === "string" ? notificationId : "";
+  const row = id ? one("SELECT * FROM notifications WHERE id = ? AND player_id = ?", id, playerId) : null;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const playerName = (character.preferred_name as string) || `${character.first_name} ${character.surname}`;
+  const title = row ? String(row.title) : "Corporate mail";
+  const body = row ? String(row.body) : "";
+  let suggestions: string[] | null = null;
+  if (aiEnabled) {
+    suggestions = await generateMailReplySuggestions(title, body, playerName);
+  }
+  if (!suggestions || suggestions.length === 0) {
+    suggestions = title.toLowerCase().includes("hr")
+      ? ["Thank you, I will review this.", "Could you clarify one point?", "Noted, I will follow up."]
+      : ["Thank you for the update.", "Noted.", "I will act on this."];
+  }
+  return { suggestions, state: getState(playerId) };
 }
 
 export async function retryPendingHrComplaints(): Promise<number> {

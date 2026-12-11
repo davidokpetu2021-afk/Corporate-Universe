@@ -580,11 +580,10 @@ p {
 
 .phone-frame {
   position: relative;
-  height: min(calc(100dvh - 130px), 760px);
-  min-height: 360px;
+  width: min(clamp(260px, 86vw, 400px), calc((100dvh - 130px) * 9 / 19.5));
+  height: auto;
+  max-height: calc(100dvh - 130px);
   aspect-ratio: 9 / 19.5;
-  width: auto;
-  max-width: clamp(260px, 86vw, 400px);
   margin: 0 auto;
   padding: 0 clamp(6px, 1.5vw, 10px);
 }

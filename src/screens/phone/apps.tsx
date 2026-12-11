@@ -588,11 +588,26 @@ export function MailApp() {
   const { replyMail, busy } = useGame();
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<Record<string, string[]>>({});
+  const [loadingId, setLoadingId] = useState<string | null>(null);
   const mail = state.notifications.filter((n) => n.app === "mail" || n.app === "linkedwork" || n.app === "business");
-  const presetsFor = (title: string) =>
+  const fallbackFor = (title: string) =>
     title.toLowerCase().includes("hr")
       ? ["Thank you, I will review this.", "Could you clarify one point?", "Noted, I will follow up."]
       : ["Thank you for the update.", "Noted.", "I will act on this."];
+  const loadSuggestions = async (id: string) => {
+    if (suggestions[id]) return;
+    setLoadingId(id);
+    try {
+      const result = await api.mailSuggestions(id);
+      setSuggestions((prev) => ({ ...prev, [id]: result.suggestions }));
+    } catch {
+      const item = mail.find((m) => m.id === id);
+      setSuggestions((prev) => ({ ...prev, [id]: fallbackFor(item?.title ?? "") }));
+    } finally {
+      setLoadingId(null);
+    }
+  };
   const sendReply = async (id: string, text: string) => {
     setNotice(null);
     const msg = await replyMail(id, text);
@@ -614,17 +629,25 @@ export function MailApp() {
           </div>
           <p className="card-text">{m.body}</p>
           <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-            <button className="btn btn-sm btn-ghost" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
+            <button
+              className="btn btn-sm btn-ghost"
+              onClick={() => {
+                const next = openId === m.id ? null : m.id;
+                setOpenId(next);
+                if (next) void loadSuggestions(next);
+              }}
+            >
               {openId === m.id ? "Close" : "Reply"}
             </button>
           </div>
           {openId === m.id ? (
             <div className="col" style={{ gap: 6, marginTop: 8 }}>
-              {presetsFor(m.title).map((p) => (
+              {loadingId === m.id ? <span className="small muted">Generating replies…</span> : null}
+              {(suggestions[m.id] ?? fallbackFor(m.title)).map((p) => (
                 <button
                   key={p}
                   className="btn btn-sm"
-                  disabled={busy !== null}
+                  disabled={busy !== null || loadingId === m.id}
                   onClick={() => void sendReply(m.id, p)}
                 >
                   {busy === "mail" ? "Sending…" : p}
