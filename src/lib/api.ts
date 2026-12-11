@@ -128,6 +128,11 @@ export const api = {
         termDays,
       },
     ),
+  buyProperty: (propertyId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/buy", {
+      playerKey: getPlayerKey(),
+      propertyId,
+    }),
   repayLoan: (loanId: string) =>
     request<{ message: string; state: GameState }>(`/api/loans/${encodeURIComponent(loanId)}/repay`, {
       playerKey: getPlayerKey(),

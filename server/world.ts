@@ -2361,3 +2361,139 @@ export const VACANCIES: VacancySeed[] = [
 export function pathById(id: string): PathDef | undefined {
   return START_PATHS.find((p) => p.id === id);
 }
+
+// Things the player can buy and own. Houses stop rent, cars cut fares, and
+// businesses pay a monthly income after upkeep.
+export interface PropertyDef {
+  id: string;
+  kind: "house" | "car" | "restaurant" | "school" | "shop" | "transport";
+  name: string;
+  blurb: string;
+  price: number;
+  monthlyIncome: number;
+  monthlyUpkeep: number;
+  location: string;
+}
+
+export const PROPERTY_CATALOGUE: PropertyDef[] = [
+  {
+    id: "prop-garden-flat",
+    kind: "house",
+    name: "Garden flat, New Market Gardens",
+    blurb: "Two bedrooms, a small yard and a short walk to the market. Owning it ends your monthly rent.",
+    price: 2_500_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 25_000,
+    location: "new-market-gardens",
+  },
+  {
+    id: "prop-cedar-terrace",
+    kind: "house",
+    name: "Terrace house, Cedar Heights",
+    blurb: "Gated estate, three bedrooms and a study. A clear step up in address and standing.",
+    price: 7_200_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 60_000,
+    location: "cedar-heights",
+  },
+  {
+    id: "prop-lagoon-duplex",
+    kind: "house",
+    name: "Lagoon-view duplex, Waterfront",
+    blurb: "Four bedrooms and a private view of the lagoon. The address opens doors on its own.",
+    price: 22_000_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 150_000,
+    location: "waterfront",
+  },
+  {
+    id: "prop-city-hatchback",
+    kind: "car",
+    name: "City hatchback",
+    blurb: "Reliable and cheap to run. Cuts every transport fare in half.",
+    price: 1_800_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 15_000,
+    location: "new-market-gardens",
+  },
+  {
+    id: "prop-executive-sedan",
+    kind: "car",
+    name: "Executive sedan",
+    blurb: "A quiet saloon for client meetings. Cuts every transport fare in half.",
+    price: 7_500_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 35_000,
+    location: "cedar-heights",
+  },
+  {
+    id: "prop-chauffeur-suv",
+    kind: "car",
+    name: "Chauffeur-driven SUV",
+    blurb: "Space, privacy and a driver. Cuts every transport fare in half.",
+    price: 16_000_000,
+    monthlyIncome: 0,
+    monthlyUpkeep: 80_000,
+    location: "crown-district",
+  },
+  {
+    id: "prop-market-buka",
+    kind: "restaurant",
+    name: "Mama Nkechi's buka, Market Row",
+    blurb: "A busy lunch counter with a steady queue. Pays a small monthly profit.",
+    price: 3_500_000,
+    monthlyIncome: 210_000,
+    monthlyUpkeep: 90_000,
+    location: "market-row",
+  },
+  {
+    id: "prop-lagoon-grill",
+    kind: "restaurant",
+    name: "Lagoon grill, Waterfront",
+    blurb: "Evening dining with a view. Higher takings, higher running cost.",
+    price: 12_000_000,
+    monthlyIncome: 620_000,
+    monthlyUpkeep: 300_000,
+    location: "waterfront",
+  },
+  {
+    id: "prop-little-steps",
+    kind: "school",
+    name: "Little Steps nursery, Palm Grove",
+    blurb: "A small private nursery with a waiting list. Fees arrive every term.",
+    price: 9_000_000,
+    monthlyIncome: 460_000,
+    monthlyUpkeep: 220_000,
+    location: "palm-grove-estate",
+  },
+  {
+    id: "prop-cedar-academy",
+    kind: "school",
+    name: "Cedar Academy, Cedar Heights",
+    blurb: "A private primary and secondary school. Strong fees, strong upkeep.",
+    price: 25_000_000,
+    monthlyIncome: 1_250_000,
+    monthlyUpkeep: 620_000,
+    location: "cedar-heights",
+  },
+  {
+    id: "prop-market-shop",
+    kind: "shop",
+    name: "Retail shop, Market Row",
+    blurb: "A street-front shop selling daily goods. Simple stock, steady trade.",
+    price: 2_200_000,
+    monthlyIncome: 140_000,
+    monthlyUpkeep: 55_000,
+    location: "market-row",
+  },
+  {
+    id: "prop-logistics-van",
+    kind: "transport",
+    name: "Logistics van and contract",
+    blurb: "One van on a haulage contract. Pays monthly and needs repairs.",
+    price: 4_500_000,
+    monthlyIncome: 260_000,
+    monthlyUpkeep: 110_000,
+    location: "foundry-belt",
+  },
+];

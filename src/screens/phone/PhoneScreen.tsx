@@ -14,6 +14,7 @@ import {
   MessagesApp,
   MyBusinessApp,
   NewsWireApp,
+  PropertyApp,
   TradeDeskApp,
   UniConnectApp,
 } from "./apps";
@@ -31,6 +32,8 @@ function AppBody({ appId }: { appId: string }) {
       return <LinkedWorkApp />;
     case "bank":
       return <BankApp />;
+    case "property":
+      return <PropertyApp />;
     case "newswire":
       return <NewsWireApp />;
     case "calendar":

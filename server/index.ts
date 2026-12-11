@@ -7,6 +7,7 @@ import {
   advanceTime,
   applyToVacancy,
   askForNumber,
+  buyProperty,
   completeWorkTask,
   eatMeal,
   listBusinesses,
@@ -54,6 +55,7 @@ import {
   PERSONALITIES,
   START_PATHS,
   TRANSPORT_ROUTES,
+  PROPERTY_CATALOGUE,
 } from "./world.ts";
 import { PUBLIC_HOLIDAYS } from "./domain.ts";
 
@@ -94,6 +96,7 @@ app.get("/api/config", (_req, res) => {
     gateways: GATEWAYS,
     transportRoutes: TRANSPORT_ROUTES,
     projectTemplates: listProjectTemplates(),
+    properties: PROPERTY_CATALOGUE,
     locationHours: LOCATION_HOURS,
     publicHolidays: [...PUBLIC_HOLIDAYS],
     aiAvailable: aiEnabled,
@@ -159,6 +162,12 @@ app.post("/api/transfer/person", (req, res) => {
 app.post("/api/loans", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = requestLoan(player.id as string, req.body?.amount, req.body?.termDays);
+  res.json(result);
+});
+
+app.post("/api/property/buy", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = buyProperty(player.id as string, req.body?.propertyId);
   res.json(result);
 });
 

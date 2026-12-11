@@ -237,6 +237,31 @@ export interface ProjectTemplate {
   payout: number;
 }
 
+export interface PropertyDef {
+  id: string;
+  kind: "house" | "car" | "restaurant" | "school" | "shop" | "transport";
+  name: string;
+  blurb: string;
+  price: number;
+  monthlyIncome: number;
+  monthlyUpkeep: number;
+  location: string;
+}
+
+export interface PlayerAsset {
+  id: string;
+  property_id: string;
+  kind: string;
+  name: string;
+  price: number;
+  value: number;
+  monthly_income: number;
+  monthly_upkeep: number;
+  status: "owned" | "repossessed" | string;
+  acquired_at: string;
+  note: string | null;
+}
+
 export interface GameConfig {
   city: string;
   currency: string;
@@ -260,6 +285,7 @@ export interface GameConfig {
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
+  properties?: PropertyDef[];
   locationHours?: Record<string, LocationHoursDef>;
   publicHolidays?: string[];
   aiAvailable?: boolean;
@@ -559,12 +585,14 @@ export interface Loan {
   term_days: number;
   disbursed_at: string;
   due_at: string;
-  status: "pending" | "active" | "repaid" | "rejected" | string;
+  status: "pending" | "active" | "overdue" | "repaid" | "rejected" | "defaulted" | string;
   repaid_at: string | null;
   review_at?: string | null;
   decision_note?: string | null;
   score?: number | null;
   salary_income?: number | null;
+  penalty?: number;
+  reminder_flags?: string | null;
 }
 
 export interface Shareholding {
@@ -620,6 +648,7 @@ export interface GameState {
   projects: CompanyProject[];
   worldEvents: WorldEvent[];
   loans: Loan[];
+  assets: PlayerAsset[];
   shareholdings: Shareholding[];
   story?: StoryInfo;
 }

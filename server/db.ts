@@ -379,6 +379,21 @@ ensureColumn("businesses", "expenses", "REAL NOT NULL DEFAULT 0");
 ensureColumn("businesses", "status", "TEXT NOT NULL DEFAULT 'active'");
 
 db.exec(`
+CREATE TABLE IF NOT EXISTS player_assets (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  property_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  price REAL NOT NULL,
+  value REAL NOT NULL,
+  monthly_income REAL NOT NULL DEFAULT 0,
+  monthly_upkeep REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'owned',
+  acquired_at TEXT NOT NULL,
+  note TEXT
+);
+
 CREATE TABLE IF NOT EXISTS loans (
   id TEXT PRIMARY KEY,
   player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -397,6 +412,8 @@ ensureColumn("loans", "review_at", "TEXT");
 ensureColumn("loans", "decision_note", "TEXT");
 ensureColumn("loans", "score", "INTEGER");
 ensureColumn("loans", "salary_income", "REAL");
+ensureColumn("loans", "penalty", "REAL NOT NULL DEFAULT 0");
+ensureColumn("loans", "reminder_flags", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");
@@ -418,6 +435,8 @@ export function resetPlayerData(playerId: string) {
     "relationships",
     "employments",
     "shareholdings",
+    "player_assets",
+    "loans",
     "saves",
     "characters",
   ];

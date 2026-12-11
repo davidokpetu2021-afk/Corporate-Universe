@@ -16,8 +16,9 @@ export function parseMeta(raw: string | null): MessageMeta | null {
   }
 }
 
-// Short lines the player can send next. A small AI call reads the history;
-// the fixed presets stay as the fallback when AI is off or slow.
+// Short lines the player can send next. The fixed presets show first. The AI
+// reads the history only when the player taps New, so a chat turn costs one AI
+// call and not two.
 export function SuggestionChips({
   npcId,
   channel,
@@ -31,46 +32,41 @@ export function SuggestionChips({
   disabled: boolean;
   onPick: (line: string) => void;
 }) {
-  const state = useGameState();
   const { config } = useGame();
   const [lines, setLines] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  // Every new message changes the turn count, which asks for fresh lines.
-  const turn = state.messages.filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === channel).length;
+  const [loaded, setLoaded] = useState(false);
 
-  const load = useCallback(
-    async (refresh: boolean) => {
-      if (!config?.aiAvailable) {
-        setLines([]);
-        return;
-      }
-      setLoading(true);
-      try {
-        const result = await api.suggestions(npcId, channel, refresh);
-        setLines(result.suggestions);
-      } catch {
-        setLines([]);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [npcId, channel, config?.aiAvailable],
-  );
-
+  // A new contact or channel starts again from the plain presets.
   useEffect(() => {
-    load(false);
-  }, [load, turn]);
+    setLines([]);
+    setLoaded(false);
+  }, [npcId, channel]);
 
-  const shown = lines.length > 0 ? lines : presets.slice(0, 3);
+  const load = useCallback(async () => {
+    if (!config?.aiAvailable) return;
+    setLoading(true);
+    try {
+      const result = await api.suggestions(npcId, channel, true);
+      setLines(result.suggestions);
+      setLoaded(true);
+    } catch {
+      setLines([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [npcId, channel, config?.aiAvailable]);
+
+  const shown = loaded && lines.length > 0 ? lines : presets.slice(0, 3);
 
   return (
     <div className="suggest">
       <div className="row between">
-        <span className="section-label">{lines.length > 0 ? "Suggested lines" : "What you could say"}</span>
+        <span className="section-label">{loaded && lines.length > 0 ? "Suggested lines" : "Try one of these"}</span>
         <button
           className="btn btn-sm btn-ghost"
           disabled={disabled || loading || !config?.aiAvailable}
-          onClick={() => load(true)}
+          onClick={() => void load()}
         >
           {loading ? "…" : "New"}
         </button>
@@ -832,11 +828,14 @@ export function BankApp() {
                   {l.status === "pending" ? (
                     <span className="small muted">Under review · decision by {shortDate(l.review_at ?? l.due_at)}</span>
                   ) : (
-                    <span className="small muted">Due {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest</span>
+                    <span className="small muted">
+                      {l.status === "overdue" ? "Overdue" : "Due"} {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest
+                      {l.penalty ? ` · penalty ${naira(l.penalty)}` : ""}
+                    </span>
                   )}
                   {l.decision_note ? <span className="small muted">{l.decision_note}</span> : null}
                 </div>
-                {l.status === "active" ? (
+                {l.status === "active" || l.status === "overdue" ? (
                   <button className="btn btn-sm" disabled={busy !== null} onClick={() => void repayLoan(l.id)}>
                     {busy === "repay" ? "…" : "Repay"}
                   </button>
@@ -846,6 +845,10 @@ export function BankApp() {
           </div>
         ) : null}
       </Card>
+
+      <Link className="btn btn-block" to="/phone/property">
+        Property and assets
+      </Link>
 
       <span className="section-label">Recent transactions</span>
       <Card>
@@ -861,6 +864,134 @@ export function BankApp() {
           </div>
         ))}
       </Card>
+    </div>
+  );
+}
+
+export function PropertyApp() {
+  const state = useGameState();
+  const { config, buyProperty, busy } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [tab, setTab] = useState<"house" | "car" | "restaurant" | "school" | "shop" | "transport">("house");
+  const properties = config?.properties ?? [];
+  const owned = state.assets.filter((a) => a.status === "owned");
+  const monthlyNet = owned.reduce((sum, a) => sum + a.monthly_income - a.monthly_upkeep, 0);
+  const personal = state.accounts.find((a) => a.kind === "personal");
+
+  const tabs: { id: typeof tab; label: string }[] = [
+    { id: "house", label: "Homes" },
+    { id: "car", label: "Cars" },
+    { id: "restaurant", label: "Food" },
+    { id: "school", label: "Schools" },
+    { id: "shop", label: "Shops" },
+    { id: "transport", label: "Logistics" },
+  ];
+
+  const buy = async (propertyId: string) => {
+    if (busy) return;
+    setNotice(null);
+    const message = await buyProperty(propertyId);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Your assets</span>
+        <span style={{ fontSize: 22, fontWeight: 700 }}>{naira(personal?.balance ?? 0)}</span>
+        <span className="small muted">Personal balance · {owned.length} propert{owned.length === 1 ? "y" : "ies"} owned</span>
+        <div className="row between small" style={{ marginTop: 6 }}>
+          <span className="muted">Monthly net after upkeep</span>
+          <span className="mono">{naira(monthlyNet)}</span>
+        </div>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+
+      {owned.length > 0 ? (
+        <>
+          <span className="section-label">Owned</span>
+          {owned.map((a) => (
+            <Card key={a.id}>
+              <div className="row between">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{a.name}</span>
+                <span className="pill good">{a.kind}</span>
+              </div>
+              <div className="row between small">
+                <span className="muted">Value</span>
+                <span className="mono">{naira(a.value)}</span>
+              </div>
+              <div className="row between small">
+                <span className="muted">Monthly</span>
+                <span className="mono">{naira(a.monthly_income - a.monthly_upkeep)}</span>
+              </div>
+              {a.kind === "house" ? <span className="small muted">You own your home. Rent has stopped.</span> : null}
+              {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
+            </Card>
+          ))}
+        </>
+      ) : (
+        <Empty>You own no property yet. Buy a home, a car or a business below.</Empty>
+      )}
+
+      {state.assets.some((a) => a.status === "repossessed") ? (
+        <>
+          <span className="section-label">Repossessed</span>
+          {state.assets.filter((a) => a.status === "repossessed").map((a) => (
+            <Card key={a.id} className="flat">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{a.name}</span>
+              <span className="small muted">{a.note ?? "Taken by the bank."}</span>
+            </Card>
+          ))}
+        </>
+      ) : null}
+
+      <span className="section-label">For sale</span>
+      <div className="chips">
+        {tabs.map((t) => (
+          <button key={t.id} className={`chip ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <p className="small muted">
+        You pay from your personal account. Houses stop rent, cars halve fares, and businesses pay monthly
+        income after upkeep. A large unpaid loan can lead to seizure.
+      </p>
+      {properties.filter((p) => p.kind === tab).map((p) => {
+        const already = owned.some((a) => a.property_id === p.id);
+        const canAfford = (personal?.balance ?? 0) >= p.price;
+        return (
+          <Card key={p.id}>
+            <div className="row between">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{p.name}</span>
+              <span className="pill">{p.kind}</span>
+            </div>
+            <p className="card-text">{p.blurb}</p>
+            <div className="row between small">
+              <span className="muted">Price</span>
+              <span className="mono">{naira(p.price)}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Monthly upkeep</span>
+              <span className="mono">{naira(p.monthlyUpkeep)}</span>
+            </div>
+            {p.monthlyIncome > 0 ? (
+              <div className="row between small">
+                <span className="muted">Monthly income</span>
+                <span className="mono amount-pos">{naira(p.monthlyIncome)}</span>
+              </div>
+            ) : null}
+            <button
+              className="btn btn-accent btn-block"
+              disabled={busy !== null || already || !canAfford}
+              onClick={() => void buy(p.id)}
+            >
+              {already ? "Owned" : !canAfford ? "Not enough cash" : busy === "property" ? "Buying…" : "Buy"}
+            </button>
+          </Card>
+        );
+      })}
     </div>
   );
 }

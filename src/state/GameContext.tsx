@@ -21,6 +21,7 @@ interface GameContextValue {
   transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
   repayLoan: (loanId: string) => Promise<string | null>;
+  buyProperty: (propertyId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
@@ -243,6 +244,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const buyProperty = useCallback(async (propertyId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.buyProperty(propertyId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The purchase did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const sendMessage = useCallback(
     (npcId: string, body: string, channel?: "phone" | "face_to_face") =>
       wrap("message", async () => (await api.sendMessage(npcId, body, channel)).state),
@@ -428,6 +444,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       transferToPerson,
       requestLoan,
       repayLoan,
+      buyProperty,
       sendMessage,
       askForNumber,
       addContact,
@@ -460,6 +477,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       transferToPerson,
       requestLoan,
       repayLoan,
+      buyProperty,
       sendMessage,
       askForNumber,
       addContact,

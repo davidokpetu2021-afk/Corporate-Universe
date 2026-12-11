@@ -38,6 +38,7 @@ import {
   CIVIC_INSTITUTIONS,
   CORPORATE_LOCATIONS,
   PERSONALITIES,
+  PROPERTY_CATALOGUE,
   START_TIME,
   VACANCIES,
   WORLD_ID,
@@ -1316,6 +1317,7 @@ export function getState(playerId: string) {
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   settlePendingLoans(playerId, save.now as string);
+  serviceLoans(playerId, save.now as string);
   const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
     ...a,
     balance: ledgerBalance(playerId, a.id as string),
@@ -1450,6 +1452,7 @@ export function getState(playerId: string) {
     playerId,
   );
   const loans = many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+  const assets = many("SELECT * FROM player_assets WHERE player_id = ? ORDER BY acquired_at DESC", playerId);
   const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
 
   return {
@@ -1480,6 +1483,7 @@ export function getState(playerId: string) {
     projects,
     worldEvents,
     loans,
+    assets,
     shareholdings,
     story: {
       year: storyYear(save.now as string),
@@ -2151,8 +2155,9 @@ function maybePostNews(playerId: string, now: string) {
 }
 
 function processDay(playerId: string, now: string, i: number) {
-  // Loan reviews land while the player is away too.
+  // Loan reviews and due reminders land while the player is away too.
   settlePendingLoans(playerId, now);
+  serviceLoans(playerId, now);
   const date = new Date(now);
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
   if (!character) return;
@@ -2220,7 +2225,8 @@ function processDay(playerId: string, now: string, i: number) {
 
   if (dayOfMonth === 25) payCompanyPayroll(playerId, now);
 
-  if (personalAccount && dayOfMonth === 1) {
+  // A house the player owns removes the monthly rent.
+  if (personalAccount && dayOfMonth === 1 && !ownsPropertyKind(playerId, "house")) {
     const homeNb = (character.home_neighbourhood as string) || "new-market-gardens";
     const rentInfo = rentForNeighbourhood(homeNb);
     // The storyline changes what a home costs.
@@ -2251,6 +2257,41 @@ function processDay(playerId: string, now: string, i: number) {
         `Monthly rent of ₦${rent.toLocaleString()} for ${rentInfo.name}.`,
         nextRentDate,
         nextRentDate,
+      );
+    }
+  }
+
+  // Property income and upkeep settle once a month.
+  if (personalAccount && dayOfMonth === 5) {
+    const assets = many("SELECT * FROM player_assets WHERE player_id = ? AND status = 'owned'", playerId);
+    if (assets.length > 0) {
+      const income = assets.reduce((sum, a) => sum + Number(a.monthly_income), 0);
+      const upkeep = assets.reduce((sum, a) => sum + Number(a.monthly_upkeep), 0);
+      const net = Math.round(income - upkeep);
+      if (net !== 0) {
+        try {
+          postTransaction({
+            playerId,
+            accountId: personalAccount.id as string,
+            amount: net,
+            type: net > 0 ? "property_income" : "property_cost",
+            description: net > 0 ? "Property income after upkeep" : "Property upkeep",
+            reference: `property-${now.slice(0, 7)}`,
+            timestamp: now,
+            idempotencyKey: `property-${playerId}-${now.slice(0, 7)}`,
+          });
+        } catch {
+          // A failed upkeep charge must not stop the rest of the day.
+        }
+      }
+      notify(
+        playerId,
+        "mail",
+        "Property month",
+        net >= 0
+          ? `Your properties earned ₦${Math.round(income).toLocaleString("en-NG")} and cost ₦${Math.round(upkeep).toLocaleString("en-NG")} in upkeep. Net ₦${net.toLocaleString("en-NG")}.`
+          : `Your properties earned ₦${Math.round(income).toLocaleString("en-NG")} but upkeep was ₦${Math.round(upkeep).toLocaleString("en-NG")}. Net loss ₦${Math.abs(net).toLocaleString("en-NG")}.`,
+        null,
       );
     }
   }
@@ -2405,7 +2446,10 @@ export function visitLocation(playerId: string, locationId: unknown) {
   }
   const character = one("SELECT location_id, energy, hunger FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
-  const fare = transportFare(fromId, location.id, save.now as string);
+  // A car halves the fare. The garage keeps the rest of the cost.
+  const fare = ownsPropertyKind(playerId, "car")
+    ? Math.round(transportFare(fromId, location.id, save.now as string) / 2)
+    : transportFare(fromId, location.id, save.now as string);
   const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (fare > 0 && personalAccount) {
     if (ledgerBalance(playerId, personalAccount.id as string) < fare) {
@@ -3567,8 +3611,8 @@ export function repayLoan(playerId: string, loanId: unknown) {
   if (typeof loanId !== "string") throw new GameError("Choose a loan.");
   const loan = one("SELECT * FROM loans WHERE id = ? AND player_id = ?", loanId, playerId);
   if (!loan) throw new GameError("Loan not found.", 404);
-  if (loan.status !== "active") throw new GameError("This loan is already closed.");
-  const amount = Number(loan.amount) * (1 + Number(loan.interest_rate));
+  if (loan.status !== "active" && loan.status !== "overdue") throw new GameError("This loan is already closed.");
+  const amount = Number(loan.amount) * (1 + Number(loan.interest_rate)) + Number(loan.penalty ?? 0);
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (!account) throw new GameError("No personal account.", 500);
   const balance = ledgerBalance(playerId, account.id as string);
@@ -3592,6 +3636,261 @@ export function repayLoan(playerId: string, loanId: unknown) {
 
 export function listLoans(playerId: string) {
   return many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+}
+
+// ---------------------------------------------------------------------------
+// Loan reminders, late penalties and asset seizure
+// ---------------------------------------------------------------------------
+
+const LOAN_GRACE_DAYS = 3;
+const LARGE_LOAN_AMOUNT = 500_000;
+const LOAN_PENALTY_RATE = 0.15;
+
+function loanTotal(loan: Row): number {
+  return Number(loan.amount) * (1 + Number(loan.interest_rate)) + Number(loan.penalty ?? 0);
+}
+
+function loanMoney(value: number): string {
+  return `₦${Math.round(value).toLocaleString("en-NG")}`;
+}
+
+function addLoanFlag(loan: Row, key: string): void {
+  const flags = String(loan.reminder_flags ?? "")
+    .split(",")
+    .filter(Boolean);
+  if (!flags.includes(key)) flags.push(key);
+  run("UPDATE loans SET reminder_flags = ? WHERE id = ?", flags.join(","), loan.id);
+}
+
+/**
+ * Send due reminders and apply the late penalties. Large loans that stay unpaid
+ * lose the player's assets. Called as the clock moves and on state reads.
+ */
+export function serviceLoans(playerId: string, now: string): void {
+  const loans = many(
+    "SELECT * FROM loans WHERE player_id = ? AND status IN ('active','overdue')",
+    playerId,
+  );
+  for (const loan of loans) {
+    try {
+      const dueMs = Date.parse(String(loan.due_at));
+      const nowMs = Date.parse(now);
+      if (!Number.isFinite(dueMs) || !Number.isFinite(nowMs)) continue;
+      const flags = String(loan.reminder_flags ?? "");
+      const daysLeft = (dueMs - nowMs) / 86400_000;
+      const total = loanTotal(loan);
+
+      if (daysLeft > 0 && daysLeft <= 7 && !flags.includes("due7")) {
+        notify(
+          playerId,
+          "mail",
+          "Loan due in 7 days",
+          `Your loan of ${loanMoney(Number(loan.amount))} is due on ${dateLabel(String(loan.due_at))}. Repay ${loanMoney(total)} in the Bank app. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
+          null,
+        );
+        addLoanFlag(loan, "due7");
+      }
+      if (daysLeft > 0 && daysLeft <= 1 && !flags.includes("due1")) {
+        notify(
+          playerId,
+          "mail",
+          "Loan due tomorrow",
+          `Your loan of ${loanMoney(Number(loan.amount))} is due tomorrow, ${dateLabel(String(loan.due_at))}. Repay ${loanMoney(total)} now. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
+          null,
+        );
+        addLoanFlag(loan, "due1");
+      }
+      if (daysLeft <= 0 && loan.status === "active") {
+        run("UPDATE loans SET status = 'overdue' WHERE id = ?", loan.id);
+        notify(
+          playerId,
+          "mail",
+          "Loan overdue - action needed",
+          `Your loan of ${loanMoney(Number(loan.amount))} was due on ${dateLabel(String(loan.due_at))}. You now have ${LOAN_GRACE_DAYS} days to pay ${loanMoney(total)}. After that the bank adds a 15% penalty. A loan of ${loanMoney(LARGE_LOAN_AMOUNT)} or more can lead to seizure of your houses, cars and businesses.`,
+          null,
+        );
+        addLoanFlag(loan, "due");
+        continue;
+      }
+      if (nowMs < dueMs + LOAN_GRACE_DAYS * 86400_000) continue;
+
+      // The grace period is over. Charge the penalty once.
+      let penalty = Number(loan.penalty ?? 0);
+      if (!flags.includes("penalty")) {
+        penalty = Math.round(loanTotal(loan) * LOAN_PENALTY_RATE);
+        run("UPDATE loans SET penalty = ? WHERE id = ?", penalty, loan.id);
+        notify(
+          playerId,
+          "mail",
+          "Late payment penalty",
+          `A 15% penalty of ${loanMoney(penalty)} was added to your loan. Outstanding balance: ${loanMoney(loanTotal({ ...loan, penalty }))}.`,
+          null,
+        );
+        addLoanFlag(loan, "penalty");
+      }
+
+      let debt = loanTotal({ ...loan, penalty });
+      const seized: string[] = [];
+      if (Number(loan.amount) >= LARGE_LOAN_AMOUNT) {
+        const assets = many(
+          "SELECT * FROM player_assets WHERE player_id = ? AND status = 'owned' ORDER BY value DESC",
+          playerId,
+        );
+        for (const asset of assets) {
+          if (debt <= 0) break;
+          const value = Number(asset.value);
+          run(
+            "UPDATE player_assets SET status = 'repossessed', note = ? WHERE id = ?",
+            `Seized by the bank to settle a defaulted loan of ${loanMoney(Number(loan.amount))}.`,
+            asset.id,
+          );
+          seized.push(`${asset.name} (${loanMoney(value)})`);
+          debt = Math.max(0, debt - value);
+        }
+      }
+
+      // Then take what cash the personal account holds.
+      if (debt > 0) {
+        const account = one(
+          "SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'",
+          playerId,
+        );
+        if (account) {
+          const balance = ledgerBalance(playerId, account.id as string);
+          const take = Math.min(balance, debt);
+          if (take > 0) {
+            postTransaction({
+              playerId,
+              accountId: account.id as string,
+              amount: -take,
+              type: "loan_recovery",
+              description: "Loan recovery - defaulted loan",
+              reference: `recover-${String(loan.id).slice(0, 8)}`,
+              timestamp: now,
+            });
+            debt -= take;
+          }
+        }
+      }
+
+      const settled = debt <= 0;
+      const note = settled
+        ? seized.length > 0
+          ? `Loan settled after the bank seized: ${seized.join(", ")}.`
+          : "Loan settled from your personal account after the due date."
+        : `Loan defaulted. The bank took what it could. ${loanMoney(debt)} is still unpaid and your credit is frozen.`;
+      run(
+        "UPDATE loans SET status = ?, decision_note = ?, repaid_at = ? WHERE id = ?",
+        settled ? "settled" : "defaulted",
+        note,
+        settled ? now : null,
+        loan.id,
+      );
+      if (!settled) {
+        run(
+          "UPDATE ledger_accounts SET credit_limit = 0 WHERE player_id = ? AND kind = 'personal'",
+          playerId,
+        );
+      }
+      notify(
+        playerId,
+        "mail",
+        settled ? "Loan settled after default" : "Loan defaulted - serious penalty",
+        seized.length > 0
+          ? `${note} Repossessed: ${seized.join(", ")}.`
+          : note,
+        null,
+      );
+    } catch (error) {
+      console.error("Loan service failed:", error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Property and asset acquisition
+// ---------------------------------------------------------------------------
+
+function ownsPropertyKind(playerId: string, kind: string): boolean {
+  return Boolean(
+    one(
+      "SELECT id FROM player_assets WHERE player_id = ? AND kind = ? AND status = 'owned' LIMIT 1",
+      playerId,
+      kind,
+    ),
+  );
+}
+
+export function buyProperty(playerId: string, propertyId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof propertyId !== "string") throw new GameError("Choose a property.");
+  const def = PROPERTY_CATALOGUE.find((p) => p.id === propertyId);
+  if (!def) throw new GameError("That property is not for sale.", 404);
+  const existing = one(
+    "SELECT id FROM player_assets WHERE player_id = ? AND property_id = ? AND status = 'owned'",
+    playerId,
+    def.id,
+  );
+  if (existing) throw new GameError("You already own this property.");
+  const account = one(
+    "SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'",
+    playerId,
+  );
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < def.price) {
+    throw new GameError(
+      `You need ${loanMoney(def.price)}. Your personal balance is ${loanMoney(balance)}.`,
+    );
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -def.price,
+    type: "property_purchase",
+    description: `Bought ${def.name}`,
+    reference: `prop-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    `INSERT INTO player_assets (id, player_id, property_id, kind, name, price, value, monthly_income, monthly_upkeep, status, acquired_at, note)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'owned', ?, NULL)`,
+    randomUUID(),
+    playerId,
+    def.id,
+    def.kind,
+    def.name,
+    def.price,
+    def.price,
+    def.monthlyIncome,
+    def.monthlyUpkeep,
+    now,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "property.bought",
+    { propertyId: def.id, name: def.name, kind: def.kind, price: def.price },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Property acquired - ${def.name}`,
+    `${loanMoney(def.price)} paid. ${
+      def.kind === "house"
+        ? "Your monthly rent has stopped."
+        : def.kind === "car"
+          ? "Every transport fare is now half price."
+          : `The property pays about ${loanMoney(def.monthlyIncome - def.monthlyUpkeep)} a month after upkeep.`
+    } Keep up with loan repayment: a large default can cost you this asset.`,
+    eventId,
+  );
+  return {
+    message: `${def.name} is now yours for ${loanMoney(def.price)}.`,
+    state: getState(playerId),
+  };
 }
 
 export function scheduleNpcInitiatedMessages(playerId: string, now: string): void {
