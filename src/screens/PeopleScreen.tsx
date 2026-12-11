@@ -22,7 +22,7 @@ export default function PeopleScreen() {
     <div className="page">
       <PageHead title="People" />
 
-      {state.relationships.map((p) => {
+      {state.relationships.filter((p) => !p.extra).map((p) => {
         const expanded = open === p.npc_id;
         const here = p.current_location === state.character.location_id;
         const placeName = config?.locations.find((l) => l.id === p.current_location)?.name ?? p.current_location;

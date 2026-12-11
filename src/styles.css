@@ -609,12 +609,53 @@ p {
 }
 
 .phone-status {
+  display: none;
+}
+
+.phone-appbar {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  font-size: 11.5px;
-  color: var(--muted);
-  padding: 0 4px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+}
+
+.phone-appbar-glyph {
+  font-size: 22px;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+}
+
+.phone-appbar-name {
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+}
+
+.phone-nav {
+  display: flex;
+  justify-content: space-around;
+  align-items: center;
+  padding: 6px 4px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(20,20,26,0.6), rgba(10,10,14,0.9));
+}
+
+.phone-nav button {
+  background: linear-gradient(150deg, #2a2a34, #1a1a22);
+  border: 1px solid var(--line);
+  color: var(--text);
+  width: 44px;
+  height: 34px;
+  border-radius: 12px;
+  font-size: 18px;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+}
+
+.phone-nav button:active {
+  transform: scale(0.96);
 }
 
 .app-grid {
@@ -1141,8 +1182,16 @@ p {
 }
 
 .wa-ticks {
-  color: #53bdeb;
   letter-spacing: -1px;
+  margin-left: 4px;
+}
+
+.wa-ticks.blue {
+  color: #53bdeb;
+}
+
+.wa-ticks.grey {
+  color: #8a8a95;
 }
 
 .wa-composer {

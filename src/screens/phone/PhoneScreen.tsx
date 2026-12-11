@@ -84,12 +84,6 @@ export default function PhoneScreen() {
   return (
     <div className="page">
       <div className={npcId && appId === "messages" ? "phone chat-mode" : "phone"}>
-        <div className="phone-status">
-          <span>{clock(liveNow ?? state.save.now)}</span>
-          <span>{state.weather.current.icon} Lekota</span>
-          <span>◉ 84%</span>
-        </div>
-
         <div className="phone-body">
           {!app ? (
             <div className="vivo-home">
@@ -162,12 +156,10 @@ export default function PhoneScreen() {
             </div>
           ) : (
             <>
-              <div className="row between">
-                <button className="back-link" onClick={() => navigate("/phone")}>
-                  ← Phone
-                </button>
-                <span style={{ fontWeight: 650 }}>{app.name}</span>
-                <span className={`pill ${app.status === "live" ? "good" : ""}`}>
+              <div className="phone-appbar" style={{ background: `linear-gradient(135deg, ${app.color}, ${app.color2 ?? app.color})` }}>
+                <span className="phone-appbar-glyph" aria-hidden>{app.glyph}</span>
+                <span className="phone-appbar-name">{app.name}</span>
+                <span className={`pill ${app.status === "live" ? "good" : ""}`} style={{ marginLeft: "auto", background: "rgba(255,255,255,0.2)", color: "#fff", border: "none" }}>
                   {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
                 </span>
               </div>
@@ -181,6 +173,15 @@ export default function PhoneScreen() {
               )}
             </>
           )}
+        </div>
+
+        <div className="phone-nav">
+          <button type="button" onClick={() => navigate("/phone")} aria-label="Home">
+            🏠
+          </button>
+          <button type="button" onClick={() => navigate(-1)} aria-label="Back">
+            ◀
+          </button>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { Avatar, Card, Empty } from "../../components/Bits";
 import { api } from "../../lib/api";
@@ -212,9 +212,9 @@ export function MessagesApp() {
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, config, refresh } = useGame();
-  const navigate = useNavigate();
+  const { sendMessage, busy, error, refresh } = useGame();
   const [draft, setDraft] = useState("");
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
@@ -261,6 +261,7 @@ export function MessageThread() {
     const text = draft.trim();
     if (!text || busy) return;
     setDraft("");
+    setSuggestOpen(false);
     await sendMessage(rel.npc_id, text);
     scrollDown();
   };
@@ -274,9 +275,6 @@ export function MessageThread() {
   return (
     <div className="col thread wa-thread" style={{ gap: 0 }}>
       <div className="wa-header">
-        <button className="wa-back" onClick={() => navigate("/phone/messages")} aria-label="Back to messages">
-          ←
-        </button>
         <Avatar name={rel.name} />
         <div className="wa-header-info grow col">
           <span className="wa-name">{rel.name}</span>
@@ -306,46 +304,45 @@ export function MessageThread() {
                   Suggested next step: {meta.proposedAction.label}
                 </span>
               ) : null}
-              {meta?.fallback && config?.aiAvailable ? (
-                <span className="small" style={{ display: "block", marginTop: 4, color: "var(--muted-2)" }}>
-                  Scripted reply · AI was not available
-                </span>
-              ) : null}
-              {(meta as (MessageMeta & { delayed?: boolean }) | null)?.delayed ? (
-                <span className="small" style={{ display: "block", marginTop: 4, color: "var(--muted-2)" }}>
-                  Late reply · network or a busy day
-                </span>
-              ) : null}
               <span className="wa-time">
                 {clock(m.created_at)}
-                {m.sender === "player" ? <span className="wa-ticks"> ✓✓</span> : null}
+                {m.sender === "player" ? (() => {
+                  const msgTime = Date.parse(m.created_at);
+                  const seen = thread.some(
+                    (x) => x.sender === "npc" && Date.parse(x.created_at) > msgTime,
+                  );
+                  if (seen) return <span className="wa-ticks blue">✓✓</span>;
+                  if (!rel.online) return <span className="wa-ticks grey">✓</span>;
+                  return <span className="wa-ticks grey">✓✓</span>;
+                })() : null}
               </span>
             </div>
           );
         })}
-        {thread.length > 0 && thread[thread.length - 1].sender === "player" ? (
-          <span className="small muted wa-waiting">
-            Unanswered · the line keeps trying. Network or a busy day may hold the reply.
-          </span>
-        ) : null}
         <div ref={endRef} />
       </div>
 
       {error ? <div className="banner bad">{error}</div> : null}
 
-      <SuggestionChips
-        npcId={rel.npc_id}
-        channel="phone"
-        presets={presets}
-        disabled={busy !== null}
-        onPick={(line) => void sendLine(line)}
-      />
+      {suggestOpen ? (
+        <SuggestionChips
+          npcId={rel.npc_id}
+          channel="phone"
+          presets={presets}
+          disabled={busy !== null}
+          onPick={(line) => {
+            setSuggestOpen(false);
+            void sendLine(line);
+          }}
+        />
+      ) : null}
 
       <div className="wa-composer composer">
         <button className="wa-attach" aria-label="Attach" type="button">📎</button>
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onFocus={() => setSuggestOpen(true)}
           placeholder="Message…"
           maxLength={500}
           onKeyDown={(e) => {
@@ -369,7 +366,6 @@ export function ApplicationDetail() {
   const { applicationId } = useParams();
   const state = useGameState();
   const { submitInterview, respondToOffer, advanceTime, busy, error } = useGame();
-  const navigate = useNavigate();
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<"accept" | "decline" | null>(null);
@@ -411,10 +407,6 @@ export function ApplicationDetail() {
 
   return (
     <div className="col" style={{ gap: 10 }}>
-      <button className="back-link" onClick={() => navigate("/phone/linkedwork")}>
-        ← LinkedWork
-      </button>
-
       <Card>
         <div className="row between">
           <div className="col">

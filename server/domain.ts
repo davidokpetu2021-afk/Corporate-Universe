@@ -2325,6 +2325,30 @@ function activeEmployment(playerId: string): Row | undefined {
   );
 }
 
+/** Apply a salary fine. percent is a percent of monthly salary (e.g. 0.5 = 0.5%). */
+function applySalaryFine(playerId: string, percent: number, reason: string, when: string) {
+  const employment = activeEmployment(playerId);
+  if (!employment) return;
+  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personalAccount) return;
+  const fine = Math.round((Number(employment.salary) * percent) / 100);
+  if (fine <= 0) return;
+  try {
+    postTransaction({
+      playerId,
+      accountId: personalAccount.id as string,
+      amount: -fine,
+      type: "salary_fine",
+      description: `Salary fine - ${reason}`,
+      reference: `fine-${randomUUID().slice(0, 8)}`,
+      timestamp: when,
+    });
+    notify(playerId, "bank", "Salary deduction", `₦${fine.toLocaleString("en-NG")} deducted: ${reason}.`, null);
+  } catch {
+    // The fine must not stop the action that triggered it.
+  }
+}
+
 function openTaskCount(playerId: string): number {
   const row = one("SELECT COUNT(*) AS n FROM work_tasks WHERE player_id = ? AND status = 'open'", playerId);
   return Number(row?.n ?? 0);
@@ -2387,6 +2411,7 @@ function markMissedTasks(playerId: string, now: string) {
     );
   }
   for (const task of overdue) {
+    applySalaryFine(playerId, 0.2, `Task missed - ${task.title}`, now);
     run("UPDATE work_tasks SET status = 'missed' WHERE id = ?", task.id);
     const eventId = recordEvent(
       playerId,
@@ -2486,6 +2511,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     }
   }
 
+  if (!success) applySalaryFine(playerId, 0.2, `Task not completed in time - ${task.title}`, stamp);
   const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
   const note = success
     ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}.`
@@ -3232,6 +3258,19 @@ export function visitLocation(playerId: string, locationId: unknown) {
   }
   const character = one("SELECT location_id, energy, hunger FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
+  const employment = activeEmployment(playerId);
+  const company = employment ? one("SELECT headquarters FROM companies WHERE id = ?", employment.company_id) : null;
+  const workLocation = (company?.headquarters as string) ?? null;
+  const hour = new Date(save.now as string).getUTCHours();
+  // Leaving the workplace during work hours costs a fine.
+  if (employment && workLocation && fromId === workLocation && hour >= 8 && hour < 17 && location.id !== workLocation) {
+    applySalaryFine(playerId, 0.5, "Left work during work hours", save.now as string);
+  }
+  // Arriving late to work costs a fine per hour late.
+  if (employment && workLocation && location.id === workLocation && hour > 8) {
+    const lateHours = Math.min(9, hour - 8);
+    if (lateHours > 0) applySalaryFine(playerId, 0.05 * lateHours, `Late to work by ${lateHours} hour${lateHours === 1 ? "" : "s"}`, save.now as string);
+  }
   // A car halves the fare. The garage keeps the rest of the cost.
   const fare = ownsPropertyKind(playerId, "car")
     ? Math.round(transportFare(fromId, location.id, save.now as string) / 2)
@@ -4933,6 +4972,9 @@ export function buyProperty(playerId: string, propertyId: unknown) {
     def.monthlyUpkeep,
     now,
   );
+  if (def.kind === "house") {
+    run("UPDATE characters SET home_neighbourhood = ? WHERE player_id = ?", def.location, playerId);
+  }
   const eventId = recordEvent(
     playerId,
     "property.bought",
