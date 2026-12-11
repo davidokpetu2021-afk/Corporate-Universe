@@ -577,7 +577,7 @@ p {
 /* ---------- phone ---------- */
 
 .phone {
-  border-radius: 26px;
+  border-radius: 30px;
   border: 1px solid var(--line);
   background:
     radial-gradient(520px 280px at 50% -10%, rgba(78, 205, 196, 0.12), transparent 70%),
@@ -586,10 +586,12 @@ p {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  height: min(780px, calc(100dvh - 190px));
-  min-height: 420px;
+  width: min(420px, 100%);
+  margin: 0 auto;
+  height: min(760px, calc(100dvh - 170px));
+  min-height: 520px;
   overflow: hidden;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(78, 205, 196, 0.06);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(78, 205, 196, 0.08);
 }
 
 .phone-body {
@@ -624,7 +626,7 @@ p {
 
 .phone-appbar-glyph {
   font-size: 22px;
-  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+  filter: grayscale(1) brightness(1.6) drop-shadow(0 2px 4px rgba(0,0,0,0.3));
 }
 
 .phone-appbar-name {
@@ -635,9 +637,10 @@ p {
 
 .phone-nav {
   display: flex;
-  justify-content: space-around;
+  justify-content: center;
   align-items: center;
-  padding: 6px 4px;
+  gap: 18px;
+  padding: 8px 4px;
   border-top: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(20,20,26,0.6), rgba(10,10,14,0.9));
 }
@@ -645,14 +648,17 @@ p {
 .phone-nav button {
   background: linear-gradient(150deg, #2a2a34, #1a1a22);
   border: 1px solid var(--line);
-  color: var(--text);
-  width: 44px;
-  height: 34px;
+  color: #fff;
+  width: 46px;
+  height: 36px;
   border-radius: 12px;
-  font-size: 18px;
+  font-size: 20px;
   cursor: pointer;
   box-shadow: 0 4px 10px rgba(0,0,0,0.35);
 }
+
+.phone-nav-home { order: 1; }
+.phone-nav-back { order: 2; }
 
 .phone-nav button:active {
   transform: scale(0.96);
@@ -1592,6 +1598,8 @@ p {
   font-size: 23px;
   line-height: 1;
   transition: transform 0.1s ease;
+  filter: grayscale(1) brightness(1.9);
+  color: #fff;
 }
 
 .app-tile.vivo-tile .name {

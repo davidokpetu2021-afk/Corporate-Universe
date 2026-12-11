@@ -969,6 +969,13 @@ export function notify(playerId: string, app: string, title: string, body: strin
   return id;
 }
 
+export function complainToHr(playerId: string): { message: string; state: ReturnType<typeof getState> } {
+  const employment = one("SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('active','probation')", playerId);
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  notify(playerId, "mail", "HR complaint received", "Your complaint was logged. HR will review it against your performance record and reply.", null);
+  return { message: "Complaint sent to HR. A reply will follow.", state: getState(playerId) };
+}
+
 export function recordEvent(
   playerId: string,
   type: string,
@@ -2541,6 +2548,21 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   };
 }
 
+function promotionLadderFor(department: string): string[] {
+  const d = String(department || "").toLowerCase();
+  if (/bank|finance|credit|account|audit/.test(d))
+    return ["Graduate Trainee", "Analyst", "Senior Analyst", "Finance Manager", "Head of Finance", "CFO"];
+  if (/tech|product|data|software|it/.test(d))
+    return ["Graduate Trainee", "Junior Developer", "Developer", "Senior Developer", "Lead Engineer", "Engineering Manager", "Head of Engineering", "CTO"];
+  if (/operation|logistics|dispatch|warehouse/.test(d))
+    return ["Trainee", "Operator", "Supervisor", "Operations Manager", "Head of Operations", "COO"];
+  if (/commercial|retail|category|sales|market/.test(d))
+    return ["Assistant", "Category Analyst", "Category Manager", "Head of Commercial", "Commercial Director"];
+  if (/corporate banking/.test(d))
+    return ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
+  return ["Intern / Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director", "CEO"];
+}
+
 function maybeRunReview(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
@@ -2568,8 +2590,8 @@ function maybeRunReview(playerId: string, now: string) {
     note = `Probation review scored ${score}. Probation continues. Clear your open tasks before the next review.`;
     run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
   } else if (score >= 75) {
-    const PROMOTION_LADDER = ["Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
-    const currentIdx = PROMOTION_LADDER.indexOf(String(employment.role));
+    const PROMOTION_LADDER = promotionLadderFor(String(employment.department));
+    const currentIdx = PROMOTION_LADDER.findIndex((r) => r === String(employment.role) || String(employment.role).includes(r));
     const nextRole = currentIdx >= 0 && currentIdx < PROMOTION_LADDER.length - 1 ? PROMOTION_LADDER[currentIdx + 1] : null;
     const promoted = Boolean(nextRole) && score >= 85 && performance >= 70;
     const newRole = promoted ? (nextRole as string) : String(employment.role);

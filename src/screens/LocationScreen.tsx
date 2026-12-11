@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
+import { WorkTasks } from "../components/Work";
 import { naira } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
 
 export default function LocationScreen() {
   const { locationId } = useParams();
-  const { config, visit, purchase, busy, error } = useGame();
+  const { config, visit, purchase, busy, error, complainToHr } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<string | null>(null);
@@ -60,25 +61,43 @@ export default function LocationScreen() {
       {error ? <div className="banner bad">{error}</div> : null}
 
       <Card>
-        <span className="section-label">Available actions</span>
-        {location.actions.map((action) => (
-          <div key={action.id} className="row between" style={{ gap: 10 }}>
-            <div className="col grow">
-              <span style={{ fontWeight: 600, fontSize: 13.5 }}>{action.name}</span>
-              <span className="small muted">{action.detail}</span>
-            </div>
+        <div className="row between">
+          <span className="section-label">Available actions</span>
+          {state.character.location_id !== location.id ? (
             <button
-              className="btn btn-sm"
+              className="btn btn-sm btn-accent"
               disabled={busy !== null}
               onClick={async () => {
                 const result = await visit(location.id);
                 setSummary(result);
               }}
             >
-              Go
+              Travel here
             </button>
-          </div>
-        ))}
+          ) : null}
+        </div>
+        {state.character.location_id !== location.id ? (
+          <p className="card-text">Travel here first. Actions only work on site.</p>
+        ) : (
+          location.actions.map((action) => (
+            <div key={action.id} className="row between" style={{ gap: 10 }}>
+              <div className="col grow">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>{action.name}</span>
+                <span className="small muted">{action.detail}</span>
+              </div>
+              <button
+                className="btn btn-sm"
+                disabled={busy !== null}
+                onClick={async () => {
+                  const result = await visit(location.id);
+                  setSummary(result);
+                }}
+              >
+                Go
+              </button>
+            </div>
+          ))
+        )}
       </Card>
 
       <Card>
@@ -136,6 +155,19 @@ export default function LocationScreen() {
               </span>
             </div>
           ))}
+        </Card>
+      ) : null}
+
+      {state.employment && state.character.location_id === location.id && state.employment.company_location === location.id ? (
+        <Card>
+          <span className="section-label">My desk</span>
+          <p className="small muted">Tasks, meetings and reviews for your role. Complain to HR from here.</p>
+          <WorkTasks compact />
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void complainToHr()}>
+              Complain to HR
+            </button>
+          </div>
         </Card>
       ) : null}
 

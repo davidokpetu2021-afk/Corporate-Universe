@@ -106,6 +106,7 @@ export const api = {
     }),
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
+  complainToHr: () => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey() }),
   transfer: (fromAccountId: string, toAccountId: string, amount: number) =>
     request<{ message: string; state: GameState }>("/api/transfer", {
       playerKey: getPlayerKey(),

@@ -35,6 +35,7 @@ import {
   tradeShares,
   buyMatchTicket,
   retryPendingReplies,
+  complainToHr,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
 import { one, run } from "./domain.ts";
@@ -199,6 +200,11 @@ app.post("/api/loans/:id/repay", (req, res) => {
 app.post("/api/bills/:id/pay", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(payBill(player.id as string, req.params.id));
+});
+
+app.post("/api/hr/complain", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(complainToHr(player.id as string));
 });
 
 app.post("/api/trade", (req, res) => {

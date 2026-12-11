@@ -5,24 +5,25 @@ import { naira, shortDate } from "../lib/format";
 import { ATTRIBUTES } from "../types";
 import { WorkTasks } from "../components/Work";
 
-const LADDER = [
-  "Intern / Trainee",
-  "Junior Officer",
-  "Officer",
-  "Senior Officer",
-  "Assistant Manager",
-  "Manager",
-  "Senior Manager",
-  "General Manager",
-  "Director",
-  "Executive Director",
-  "CEO",
-];
+const LADDERS: Record<string, string[]> = {
+  "Corporate Banking": ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"],
+  Technology: ["Graduate Trainee", "Junior Developer", "Developer", "Senior Developer", "Lead Engineer", "Engineering Manager", "Head of Engineering", "CTO"],
+  Operations: ["Trainee", "Operator", "Supervisor", "Operations Manager", "Head of Operations", "COO"],
+  Commercial: ["Assistant", "Category Analyst", "Category Manager", "Head of Commercial", "Commercial Director"],
+  Finance: ["Graduate Trainee", "Analyst", "Senior Analyst", "Finance Manager", "Head of Finance", "CFO"],
+};
+const DEFAULT_LADDER = ["Intern / Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director", "CEO"];
+
+function ladderFor(department?: string): string[] {
+  if (department && LADDERS[department]) return LADDERS[department];
+  return DEFAULT_LADDER;
+}
 
 export default function CareerScreen() {
   const state = useGameState();
   const employment = state.employment;
-  const currentIndex = employment ? LADDER.findIndex((r) => employment.role.includes(r)) : -1;
+  const LADDER = ladderFor(employment?.department);
+  const currentIndex = employment ? LADDER.findIndex((r) => employment.role.includes(r) || r.includes(employment.role)) : -1;
   const applications = state.applications;
 
   return (

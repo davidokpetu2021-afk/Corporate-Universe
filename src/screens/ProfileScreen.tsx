@@ -61,6 +61,25 @@ export default function ProfileScreen() {
         </div>
       </Card>
 
+      <span className="section-label">Skills</span>
+      <Card>
+        {state.skills.length === 0 ? (
+          <p className="small muted">No skills yet. Take on work tasks to build them.</p>
+        ) : (
+          <div className="col" style={{ gap: 8 }}>
+            {state.skills.map((s) => (
+              <div key={s.skill} className="row between small">
+                <span className="muted">{s.label}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <span className="mono">{s.level}</span>
+                  <span className="pill">{s.uses} uses</span>
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
       <span className="section-label">Conversation models</span>
       <Card>
         <div className="row between small">

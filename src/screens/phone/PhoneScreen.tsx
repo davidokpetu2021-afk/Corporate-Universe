@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { appById, PHONE_APPS } from "./appMeta";
@@ -65,10 +66,16 @@ function AppBody({ appId }: { appId: string }) {
 export default function PhoneScreen() {
   const { appId: appParam, npcId, applicationId } = useParams();
   const state = useGameState();
-  const { liveNow } = useGame();
+  const { liveNow, markRead } = useGame();
   const navigate = useNavigate();
   const appId = appParam ?? (npcId ? "messages" : applicationId ? "linkedwork" : undefined);
   const app = appId ? appById(appId) : null;
+
+  useEffect(() => {
+    if (!app) return;
+    const unread = state.notifications.filter((n) => !n.read && n.app === app.id);
+    unread.forEach((n) => void markRead(n.id));
+  }, [app?.id]);
 
   const badges: Record<string, number> = {
     mail: state.notifications.filter((n) => !n.read && n.app === "mail").length,
@@ -176,11 +183,11 @@ export default function PhoneScreen() {
         </div>
 
         <div className="phone-nav">
-          <button type="button" onClick={() => navigate("/phone")} aria-label="Home">
-            🏠
+          <button type="button" className="phone-nav-home" onClick={() => navigate("/phone")} aria-label="Home">
+            ⌂
           </button>
-          <button type="button" onClick={() => navigate(-1)} aria-label="Back">
-            ◀
+          <button type="button" className="phone-nav-back" onClick={() => navigate(-1)} aria-label="Back">
+            ←
           </button>
         </div>
       </div>
