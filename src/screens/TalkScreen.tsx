@@ -11,6 +11,7 @@ export default function TalkScreen() {
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const [numberLine, setNumberLine] = useState<string | null>(null);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
@@ -57,7 +58,7 @@ export default function TalkScreen() {
       <button className="back-link" onClick={() => navigate("/people")}>
         ← People
       </button>
-      <Card className="thread-head">
+      <Card className="thread-head talk-head">
         <div className="row" style={{ gap: 10 }}>
           <Avatar name={rel.name} />
           <div className="grow col">
@@ -67,29 +68,55 @@ export default function TalkScreen() {
               {rel.company_name ? ` · ${rel.company_name}` : ""}
             </span>
           </div>
-          <span className="pill">{rel.trust > 50 ? "warm" : "guarded"}</span>
+          <span className={`pill ${rel.online ? (rel.busy ? "" : "good") : ""}`}>
+            {rel.online ? (rel.busy ? "Busy" : "Online") : "Asleep"}
+          </span>
         </div>
-        <div className="row" style={{ gap: 8 }}>
-          <Meter label="Trust" value={rel.trust} />
-          <Meter label="Respect" value={rel.respect} />
+        <div className="row between" style={{ marginTop: 6 }}>
+          <span className="small muted">
+            Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
+          </span>
+          <button
+            className="btn btn-sm btn-ghost about-toggle"
+            aria-expanded={aboutOpen}
+            onClick={() => setAboutOpen((v) => !v)}
+          >
+            {aboutOpen ? "Hide about" : "About"}
+          </button>
         </div>
-        <p className="small muted scope">{rel.knowledge_scope}</p>
-        <span className="small" style={{ color: "var(--muted-2)" }}>
-          {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "AI unavailable · chat stays quiet"}
-        </span>
-        <div className="row between small" style={{ marginTop: 6 }}>
-          <span className="muted">Phone</span>
-          {rel.phone ? (
-            <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
-          ) : rel.can_talk ? (
-            <button className="btn btn-sm" disabled={busy !== null} onClick={() => void ask()}>
-              Ask for their number
-            </button>
-          ) : (
-            <span className="muted">private line</span>
-          )}
-        </div>
-        <span className="small muted">Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}</span>
+
+        {aboutOpen ? (
+          <div className="col about-panel" style={{ gap: 8 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <Meter label="Trust" value={rel.trust} />
+              <Meter label="Respect" value={rel.respect} />
+            </div>
+            <p className="small muted scope">{rel.knowledge_scope}</p>
+            <span className="small muted">
+              {rel.online_label ?? (rel.online ? "Online" : "Offline")}
+              {rel.next_online && !rel.online ? ` · back ${new Date(rel.next_online).toISOString().slice(11, 16)}` : ""}
+            </span>
+            <div className="row between small">
+              <span className="muted">Phone</span>
+              {rel.phone ? (
+                <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
+              ) : rel.can_talk ? (
+                <button className="btn btn-sm" disabled={busy !== null} onClick={() => void ask()}>
+                  Ask for their number
+                </button>
+              ) : (
+                <span className="muted">private line</span>
+              )}
+            </div>
+            <div className="row between small">
+              <span className="muted">Account</span>
+              <span className="mono">{rel.account_number ?? "—"}</span>
+            </div>
+            <span className="small" style={{ color: "var(--muted-2)" }}>
+              {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "Short replies · AI line is busy"}
+            </span>
+          </div>
+        ) : null}
       </Card>
 
       {numberLine ? <div className="banner">{numberLine}</div> : null}
@@ -114,10 +141,18 @@ export default function TalkScreen() {
             </div>
           );
         })}
+        {thread.length > 0 && thread[thread.length - 1].sender === "player" ? (
+          <span className="small muted">Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}</span>
+        ) : null}
         <div ref={endRef} />
       </div>
 
       {error ? <div className="banner bad">{error}</div> : null}
+      {rel.online === false ? (
+        <div className="banner">
+          {rel.name.split(" ")[0]} has gone to bed. You can still send a phone message; the reply comes after they wake.
+        </div>
+      ) : null}
 
       <SuggestionChips
         npcId={rel.npc_id}
@@ -131,13 +166,17 @@ export default function TalkScreen() {
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Speak…"
+          placeholder={rel.online === false ? "They are asleep…" : "Speak…"}
           maxLength={500}
           onKeyDown={(e) => {
             if (e.key === "Enter") void send();
           }}
         />
-        <button className="btn btn-accent btn-sm" onClick={send} disabled={busy !== null || draft.trim().length === 0}>
+        <button
+          className="btn btn-accent btn-sm"
+          onClick={send}
+          disabled={busy !== null || draft.trim().length === 0 || rel.online === false}
+        >
           {busy === "message" ? "…" : "Send"}
         </button>
       </div>

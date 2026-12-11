@@ -24,6 +24,7 @@ import {
   submitInterview,
   togglePostLike,
   transferFunds,
+  transferToPerson,
   requestLoan,
   repayLoan,
   visitLocation,
@@ -146,6 +147,12 @@ app.post("/api/purchase", (req, res) => {
 app.post("/api/transfer", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = transferFunds(player.id as string, req.body?.fromAccountId, req.body?.toAccountId, req.body?.amount);
+  res.json(result);
+});
+
+app.post("/api/transfer/person", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = transferToPerson(player.id as string, req.body?.accountNumber, req.body?.amount);
   res.json(result);
 });
 

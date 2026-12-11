@@ -18,6 +18,7 @@ interface GameContextValue {
   eat: () => Promise<string | null>;
   purchase: (businessId: string, category: string, quantity?: number) => Promise<void>;
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
+  transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
   repayLoan: (loanId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
@@ -187,6 +188,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       const result = await api.transfer(fromAccountId, toAccountId, amount);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The transfer did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const transferToPerson = useCallback(async (accountNumber: string, amount: number) => {
+    setBusy("send");
+    setError(null);
+    try {
+      const result = await api.transferToPerson(accountNumber, amount);
       setState(result.state);
       return result.message;
     } catch (e) {
@@ -409,6 +425,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       eat,
       purchase,
       transfer,
+      transferToPerson,
       requestLoan,
       repayLoan,
       sendMessage,
@@ -440,6 +457,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       eat,
       purchase,
       transfer,
+      transferToPerson,
       requestLoan,
       repayLoan,
       sendMessage,

@@ -113,12 +113,21 @@ export const api = {
       toAccountId,
       amount,
     }),
-  requestLoan: (amount: number, termDays?: number) =>
-    request<{ approved: boolean; message: string; state: GameState }>("/api/loans", {
+  transferToPerson: (accountNumber: string, amount: number) =>
+    request<{ message: string; state: GameState }>("/api/transfer/person", {
       playerKey: getPlayerKey(),
+      accountNumber,
       amount,
-      termDays,
     }),
+  requestLoan: (amount: number, termDays?: number) =>
+    request<{ approved: boolean; pending?: boolean; reviewAt?: string; message: string; state: GameState }>(
+      "/api/loans",
+      {
+        playerKey: getPlayerKey(),
+        amount,
+        termDays,
+      },
+    ),
   repayLoan: (loanId: string) =>
     request<{ message: string; state: GameState }>(`/api/loans/${encodeURIComponent(loanId)}/repay`, {
       playerKey: getPlayerKey(),

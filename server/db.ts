@@ -392,6 +392,15 @@ CREATE TABLE IF NOT EXISTS loans (
 );
 `);
 
+// Loans now wait for a review. People and accounts get their own numbers.
+ensureColumn("loans", "review_at", "TEXT");
+ensureColumn("loans", "decision_note", "TEXT");
+ensureColumn("loans", "score", "INTEGER");
+ensureColumn("loans", "salary_income", "REAL");
+ensureColumn("characters", "birth_year", "INTEGER");
+ensureColumn("ledger_accounts", "account_number", "TEXT");
+ensureColumn("messages", "deliver_at", "TEXT");
+
 export function resetPlayerData(playerId: string) {
   const tables = [
     "messages",

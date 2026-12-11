@@ -1218,78 +1218,209 @@ p {
   color: #e9edef;
 }
 
-/* City map: three rows of districts, like the printed city plan. */
+/* City map: a printed city plan, with blocks, avenues and the lagoon. */
 .city-map {
-  border: 1px solid var(--line, #2a3340);
-  border-radius: 14px;
-  padding: 10px;
-  background: radial-gradient(circle at 50% 0%, #16321f, #0d1a14 70%);
+  border: 1px solid #3a4a3f;
+  border-radius: 8px;
+  padding: 8px;
+  background: #0b1510;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
   overflow: hidden;
+}
+
+.map-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 6px;
+  color: #cfe4d6;
+}
+
+.map-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.map-scale {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #8aa694;
+}
+
+.map-canvas {
+  position: relative;
+  padding: 3px;
+  border: 1px solid #2c3d33;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 26px),
+    #12201a;
 }
 
 .map-grid {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .map-row {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 
 .map-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: flex-end;
-  gap: 2px;
-  min-height: 74px;
-  padding: 8px;
-  border: 2px solid rgba(255, 255, 255, 0.18);
-  border-radius: 10px;
+  gap: 1px;
+  min-height: 72px;
+  padding: 7px;
+  border: 1px solid rgba(0, 0, 0, 0.55);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  border-radius: 2px;
   color: #fff;
   text-align: left;
   cursor: pointer;
-  transition: transform 0.15s ease, border-color 0.15s ease;
+  box-shadow: inset 0 -10px 16px rgba(0, 0, 0, 0.22);
+  transition: filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.map-tile:hover {
+  filter: brightness(1.12);
 }
 
 .map-tile.active {
-  border-color: #ffd34d;
-  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 2px #ffd34d;
+  filter: brightness(1.15);
 }
 
 .map-tile-name {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
 }
 
 .map-tile-count {
-  font-size: 10.5px;
+  font-size: 9.5px;
+  letter-spacing: 0.02em;
   opacity: 0.85;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 
-.map-road {
-  height: 8px;
-  margin: 8px -10px 0;
-  background: repeating-linear-gradient(90deg, #f2c94c 0 22px, #1b1b1b 22px 44px);
-  border-top: 3px solid #444;
-  border-bottom: 3px solid #444;
+/* Two main avenues cross in the middle, like the printed plan. */
+.map-avenue {
+  position: absolute;
+  background: repeating-linear-gradient(90deg, #d8b44a 0 9px, transparent 9px 14px);
+  opacity: 0.55;
+  pointer-events: none;
 }
 
-.map-water {
-  margin: 8px -10px -10px;
-  padding: 8px 12px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
+.map-avenue-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+}
+
+.map-avenue-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  background: repeating-linear-gradient(0deg, #d8b44a 0 9px, transparent 9px 14px);
+}
+
+.map-hub {
+  position: absolute;
+  right: 10px;
+  top: 8px;
+  font-size: 13px;
+  color: #e8e2c6;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+.map-lagoon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: #bfe6ff;
-  background: linear-gradient(180deg, #1d5b87, #0e3450);
-  border-top: 2px solid #2f7ea8;
+  color: #cfeaff;
+  background: linear-gradient(180deg, #2a7196, #123f5a);
+  border-top: 1px solid #4c8fb0;
+  pointer-events: none;
+  opacity: 0.92;
+}
+
+.map-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 9.5px;
+  color: #9dbaa9;
+}
+
+.map-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  border-radius: 50%;
+  vertical-align: middle;
+}
+
+.map-dot.open {
+  background: #58d68d;
+}
+
+.map-dot.shut {
+  background: #7a8a80;
+}
+
+.map-hint {
+  margin-left: auto;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Abbreviated names keep the tiles readable on a phone. */
+.map-tile-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Collapsible about card in face-to-face talk. */
+.talk-head .about-panel {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line, #2a3340);
+}
+
+.about-toggle {
+  padding: 2px 10px;
+  font-size: 11px;
+}
+
+.wa-waiting {
+  align-self: center;
+  padding: 4px 8px;
 }
 
 .closed-card {

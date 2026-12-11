@@ -59,31 +59,44 @@ export default function WorldScreen() {
       ) : null}
 
       <div className="city-map">
-        <div className="map-grid">
-          {MAP.map((row, i) => (
-            <div key={i} className="map-row">
-              {row.map((d) => {
-                const group = locations.filter((l) => l.districtId === d.id);
-                const openCount = group.filter((l) => isOpen(l.id)).length;
-                const active = openDistrict === d.id;
-                return (
-                  <button
-                    key={d.id}
-                    className={`map-tile ${active ? "active" : ""}`}
-                    style={{ background: `linear-gradient(160deg, ${d.color}, ${d.color}cc)` }}
-                    onClick={() => setOpenDistrict(active ? null : d.id)}
-                    aria-pressed={active}
-                  >
-                    <span className="map-tile-name">{d.label}</span>
-                    <span className="map-tile-count">{openCount}/{group.length} open</span>
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+        <div className="map-top">
+          <span className="map-title">Lekota city plan</span>
+          <span className="map-scale">N ↑ · 0 — 5 km</span>
         </div>
-        <div className="map-road" aria-hidden />
-        <div className="map-water" aria-hidden>Lekota Lagoon</div>
+        <div className="map-canvas">
+          <div className="map-grid">
+            {MAP.map((row, i) => (
+              <div key={i} className="map-row">
+                {row.map((d) => {
+                  const group = locations.filter((l) => l.districtId === d.id);
+                  const openCount = group.filter((l) => isOpen(l.id)).length;
+                  const active = openDistrict === d.id;
+                  return (
+                    <button
+                      key={d.id}
+                      className={`map-tile ${active ? "active" : ""}`}
+                      style={{ background: d.color }}
+                      onClick={() => setOpenDistrict(active ? null : d.id)}
+                      aria-pressed={active}
+                    >
+                      <span className="map-tile-name">{d.label}</span>
+                      <span className="map-tile-count">{openCount}/{group.length} open</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <span className="map-avenue map-avenue-h" aria-hidden />
+          <span className="map-avenue map-avenue-v" aria-hidden />
+          <span className="map-hub" aria-hidden>✈</span>
+          <span className="map-lagoon" aria-hidden>Lekota Lagoon</span>
+        </div>
+        <div className="map-legend">
+          <span><i className="map-dot open" /> Open now</span>
+          <span><i className="map-dot shut" /> Closed</span>
+          <span className="map-hint">Tap a district</span>
+        </div>
       </div>
 
       <Card className="map-drop">

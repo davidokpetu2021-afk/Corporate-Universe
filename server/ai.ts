@@ -71,7 +71,7 @@ const BASE_URL = (process.env.AI_BASE_URL?.trim() || (KEY_LOOKS_GEMINI ? GEMINI_
 );
 const IS_GEMINI = BASE_URL.includes("generativelanguage.googleapis.com");
 const MODEL = process.env.AI_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lite" : "gpt-4o-mini");
-const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 10000);
+const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
 
@@ -230,18 +230,35 @@ interface ProviderOutput {
   model: string;
 }
 
-// Gemini models can return 503 when a model is busy in the served region.
-// Retry once with a lighter model before falling back to scripted replies.
-const MODEL_FALLBACK = IS_GEMINI ? "gemini-3.1-flash-lite" : null;
+// A model can be busy (503) or out of quota (429) in the served region. Retry the
+// same model once after a pause. An optional second model comes from the env.
+const MODEL_FALLBACK = process.env.AI_FALLBACK_MODEL?.trim() || null;
+
+// When the provider says "too many requests", other calls should back off for a
+// while instead of burning the remaining quota.
+let throttledUntil = 0;
+const THROTTLE_MS = 2 * 60_000;
+
+export function aiThrottled(): boolean {
+  return Date.now() < throttledUntil;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
   try {
     return await callModel(ctx, MODEL);
   } catch (error) {
-    // Retry once on any failure: a busy model, a timeout or a bad response.
-    if (!MODEL_FALLBACK) throw error;
-    console.error("AI primary model failed, retrying:", error instanceof Error ? error.message : error);
-    return callModel(ctx, MODEL_FALLBACK);
+    const status = (error as { status?: number }).status;
+    console.error(`AI model ${MODEL} failed:`, error instanceof Error ? error.message : error);
+    if (status === 404) throw error; // A wrong model name will not heal on retry.
+    if (status === 429) throttledUntil = Date.now() + THROTTLE_MS;
+    await sleep(status === 429 ? 1500 : 500);
+    if (MODEL_FALLBACK && MODEL_FALLBACK !== MODEL) {
+      console.error(`AI retrying with ${MODEL_FALLBACK}`);
+      return callModel(ctx, MODEL_FALLBACK);
+    }
+    return callModel(ctx, MODEL);
   }
 }
 
@@ -341,7 +358,7 @@ function askedForState(body: string): boolean {
 }
 
 export async function generateNpcReply(ctx: AiContext, body: string): Promise<AiResult | null> {
-  if (!aiEnabled) return null;
+  if (!aiEnabled || aiThrottled()) return null;
 
   const started = Date.now();
   try {
@@ -366,6 +383,50 @@ export async function generateNpcReply(ctx: AiContext, body: string): Promise<Ai
     console.error("AI unavailable:", error instanceof Error ? error.message : error);
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Scripted fallback. Used when AI is off, busy or out of quota, so a person
+// still answers instead of leaving the player in silence.
+// ---------------------------------------------------------------------------
+
+export function scriptedReply(ctx: AiContext, body: string): AiResult {
+  const text = String(body ?? "").toLowerCase();
+  const first = ctx.npc.name.split(" ")[0] || "They";
+  const place = ctx.moment.together ? ctx.moment.playerLocation : ctx.moment.npcLocation;
+  const task = ctx.moment.activity || "work";
+  const later = ctx.moment.busy
+    ? `I am with ${task} right now.`
+    : ctx.moment.afterHours
+      ? `It is ${ctx.moment.period} and I am at ${place}.`
+      : `I am at ${place} this ${ctx.moment.period}.`;
+
+  let dialogue: string;
+  if (/\b(loan|money|approve|approved|salary|raise|promotion|transfer|hire me|contract|sign)\b/.test(text)) {
+    dialogue = refusal(ctx.npc.role);
+  } else if (/\b(hello|hi|hey|good morning|good afternoon|good evening|how are you)\b/.test(text)) {
+    dialogue = `${later} How can I help?`;
+  } else if (/\b(who|what|when|where|why|how)\b/.test(text)) {
+    dialogue = `${later} I would rather explain that properly than guess. Ask me again when there is time.`;
+  } else if (/\b(thanks|thank you|bye|goodbye|see you)\b/.test(text)) {
+    dialogue = `Noted. ${later} We will talk again.`;
+  } else {
+    dialogue = `${later} I hear you. Keep me posted and we will pick it up later.`;
+  }
+  // Keep the tone personal, and never pretend to have done anything.
+  if (dialogue.length < 20) dialogue = `${first} listens. ${dialogue}`;
+  return {
+    dialogue: dialogue.slice(0, 700),
+    intent: "inform",
+    proposedAction: null,
+    referencedFacts: [],
+    memoryCandidate: null,
+    uncertainty: "suspects",
+    safetyFlags: ["scripted_fallback"],
+    provider: "scripted",
+    model: null,
+    latencyMs: 0,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -513,7 +574,7 @@ export function cleanSuggestions(raw: unknown, avoid?: string | string[]): strin
 }
 
 export async function generateSuggestions(ctx: AiContext): Promise<SuggestionResult | null> {
-  if (!aiEnabled) return null;
+  if (!aiEnabled || aiThrottled()) return null;
   try {
     const lastNpc = [...ctx.recent].reverse().find((m) => m.sender !== "player")?.body ?? "";
     const playerLines = ctx.recent.filter((m) => m.sender === "player").map((m) => m.body);

@@ -316,6 +316,7 @@ export interface Account {
   kind: "personal" | "company";
   currency: string;
   credit_limit: number;
+  account_number?: string | null;
   balance: number;
 }
 
@@ -372,9 +373,15 @@ export interface Relationship {
   stage?: "stranger" | "acquaintance" | "familiar" | "close";
   last_npc_message_at?: string | null;
   rank: number;
+  age?: number;
   phone: string | null;
+  account_number?: string;
   is_contact: boolean;
   can_talk: boolean;
+  online?: boolean;
+  busy?: boolean;
+  online_label?: string;
+  next_online?: string;
   current_location: string;
   current_activity?: string;
   knowledge_scope: string;
@@ -552,8 +559,12 @@ export interface Loan {
   term_days: number;
   disbursed_at: string;
   due_at: string;
-  status: string;
+  status: "pending" | "active" | "repaid" | "rejected" | string;
   repaid_at: string | null;
+  review_at?: string | null;
+  decision_note?: string | null;
+  score?: number | null;
+  salary_income?: number | null;
 }
 
 export interface Shareholding {

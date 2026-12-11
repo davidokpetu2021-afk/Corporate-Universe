@@ -50,6 +50,16 @@ export default function PeopleScreen() {
             {expanded ? (
               <div className="col" style={{ gap: 12 }}>
                 <p className="card-text">{p.bio}</p>
+                <div className="row between small">
+                  <span className="muted">Status</span>
+                  <span className={`pill ${p.online ? (p.busy ? "" : "good") : ""}`}>
+                    {p.online_label ?? (p.online ? "Online" : "Offline")}
+                  </span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Account</span>
+                  <span className="mono">{p.account_number ?? "—"}</span>
+                </div>
                 <div className="col" style={{ gap: 8 }}>
                   {METRICS.map((m) => (
                     <Meter

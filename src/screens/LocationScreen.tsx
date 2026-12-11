@@ -98,11 +98,12 @@ export default function LocationScreen() {
           <div className="list">
             {nearbyPeople.map((p) => {
               const locked = !p.can_talk;
+              const asleep = p.online === false;
               return (
                 <button
                   key={p.id}
-                  className={`list-item ${locked ? "closed-card" : ""}`}
-                  disabled={locked}
+                  className={`list-item ${locked || asleep ? "closed-card" : ""}`}
+                  disabled={locked || asleep}
                   onClick={() => navigate(`/people/talk/${p.npc_id}`)}
                 >
                   <div className="grow col">
@@ -114,7 +115,9 @@ export default function LocationScreen() {
                       {p.company_name ? ` · ${p.company_name}` : ""} · level {p.rank}
                     </span>
                   </div>
-                  <span className={`pill ${locked ? "" : "good"}`}>{locked ? "Locked" : "Talk"}</span>
+                  <span className={`pill ${!locked && !asleep ? "good" : ""}`}>
+                    {locked ? "Locked" : asleep ? "Asleep" : p.busy ? "Busy" : "Talk"}
+                  </span>
                 </button>
               );
             })}

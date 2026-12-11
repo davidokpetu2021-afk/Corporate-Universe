@@ -101,7 +101,7 @@ export function storyEffect(iso: string): StoryEffect {
 /** One line that says what the year is doing to the city. */
 export function storyEffectLine(iso: string): string {
   const effect = storyEffect(iso);
-  return `${effect.note} Cost of living ×${effect.cost.toFixed(2)}. Hiring ×${effect.jobs.toFixed(2)}.`;
+  return `${effect.note} Living costs ×${effect.cost.toFixed(2)} (rent, meals, fares, shops). Hiring ×${effect.jobs.toFixed(2)} (job bar and recruitment fee).`;
 }
 
 /** Story year (1-40) for a game timestamp. */

@@ -202,8 +202,10 @@ export function MessagesApp() {
             </div>
           </div>
           <div className="row between small">
-            <span className="muted">{count} messages</span>
-            <span className="pill">Trust {rel.trust}</span>
+            <span className="muted">{count} messages · Trust {rel.trust}</span>
+            <span className={`pill ${rel.online ? "good" : ""}`}>{
+              rel.online ? (rel.busy ? "Busy" : "Online") : "Offline"
+            }</span>
           </div>
         </Link>
       ))}
@@ -305,6 +307,11 @@ export function MessageThread() {
             </div>
           );
         })}
+        {thread.length > 0 && thread[thread.length - 1].sender === "player" ? (
+          <span className="small muted wa-waiting">
+            Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}
+          </span>
+        ) : null}
         <div ref={endRef} />
       </div>
 
@@ -678,10 +685,12 @@ export function LinkedWorkApp() {
 
 export function BankApp() {
   const state = useGameState();
-  const { transfer, requestLoan, repayLoan, busy, error } = useGame();
+  const { transfer, transferToPerson, requestLoan, repayLoan, busy, error } = useGame();
   const [fromId, setFromId] = useState(state.accounts[0]?.id ?? "");
   const [toId, setToId] = useState(state.accounts[1]?.id ?? state.accounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
+  const [sendTo, setSendTo] = useState("");
+  const [sendAmount, setSendAmount] = useState("");
   const [loanAmount, setLoanAmount] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -693,6 +702,18 @@ export function BankApp() {
     if (message) {
       setNotice(message);
       setAmount("");
+    }
+  };
+
+  const doSend = async () => {
+    const value = Number(sendAmount);
+    if (!value || busy) return;
+    setNotice(null);
+    const message = await transferToPerson(sendTo, value);
+    if (message) {
+      setNotice(message);
+      setSendAmount("");
+      setSendTo("");
     }
   };
 
@@ -718,6 +739,9 @@ export function BankApp() {
             <span className="muted">{a.kind === "personal" ? "Personal" : "Company"} account</span>
             <span>Credit limit {naira(a.credit_limit)}</span>
           </div>
+          <span className="small mono" style={{ color: "var(--muted-2)" }}>
+            Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
+          </span>
         </Card>
       ))}
 
@@ -750,9 +774,41 @@ export function BankApp() {
         </div>
       </Card>
 
+      <Card className="accent">
+        <span className="section-label">Send to a person</span>
+        <p className="small muted">
+          Every person has a 10-digit account number. Find it in their contact card or profile.
+        </p>
+        <div className="col" style={{ gap: 8 }}>
+          <input
+            className="input"
+            inputMode="numeric"
+            placeholder="Account number (10 digits)"
+            value={sendTo}
+            onChange={(e) => setSendTo(e.target.value)}
+          />
+          <input
+            className="input"
+            type="number"
+            placeholder="Amount"
+            value={sendAmount}
+            onChange={(e) => setSendAmount(e.target.value)}
+          />
+          <button
+            className="btn btn-accent btn-block"
+            disabled={busy !== null || sendTo.replace(/\D/g, "").length !== 10 || !sendAmount}
+            onClick={() => void doSend()}
+          >
+            {busy === "send" ? "Sending…" : "Send money"}
+          </button>
+        </div>
+      </Card>
+
       <Card>
         <span className="section-label">Credit</span>
-        <p className="small muted">A personal loan, subject to a credit check on your performance and professionalism.</p>
+        <p className="small muted">
+          A personal loan. The bank reviews salary, rent and other loans. A decision comes in one or two days.
+        </p>
         <div className="row" style={{ gap: 8 }}>
           <input
             className="input grow"
@@ -773,7 +829,12 @@ export function BankApp() {
                   <span style={{ fontWeight: 600, fontSize: 13.5 }}>
                     ₦{Math.round(l.amount).toLocaleString("en-NG")} · {l.status}
                   </span>
-                  <span className="small muted">Due {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest</span>
+                  {l.status === "pending" ? (
+                    <span className="small muted">Under review · decision by {shortDate(l.review_at ?? l.due_at)}</span>
+                  ) : (
+                    <span className="small muted">Due {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest</span>
+                  )}
+                  {l.decision_note ? <span className="small muted">{l.decision_note}</span> : null}
                 </div>
                 {l.status === "active" ? (
                   <button className="btn btn-sm" disabled={busy !== null} onClick={() => void repayLoan(l.id)}>
@@ -950,9 +1011,10 @@ export function ContactsApp() {
             </span>
             <span className="small mono" style={{ color: "var(--muted-2)" }}>
               {r.phone ? `${r.phone.slice(0, 4)} ${r.phone.slice(4)}` : "no number"}
+              {r.account_number ? ` · Acct ${r.account_number}` : ""}
             </span>
           </div>
-          <span className="pill">{r.trust}</span>
+          <span className={`pill ${r.online ? "good" : ""}`}>{r.online ? "Online" : "Offline"}</span>
         </Link>
       ))}
     </div>
