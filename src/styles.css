@@ -582,11 +582,11 @@ p {
   position: relative;
   width: clamp(260px, 86vw, 400px);
   max-width: 100%;
-  max-height: calc(100dvh - 150px);
+  max-height: calc(100dvh - 130px);
   min-height: 360px;
   aspect-ratio: 9 / 19.5;
   margin: 0 auto;
-  padding: clamp(14px, 2vw, 22px) 0;
+  padding: 0 clamp(6px, 1.5vw, 10px);
 }
 
 .phone-frame.chat-mode {
@@ -633,7 +633,7 @@ p {
     0 -2px 0 rgba(0, 0, 0, 0.5) inset,
     0 30px 70px rgba(0, 0, 0, 0.6),
     0 0 0 1px rgba(255, 255, 255, 0.05);
-  padding: clamp(6px, 1.2vw, 10px);
+  padding: clamp(5px, 1vw, 8px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -696,7 +696,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: clamp(24px, 4vw, 34px) 10px 8px;
+  padding: clamp(22px, 3.5vw, 30px) 10px 8px;
   scrollbar-width: none;
 }
 

@@ -73,9 +73,15 @@ const IS_GEMINI = BASE_URL.includes("generativelanguage.googleapis.com");
 const MODEL = process.env.AI_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lite" : "gpt-4o-mini");
 // The fallback may use another provider. Set its own base URL and key when it
 // does. Empty values keep the primary provider.
-const FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL?.trim() || null;
+const FALLBACK_KEY_NAMES = ["AI_FALLBACK_API_KEY", "AI_FALLBACK_API_key", "AI_FALLBACK_APIKey", "Fallback_API_key", "Fallback_API_KEY"];
+const FALLBACK_KEY_NAME = FALLBACK_KEY_NAMES.find((name) => (process.env[name] ?? "").trim().length > 0) ?? null;
+const FALLBACK_KEY_RAW = FALLBACK_KEY_NAME ? (process.env[FALLBACK_KEY_NAME] ?? "").trim() : "";
+// A backup key may be configured even when no separate fallback model is named.
+// In that case reuse the primary model name so the backup key gets a chance.
+const FALLBACK_MODEL =
+  process.env.AI_FALLBACK_MODEL?.trim() || (FALLBACK_KEY_RAW && FALLBACK_KEY_RAW !== API_KEY ? MODEL : null);
 const FALLBACK_BASE_URL = (process.env.AI_FALLBACK_BASE_URL?.trim() || BASE_URL).replace(/\/+$/, "");
-const FALLBACK_KEY = process.env.AI_FALLBACK_API_KEY?.trim() || API_KEY;
+const FALLBACK_KEY = FALLBACK_KEY_RAW || API_KEY;
 const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
@@ -263,7 +269,7 @@ async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
     if (status === 404) throw error; // A wrong model name will not heal on retry.
     if (status === 429) throttledUntil = Date.now() + THROTTLE_MS;
     await sleep(status === 429 ? 1500 : 500);
-    if (MODEL_FALLBACK && MODEL_FALLBACK !== MODEL) {
+    if (MODEL_FALLBACK && (MODEL_FALLBACK !== MODEL || MODEL_FALLBACK_KEY !== API_KEY)) {
       console.error(`AI retrying with ${MODEL_FALLBACK} at ${MODEL_FALLBACK_BASE}`);
       return callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
     }
