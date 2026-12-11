@@ -479,11 +479,24 @@ CREATE TABLE IF NOT EXISTS pending_replies (
   last_try_at TEXT,
   UNIQUE (player_id, npc_id, body, created_at)
 );
+
+CREATE TABLE IF NOT EXISTS pending_hr_complaints (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  employment_id TEXT NOT NULL,
+  topic TEXT NOT NULL DEFAULT 'general',
+  detail TEXT,
+  created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_try_at TEXT,
+  status TEXT NOT NULL DEFAULT 'pending'
+);
 `);
 
 export function resetPlayerData(playerId: string) {
   const tables = [
     "pending_replies",
+    "pending_hr_complaints",
     "messages",
     "memories",
     "work_tasks",

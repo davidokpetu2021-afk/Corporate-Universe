@@ -969,11 +969,155 @@ export function notify(playerId: string, app: string, title: string, body: strin
   return id;
 }
 
-export function complainToHr(playerId: string): { message: string; state: ReturnType<typeof getState> } {
-  const employment = one("SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('active','probation')", playerId);
+export async function complainToHr(
+  playerId: string,
+  topic?: unknown,
+  detail?: unknown,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
   if (!employment) return { message: "You are not employed.", state: getState(playerId) };
-  notify(playerId, "mail", "HR complaint received", "Your complaint was logged. HR will review it against your performance record and reply.", null);
-  return { message: "Complaint sent to HR. A reply will follow.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const topicKey = typeof topic === "string" && topic.trim() ? topic.trim().slice(0, 60) : "general";
+  const detailText = typeof detail === "string" ? detail.trim().slice(0, 500) : "";
+  const complaintId = randomUUID();
+  run(
+    `INSERT INTO pending_hr_complaints (id, player_id, employment_id, topic, detail, created_at, status)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+    complaintId,
+    playerId,
+    employment.id,
+    topicKey,
+    detailText || null,
+    now,
+  );
+
+  const hrNpc = one("SELECT * FROM npcs WHERE id = ?", "npc-hr-officer-chika");
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  const complaintBody = detailText || `Complaint about ${topicKey}.`;
+  let assessment: string | null = null;
+  if (hrNpc && character && aiEnabled) {
+    try {
+      const ctx: any = {
+        npc: {
+          id: hrNpc.id,
+          name: hrNpc.name,
+          role: hrNpc.role,
+          company: null,
+          personality: hrNpc.personality,
+          bio: hrNpc.bio,
+          knowledge: hrNpc.knowledge_scope,
+        },
+        player: {
+          name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+          role: employment.role,
+          company: employment.company_name,
+          date: now.slice(0, 10),
+        },
+        relationship: { trust: 40, respect: 50, loyalty: 20, rivalry: 0 },
+        moment: {
+          time: now,
+          day: "",
+          period: "work hours",
+          playerLocation: "office",
+          npcLocation: "office",
+          together: true,
+          afterHours: false,
+          workHours: true,
+          activity: "HR duties",
+        },
+        recent: [],
+        memories: [],
+        channel: "face_to_face",
+      };
+      const message = `Employee complaint (${topicKey}): ${complaintBody}. Performance index ${employment.performance ?? 50}. Salary ${employment.salary}. Assess this complaint fairly and reply as HR.`;
+      const result = await generateNpcReply(ctx, message);
+      if (result?.dialogue) assessment = result.dialogue;
+    } catch (error) {
+      console.error("HR assessment failed:", error instanceof Error ? error.message : error);
+      assessment = null;
+    }
+  }
+
+  if (assessment) {
+    run("UPDATE pending_hr_complaints SET status = 'done' WHERE id = ?", complaintId);
+    notify(playerId, "mail", "HR response", assessment, null);
+    return { message: "HR reviewed your complaint. Check mail.", state: getState(playerId) };
+  }
+  notify(playerId, "mail", "HR complaint received", "We received your complaint and will get back to you in person.", null);
+  return { message: "Complaint logged. HR will get back to you.", state: getState(playerId) };
+}
+
+export async function retryPendingHrComplaints(): Promise<number> {
+  if (!aiEnabled) return 0;
+  const rows = many("SELECT * FROM pending_hr_complaints WHERE status = 'pending' ORDER BY created_at LIMIT 4");
+  if (rows.length === 0) return 0;
+  let delivered = 0;
+  for (const row of rows) {
+    const lastTry = row.last_try_at ? Date.parse(String(row.last_try_at)) : 0;
+    if (Date.now() - lastTry < 20_000) continue;
+    run("UPDATE pending_hr_complaints SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), String(row.id));
+    const playerId = String(row.player_id);
+    const employment = one(
+      `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id WHERE e.id = ?`,
+      String(row.employment_id),
+    );
+    const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+    const hrNpc = one("SELECT * FROM npcs WHERE id = ?", "npc-hr-officer-chika");
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+    if (!employment || !character || !hrNpc || !save) {
+      run("UPDATE pending_hr_complaints SET status = 'cancelled' WHERE id = ?", String(row.id));
+      continue;
+    }
+    const now = String(save.now);
+    try {
+      const ctx: any = {
+        npc: {
+          id: hrNpc.id,
+          name: hrNpc.name,
+          role: hrNpc.role,
+          company: null,
+          personality: hrNpc.personality,
+          bio: hrNpc.bio,
+          knowledge: hrNpc.knowledge_scope,
+        },
+        player: {
+          name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
+          role: employment.role,
+          company: employment.company_name,
+          date: now.slice(0, 10),
+        },
+        relationship: { trust: 40, respect: 50, loyalty: 20, rivalry: 0 },
+        moment: {
+          time: now,
+          day: "",
+          period: "work hours",
+          playerLocation: "office",
+          npcLocation: "office",
+          together: true,
+          afterHours: false,
+          workHours: true,
+          activity: "HR duties",
+        },
+        recent: [],
+        memories: [],
+        channel: "face_to_face",
+      };
+      const message = `Employee complaint (${String(row.topic)}): ${String(row.detail || "general")}. Performance index ${employment.performance ?? 50}. Salary ${employment.salary}. Assess this complaint fairly and reply as HR.`;
+      const result = await generateNpcReply(ctx, message);
+      if (!result?.dialogue) continue;
+      run("UPDATE pending_hr_complaints SET status = 'done' WHERE id = ?", String(row.id));
+      notify(playerId, "mail", "HR response", result.dialogue, null);
+      delivered += 1;
+    } catch (error) {
+      console.error("HR complaint retry failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return delivered;
 }
 
 export function requestPerformanceReview(playerId: string): { message: string; state: ReturnType<typeof getState> } {

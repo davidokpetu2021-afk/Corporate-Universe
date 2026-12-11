@@ -647,7 +647,7 @@ p {
   background: linear-gradient(180deg, rgba(20,20,26,0.6), rgba(10,10,14,0.9));
 }
 
-.phone-nav-home { grid-column: 2; }
+.phone-nav-home { grid-column: 2; margin-left: 60px; }
 .phone-nav-back { grid-column: 3; }
 
 .phone-nav button {

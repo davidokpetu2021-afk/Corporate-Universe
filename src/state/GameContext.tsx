@@ -45,7 +45,7 @@ interface GameContextValue {
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
-  complainToHr: () => Promise<string | null>;
+  complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
   requestReview: () => Promise<string | null>;
   conveneBoard: () => Promise<string | null>;
   boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
@@ -504,9 +504,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [wrap],
   );
 
-  const complainToHr = useCallback(async () => {
+  const complainToHr = useCallback(async (topic?: string, detail?: string) => {
     try {
-      const result = await api.complainToHr();
+      const result = await api.complainToHr(topic, detail);
       setState(result.state);
       return result.message;
     } catch (e) {

@@ -106,7 +106,7 @@ export const api = {
     }),
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
-  complainToHr: () => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey() }),
+  complainToHr: (topic?: string, detail?: string) => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey(), topic, detail }),
   requestReview: () => request<{ message: string; state: GameState }>("/api/review/request", { playerKey: getPlayerKey() }),
   conveneBoard: () => request<{ message: string; state: GameState }>("/api/board/convene", { playerKey: getPlayerKey() }),
   boardVote: (resolutionId: string, vote: string) =>

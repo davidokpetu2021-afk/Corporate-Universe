@@ -37,6 +37,7 @@ import {
   tradeShares,
   buyMatchTicket,
   retryPendingReplies,
+  retryPendingHrComplaints,
   complainToHr,
   requestPerformanceReview,
   conveneBoardMeeting,
@@ -208,9 +209,13 @@ app.post("/api/bills/:id/pay", (req, res) => {
   res.json(payBill(player.id as string, req.params.id));
 });
 
-app.post("/api/hr/complain", (req, res) => {
-  const player = requirePlayer(req.body?.playerKey);
-  res.json(complainToHr(player.id as string));
+app.post("/api/hr/complain", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await complainToHr(player.id as string, req.body?.topic, req.body?.detail));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/review/request", (req, res) => {
@@ -360,6 +365,9 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 setInterval(() => {
   void retryPendingReplies().catch((error) => {
     console.error("Reply sweep failed:", error instanceof Error ? error.message : error);
+  });
+  void retryPendingHrComplaints().catch((error) => {
+    console.error("HR complaint sweep failed:", error instanceof Error ? error.message : error);
   });
 }, 25_000);
 
