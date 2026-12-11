@@ -854,6 +854,7 @@ export function tickPlayerTime(playerId: string): void {
     markMissedTasks(playerId, finalIso);
     resolveCompanyProjects(playerId, finalIso);
   }
+  applyPendingTrainings(playerId, finalIso);
   run(
     "UPDATE saves SET now = ?, day = ?, last_seen_at = ? WHERE player_id = ?",
     finalIso,
@@ -1294,21 +1295,64 @@ export function startTraining(playerId: string, programId: unknown): { message: 
       timestamp: nowIso(),
     });
   }
-  // Apply boosts.
+  // Schedule the boosts to land after the programme length in game days. No
+  // clock is advanced here; the effects apply when that day is reached.
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const applyAt = addDays(now, program.days);
+  run(
+    `INSERT INTO pending_trainings (id, player_id, program_id, name, provider, boost, apply_at, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    randomUUID(),
+    playerId,
+    program.id,
+    program.name,
+    program.provider,
+    JSON.stringify(program.boost),
+    applyAt,
+    now,
+  );
+  const eventId = recordEvent(playerId, "training.started", { programId: program.id, applyAt }, "player_action");
+  notify(playerId, "mail", `Training started - ${program.name}`, `You enrolled in ${program.name} with ${program.provider}. Effects land in ${program.days} game days.`, eventId);
+  return { message: `Enrolled in ${program.name}. Effects land in ${program.days} game days.`, state: getState(playerId) };
+}
+
+const TRAINING_ATTRIBUTES = new Set([
+  "intelligence",
+  "communication",
+  "leadership",
+  "negotiation",
+  "creativity",
+  "networking",
+  "discipline",
+  "professionalism",
+]);
+
+function applyTrainingBoost(playerId: string, boost: Record<string, number>, now: string) {
   const sets: string[] = [];
   const params: unknown[] = [];
-  for (const [k, v] of Object.entries(program.boost)) {
-    if (k in { intelligence: 1, communication: 1, leadership: 1, negotiation: 1, creativity: 1, networking: 1, discipline: 1, professionalism: 1 }) {
+  for (const [k, v] of Object.entries(boost)) {
+    if (TRAINING_ATTRIBUTES.has(k)) {
       sets.push(`${k} = MIN(99, ${k} + ?)`);
       params.push(v);
     } else {
-      // skill boost
-      const now = nowIso();
       const row = one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, k);
       if (row) {
-        run("UPDATE player_skills SET level = MIN(99, level + ?), uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?", v, now, playerId, k);
+        run(
+          "UPDATE player_skills SET level = MIN(99, level + ?), uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?",
+          v,
+          now,
+          playerId,
+          k,
+        );
       } else {
-        run("INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, ?, 1, ?)", playerId, k, 30 + v, now);
+        run(
+          "INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, ?, 1, ?)",
+          playerId,
+          k,
+          30 + v,
+          now,
+        );
       }
     }
   }
@@ -1316,13 +1360,28 @@ export function startTraining(playerId: string, programId: unknown): { message: 
     params.push(playerId);
     run(`UPDATE characters SET ${sets.join(", ")} WHERE player_id = ?`, ...params);
   }
-  // Advance time.
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const newNow = addDays(save.now as string, program.days);
-  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", newNow, dayOf(newNow), playerId);
-  const eventId = recordEvent(playerId, "training.completed", { programId: program.id }, "player_action");
-  notify(playerId, "mail", `Training complete - ${program.name}`, `You finished ${program.name} with ${program.provider}.`, eventId);
-  return { message: `Finished ${program.name}.`, state: getState(playerId) };
+}
+
+export function applyPendingTrainings(playerId: string, now: string): number {
+  const rows = many(
+    "SELECT * FROM pending_trainings WHERE player_id = ? AND status = 'pending' AND apply_at <= ?",
+    playerId,
+    now,
+  );
+  let applied = 0;
+  for (const row of rows) {
+    try {
+      const boost = JSON.parse(String(row.boost || "{}")) as Record<string, number>;
+      applyTrainingBoost(playerId, boost, now);
+      run("UPDATE pending_trainings SET status = 'done' WHERE id = ?", String(row.id));
+      const eventId = recordEvent(playerId, "training.completed", { programId: row.program_id }, "simulation");
+      notify(playerId, "mail", `Training complete - ${row.name}`, `You finished ${row.name} with ${row.provider}.`, eventId);
+      applied += 1;
+    } catch (error) {
+      console.error("Training apply failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return applied;
 }
 
 export function recordEvent(
@@ -2930,10 +2989,10 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   );
   notify(playerId, "calendar", success ? `Task complete - ${task.title}` : `Task needs work - ${task.title}`, note, eventId);
 
-  // Doing a task takes part of the working day.
-  const taskHours = approachKey === "fast" || approachKey === "escalate" ? 2 : approachKey === "delegate" ? 3 : 5;
+  // Doing a task takes a short slice of the working day, at most 30 minutes.
+  const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const taskNow = addHours(save.now as string, taskHours);
+  const taskNow = addMinutes(save.now as string, taskMinutes);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
   maybePostNews(playerId, taskNow);
 
@@ -3370,6 +3429,7 @@ function processDay(playerId: string, now: string, i: number) {
   maybeJailForDebt(playerId, now);
   releaseIfServed(playerId, now);
   decaySkills(playerId, now);
+  applyPendingTrainings(playerId, now);
   if (dayOfMonth === 1) seedMonthlyBills(playerId, now);
   markLateBills(playerId, now);
 

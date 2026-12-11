@@ -505,6 +505,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const complainToHr = useCallback(async (topic?: string, detail?: string) => {
+    setBusy("hr");
+    setError(null);
     try {
       const result = await api.complainToHr(topic, detail);
       setState(result.state);
@@ -512,6 +514,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The complaint did not send.");
       return null;
+    } finally {
+      setBusy(null);
     }
   }, []);
 

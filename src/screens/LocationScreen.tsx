@@ -12,6 +12,7 @@ export default function LocationScreen() {
   const state = useGameState();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<string | null>(null);
+  const [hrTopic, setHrTopic] = useState<string>("salary");
 
   const location = config?.locations.find((l) => l.id === locationId);
 
@@ -230,9 +231,28 @@ export default function LocationScreen() {
           })()}
 
           <WorkTasks compact />
-          <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void complainToHr()}>
-              Complain to HR
+          <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <select
+              className="input"
+              style={{ flex: 1, minWidth: 140 }}
+              value={hrTopic}
+              onChange={(e) => setHrTopic(e.target.value)}
+              disabled={busy !== null}
+            >
+              <option value="salary">Salary</option>
+              <option value="work">Work</option>
+              <option value="leave">Leave</option>
+              <option value="vacation">Vacation</option>
+            </select>
+            <button
+              className="btn btn-sm btn-ghost"
+              disabled={busy !== null}
+              onClick={async () => {
+                const msg = await complainToHr(hrTopic);
+                if (msg) setSummary(msg);
+              }}
+            >
+              {busy === "hr" ? "Sending…" : "Complain to HR"}
             </button>
             <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void requestReview()}>
               {busy === "review" ? "Reviewing…" : "Request review"}
