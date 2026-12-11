@@ -24,6 +24,7 @@ import {
   UniConnectApp,
 } from "./apps";
 import { clock, naira, shortDate } from "../../lib/format";
+import { PhoneFrame } from "../../components/PhoneFrame";
 import { SilhouetteIcon } from "../../components/Icons";
 
 function AppBody({ appId }: { appId: string }) {
@@ -94,7 +95,11 @@ export default function PhoneScreen() {
 
   return (
     <div className="page">
-      <div className={npcId && appId === "messages" ? "phone chat-mode" : "phone"}>
+      <PhoneFrame
+        className={npcId && appId === "messages" ? "chat-mode" : ""}
+        onHome={() => navigate("/phone")}
+        onBack={() => navigate(-1)}
+      >
         <div className="phone-body">
           {!app ? (
             <div className="vivo-home">
@@ -187,22 +192,8 @@ export default function PhoneScreen() {
             </>
           )}
         </div>
+      </PhoneFrame>
 
-        <div className="phone-nav">
-          <button type="button" className="phone-nav-home" onClick={() => navigate("/phone")} aria-label="Home">
-            <SilhouetteIcon name="home" color="#fff" size={20} />
-          </button>
-          <button type="button" className="phone-nav-back" onClick={() => navigate(-1)} aria-label="Back">
-            <SilhouetteIcon name="back" color="#fff" size={20} />
-          </button>
-        </div>
-      </div>
-
-      {!app ? (
-        <p className="small muted">
-          The phone is your interface: bills, sport, shares and the business books live here. Badges count real open items.
-        </p>
-      ) : null}
     </div>
   );
 }

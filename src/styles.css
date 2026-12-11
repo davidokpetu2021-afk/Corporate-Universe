@@ -576,22 +576,116 @@ p {
 
 /* ---------- phone ---------- */
 
-.phone {
-  border-radius: 30px;
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(520px 280px at 50% -10%, rgba(78, 205, 196, 0.12), transparent 70%),
-    linear-gradient(180deg, #121217, #0b0b0e);
-  padding: 12px;
+/* ---------- phone device frame ---------- */
+
+.phone-frame {
+  position: relative;
+  width: clamp(260px, 86vw, 400px);
+  max-width: 100%;
+  max-height: calc(100dvh - 150px);
+  min-height: 360px;
+  aspect-ratio: 9 / 19.5;
+  margin: 0 auto;
+  padding: clamp(14px, 2vw, 22px) 0;
+}
+
+.phone-frame.chat-mode {
+  height: min(calc(100dvh - 140px), 780px);
+  aspect-ratio: auto;
+}
+
+.phone-btn {
+  position: absolute;
+  left: -3px;
+  width: clamp(3px, 0.6vw, 4px);
+  background: linear-gradient(90deg, #2a2a30, #141418);
+  border-radius: 2px 0 0 2px;
+  box-shadow: inset -1px 0 2px rgba(0, 0, 0, 0.5);
+}
+
+.phone-btn-vol-up {
+  top: 20%;
+  height: clamp(26px, 5vw, 38px);
+}
+
+.phone-btn-vol-down {
+  top: 30%;
+  height: clamp(26px, 5vw, 38px);
+}
+
+.phone-btn-power {
+  left: auto;
+  right: -3px;
+  top: 26%;
+  height: clamp(36px, 7vw, 52px);
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(270deg, #2a2a30, #141418);
+}
+
+.phone-device {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: clamp(24px, 4vw, 40px);
+  background: linear-gradient(160deg, #1f1f24 0%, #0a0a0d 100%);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset,
+    0 -2px 0 rgba(0, 0, 0, 0.5) inset,
+    0 30px 70px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(255, 255, 255, 0.05);
+  padding: clamp(6px, 1.2vw, 10px);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  width: min(420px, 100%);
-  margin: 0 auto;
-  height: min(760px, calc(100dvh - 170px));
-  min-height: 520px;
   overflow: hidden;
-  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(78, 205, 196, 0.08);
+}
+
+.phone-notch {
+  position: absolute;
+  top: clamp(8px, 1.2vw, 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: clamp(72px, 26%, 110px);
+  height: clamp(18px, 2.6vw, 26px);
+  background: #000;
+  border-radius: 999px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(4px, 1vw, 8px);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+}
+
+.phone-camera {
+  width: clamp(5px, 0.9vw, 7px);
+  height: clamp(5px, 0.9vw, 7px);
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #2a2a3a, #000);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+.phone-speaker {
+  width: clamp(28px, 7vw, 42px);
+  height: clamp(2px, 0.4vw, 3px);
+  border-radius: 2px;
+  background: #1a1a1f;
+}
+
+.phone-screen {
+  flex: 1;
+  min-height: 0;
+  border-radius: clamp(18px, 3vw, 32px);
+  background: #05050a;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.phone-screen > .phone-body {
+  flex: 1;
+  min-height: 0;
 }
 
 .phone-body {
@@ -602,7 +696,7 @@ p {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-right: 2px;
+  padding: clamp(24px, 4vw, 34px) 10px 8px;
   scrollbar-width: none;
 }
 
@@ -637,18 +731,28 @@ p {
 }
 
 .phone-nav {
-  display: grid;
-  grid-template-columns: 1fr auto auto 1fr;
-  justify-items: center;
+  position: relative;
+  display: flex;
   align-items: center;
-  gap: 14px;
   padding: 8px 4px;
   border-top: 1px solid var(--line);
   background: linear-gradient(180deg, rgba(20,20,26,0.6), rgba(10,10,14,0.9));
+  flex-shrink: 0;
+  min-height: 52px;
 }
 
-.phone-nav-home { grid-column: 2; margin-left: 60px; }
-.phone-nav-back { grid-column: 3; }
+.phone-nav-home {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+}
+
+.phone-nav-back {
+  position: absolute;
+  left: calc(50% + 34px);
+  margin: 0;
+}
 
 .phone-nav button {
   background: linear-gradient(150deg, #2a2a34, #1a1a22);
@@ -803,9 +907,8 @@ p {
 
 /* A phone that shows a conversation uses its full height for that conversation.
    The height leaves room for the top bar and the bottom nav. */
-.phone.chat-mode {
-  height: calc(100dvh - 160px);
-  min-height: 420px;
+.phone-frame.chat-mode .phone-screen {
+  min-height: 320px;
 }
 
 .phone.chat-mode .phone-body {
