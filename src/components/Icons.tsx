@@ -48,12 +48,12 @@ export function SilhouetteIcon({
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}
-      strokeWidth={1.8}
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
     >
-      <path d={d} fill={color} stroke="none" />
+      <path d={d} fill={color} stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
 }

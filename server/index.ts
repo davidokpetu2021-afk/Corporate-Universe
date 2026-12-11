@@ -38,6 +38,10 @@ import {
   buyMatchTicket,
   retryPendingReplies,
   complainToHr,
+  requestPerformanceReview,
+  conveneBoardMeeting,
+  recordBoardVote,
+  pursueDeal,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
 import { one, run } from "./domain.ts";
@@ -207,6 +211,26 @@ app.post("/api/bills/:id/pay", (req, res) => {
 app.post("/api/hr/complain", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(complainToHr(player.id as string));
+});
+
+app.post("/api/review/request", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(requestPerformanceReview(player.id as string));
+});
+
+app.post("/api/board/convene", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(conveneBoardMeeting(player.id as string));
+});
+
+app.post("/api/board/vote", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(recordBoardVote(player.id as string, req.body?.resolutionId, req.body?.vote));
+});
+
+app.post("/api/deals/pursue", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(pursueDeal(player.id as string, req.body?.dealId));
 });
 
 app.get("/api/training", (req, res) => {

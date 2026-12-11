@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { useGameState } from "../state/GameContext";
+import { useGame, useGameState } from "../state/GameContext";
 import { Card, Empty, PageHead, SectionLabel } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
 import { ATTRIBUTES } from "../types";
@@ -21,6 +21,7 @@ function ladderFor(department?: string): string[] {
 
 export default function CareerScreen() {
   const state = useGameState();
+  const { requestReview, busy } = useGame();
   const employment = state.employment;
   const LADDER = ladderFor(employment?.department);
   const currentIndex = employment ? LADDER.findIndex((r) => employment.role.includes(r) || r.includes(employment.role)) : -1;
@@ -77,7 +78,12 @@ export default function CareerScreen() {
 
       {employment ? (
         <Card>
-          <span className="section-label">Review record</span>
+          <div className="row between">
+            <span className="section-label">Review record</span>
+            <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void requestReview()}>
+              {busy === "review" ? "Reviewing…" : "Request review"}
+            </button>
+          </div>
           {state.reviews.length === 0 ? (
             <Empty>No reviews yet. Thirty days on the job triggers the first one.</Empty>
           ) : (

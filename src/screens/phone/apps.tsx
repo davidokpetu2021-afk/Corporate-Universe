@@ -1337,6 +1337,7 @@ export function TrainingApp() {
 
 export function BoardPortalApp() {
   const state = useGameState();
+  const { conveneBoard, boardVote, busy } = useGame();
   const owned = state.companies.find((c) => c.player_owned);
   const upcoming = state.calendar.filter((e) => e.type === "meeting" || e.type === "review");
   const [votes, setVotes] = useState<Record<string, string>>({});
@@ -1347,7 +1348,12 @@ export function BoardPortalApp() {
   ];
   return (
     <div className="col" style={{ gap: 10 }}>
-      <span className="section-label">Board agenda</span>
+      <div className="row between">
+        <span className="section-label">Board agenda</span>
+        <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void conveneBoard()}>
+          {busy === "board" ? "Scheduling…" : "Convene meeting"}
+        </button>
+      </div>
       {owned ? (
         <Card>
           <span style={{ fontWeight: 650 }}>{owned.name}</span>
@@ -1403,7 +1409,11 @@ export function BoardPortalApp() {
                 <button
                   key={v}
                   className={`btn btn-sm ${votes[r.id] === v ? "btn-accent" : ""}`}
-                  onClick={() => setVotes((prev) => ({ ...prev, [r.id]: v }))}
+                  disabled={busy !== null}
+                  onClick={async () => {
+                    const msg = await boardVote(r.id, v);
+                    if (msg) setVotes((prev) => ({ ...prev, [r.id]: v }));
+                  }}
                 >
                   {v}
                 </button>
@@ -1436,6 +1446,7 @@ export function BoardPortalApp() {
 
 export function DealRoomApp() {
   const state = useGameState();
+  const { pursueDeal, busy } = useGame();
   const owned = state.companies.find((c) => c.player_owned);
   return (
     <div className="col" style={{ gap: 10 }}>
@@ -1447,10 +1458,13 @@ export function DealRoomApp() {
           <span className="muted">Cost</span>
           <span className="mono">₦120,000</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Payout</span>
-          <span className="mono">₦210,000</span>
-        </div>
+                  <div className="row between small">
+            <span className="muted">Payout</span>
+            <span className="mono">₦210,000</span>
+          </div>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("delivery-contract")}>
+            {busy === "deal" ? "Starting…" : "Pursue deal"}
+          </button>
       </Card>
       <Card>
         <span style={{ fontWeight: 650 }}>Retail supply pilot</span>
@@ -1459,10 +1473,13 @@ export function DealRoomApp() {
           <span className="muted">Cost</span>
           <span className="mono">₦250,000</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Payout</span>
-          <span className="mono">₦470,000</span>
-        </div>
+                  <div className="row between small">
+            <span className="muted">Payout</span>
+            <span className="mono">₦470,000</span>
+          </div>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("retail-pilot")}>
+            {busy === "deal" ? "Starting…" : "Pursue deal"}
+          </button>
       </Card>
       <Card>
         <span style={{ fontWeight: 650 }}>Corporate services retainer</span>
@@ -1471,10 +1488,13 @@ export function DealRoomApp() {
           <span className="muted">Cost</span>
           <span className="mono">₦400,000</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Payout</span>
-          <span className="mono">₦780,000</span>
-        </div>
+                  <div className="row between small">
+            <span className="muted">Payout</span>
+            <span className="mono">₦780,000</span>
+          </div>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("services-retainer")}>
+            {busy === "deal" ? "Starting…" : "Pursue deal"}
+          </button>
       </Card>
       {owned ? (
         <Card className="accent">

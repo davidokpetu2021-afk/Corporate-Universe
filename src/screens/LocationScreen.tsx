@@ -8,7 +8,7 @@ import { hoursText, isOpenNow } from "../lib/hours";
 
 export default function LocationScreen() {
   const { locationId } = useParams();
-  const { config, visit, purchase, busy, error, complainToHr } = useGame();
+  const { config, visit, purchase, busy, error, complainToHr, requestReview } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<string | null>(null);
@@ -233,6 +233,9 @@ export default function LocationScreen() {
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void complainToHr()}>
               Complain to HR
+            </button>
+            <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void requestReview()}>
+              {busy === "review" ? "Reviewing…" : "Request review"}
             </button>
           </div>
         </Card>

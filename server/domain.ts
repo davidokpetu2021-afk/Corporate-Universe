@@ -976,6 +976,118 @@ export function complainToHr(playerId: string): { message: string; state: Return
   return { message: "Complaint sent to HR. A reply will follow.", state: getState(playerId) };
 }
 
+export function requestPerformanceReview(playerId: string): { message: string; state: ReturnType<typeof getState> } {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const tasks = many("SELECT status, score FROM work_tasks WHERE player_id = ?", playerId);
+  const done = tasks.filter((t) => t.status === "done").length;
+  const failed = tasks.filter((t) => t.status === "failed" || t.status === "missed").length;
+  const open = tasks.filter((t) => t.status === "open").length;
+  const avgScore = tasks.filter((t) => t.score !== null).reduce((s, t) => s + Number(t.score), 0) / Math.max(1, tasks.filter((t) => t.score !== null).length);
+  const performance = clamp(Number(employment.performance ?? 50));
+  const score = clamp(Math.round(performance * 0.6 + (done * 4) - (failed * 3) + (Number.isFinite(avgScore) ? avgScore * 0.2 : 0)));
+  const outcome = score >= 75 ? "exceeds_expectations" : score >= 50 ? "meets_expectations" : "needs_improvement";
+  const note = `Review for ${employment.role} at ${employment.company_name}. Tasks done ${done}, failed ${failed}, open ${open}. Average task score ${Number.isFinite(avgScore) ? Math.round(avgScore) : 0}. Performance index ${performance}.`;
+  const reviewId = randomUUID();
+  run(
+    `INSERT INTO performance_reviews (id, player_id, employment_id, score, outcome, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    reviewId,
+    playerId,
+    employment.id,
+    score,
+    outcome,
+    note,
+    now,
+  );
+  run(
+    "UPDATE employments SET performance = ?, last_review_at = ? WHERE id = ?",
+    score,
+    now,
+    employment.id,
+  );
+  const eventId = recordEvent(playerId, "work.review", { reviewId, score, outcome }, "player_action");
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
+     VALUES (?, ?, 'review', ?, ?, ?, 'done')`,
+    randomUUID(),
+    playerId,
+    `Performance review - ${employment.role}`,
+    note,
+    now,
+  );
+  notify(playerId, "mail", `Performance review - ${employment.company_name}`, `${outcome.replace(/_/g, " ")}. Score ${score}/100. ${note}`, eventId);
+  return { message: `Review recorded. Score ${score}/100.`, state: getState(playerId) };
+}
+
+export function conveneBoardMeeting(playerId: string): { message: string; state: ReturnType<typeof getState> } {
+  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const start = addHours(now, 2);
+  const eventId = recordEvent(playerId, "board.meeting", { companyId: owned.id }, "player_action");
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
+     VALUES (?, ?, 'meeting', ?, ?, ?, 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `Board meeting - ${owned.name}`,
+    "Agenda: capital budget, dividends, audit and resolutions.",
+    start,
+  );
+  notify(playerId, "mail", `Board meeting scheduled - ${owned.name}`, "The board convenes in two hours. Review the agenda in BoardPortal.", eventId);
+  return { message: "Board meeting scheduled.", state: getState(playerId) };
+}
+
+const DEALS: Record<string, { name: string; cost: number; payout: number; days: number; detail: string }> = {
+  "delivery-contract": { name: "Local delivery contract", cost: 120000, payout: 210000, days: 3, detail: "Small, fast, low margin." },
+  "retail-pilot": { name: "Retail supply pilot", cost: 250000, payout: 470000, days: 5, detail: "Larger volume, longer cycle." },
+  "services-retainer": { name: "Corporate services retainer", cost: 400000, payout: 780000, days: 7, detail: "Stable monthly revenue." },
+};
+
+export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof dealId !== "string" || !DEALS[dealId]) throw new GameError("Unknown deal.", 404);
+  const owned = one("SELECT id, name, cash FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
+  const deal = DEALS[dealId];
+  if (Number(owned.cash) < deal.cost) throw new GameError("Company cash is too low for this deal.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const endsAt = addDays(now, deal.days);
+  run("UPDATE companies SET cash = cash - ? WHERE id = ?", deal.cost, owned.id);
+  const projectId = randomUUID();
+  run(
+    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at, result)
+     VALUES (?, ?, ?, 'Operations', ?, ?, 'active', ?, ?, NULL)`,
+    projectId,
+    owned.id,
+    deal.name,
+    deal.cost,
+    deal.payout,
+    now,
+    endsAt,
+  );
+  const eventId = recordEvent(playerId, "deal.started", { dealId, projectId }, "player_action");
+  notify(playerId, "mail", `Deal started - ${deal.name}`, `${deal.detail} Cost ${deal.cost}. Payout up to ${deal.payout} by ${endsAt.slice(0, 10)}.`, eventId);
+  return { message: `${deal.name} is now running.`, state: getState(playerId) };
+}
+
+export function recordBoardVote(playerId: string, resolutionId: unknown, vote: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof resolutionId !== "string" || typeof vote !== "string") throw new GameError("Choose a resolution and a vote.");
+  if (!["Yes", "No", "Abstain"].includes(vote)) throw new GameError("Invalid vote.");
+  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
+  const eventId = recordEvent(playerId, "board.vote", { resolutionId, vote, companyId: owned.id }, "player_action");
+  return { message: `Vote recorded: ${vote}.`, state: getState(playerId) };
+}
+
 export interface TrainingProgram {
   id: string;
   name: string;
@@ -988,7 +1100,11 @@ export interface TrainingProgram {
 }
 
 export function listTrainingPrograms(playerId: string): TrainingProgram[] {
-  const employment = one("SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('active','probation')", playerId);
+  const employment = one(
+    `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
   const programs: TrainingProgram[] = [
     { id: "office-basics", name: "Office systems and filing", provider: "Meridian Learning Centre", kind: "skill", cost: 25000, days: 3, blurb: "Sharpen the daily office routine.", boost: { office: 6, discipline: 1 } },
     { id: "analysis-bootcamp", name: "Data and analysis bootcamp", provider: "City Professional Centre", kind: "skill", cost: 60000, days: 5, blurb: "Numbers, reports and clear thinking.", boost: { analysis: 8, intelligence: 2 } },

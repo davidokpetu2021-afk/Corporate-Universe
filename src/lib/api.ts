@@ -107,6 +107,11 @@ export const api = {
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
   complainToHr: () => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey() }),
+  requestReview: () => request<{ message: string; state: GameState }>("/api/review/request", { playerKey: getPlayerKey() }),
+  conveneBoard: () => request<{ message: string; state: GameState }>("/api/board/convene", { playerKey: getPlayerKey() }),
+  boardVote: (resolutionId: string, vote: string) =>
+    request<{ message: string; state: GameState }>("/api/board/vote", { playerKey: getPlayerKey(), resolutionId, vote }),
+  pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
   listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
   startTraining: (programId: string) =>
     request<{ message: string; state: GameState }>("/api/training/start", { playerKey: getPlayerKey(), programId }),

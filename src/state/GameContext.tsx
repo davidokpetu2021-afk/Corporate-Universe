@@ -46,6 +46,10 @@ interface GameContextValue {
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
   complainToHr: () => Promise<string | null>;
+  requestReview: () => Promise<string | null>;
+  conveneBoard: () => Promise<string | null>;
+  boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
+  pursueDeal: (dealId: string) => Promise<string | null>;
   startTraining: (programId: string) => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
@@ -511,6 +515,62 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const requestReview = useCallback(async () => {
+    setBusy("review");
+    setError(null);
+    try {
+      const result = await api.requestReview();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The review did not save.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const conveneBoard = useCallback(async () => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.conveneBoard();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The meeting did not schedule.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const boardVote = useCallback(async (resolutionId: string, vote: string) => {
+    try {
+      const result = await api.boardVote(resolutionId, vote);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The vote did not save.");
+      return null;
+    }
+  }, []);
+
+  const pursueDeal = useCallback(async (dealId: string) => {
+    setBusy("deal");
+    setError(null);
+    try {
+      const result = await api.pursueDeal(dealId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The deal did not start.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const startTraining = useCallback(async (programId: string) => {
     setBusy("train");
     setError(null);
@@ -571,6 +631,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toggleLike,
       markRead,
       complainToHr,
+      requestReview,
+      conveneBoard,
+      boardVote,
+      pursueDeal,
       startTraining,
       startNewGame,
     }),
@@ -611,6 +675,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toggleLike,
       markRead,
       complainToHr,
+      requestReview,
+      conveneBoard,
+      boardVote,
+      pursueDeal,
       startTraining,
       startNewGame,
     ],
