@@ -467,10 +467,23 @@ CREATE TABLE IF NOT EXISTS player_trades (
   updated_at TEXT NOT NULL,
   UNIQUE (player_id, ticker)
 );
+
+CREATE TABLE IF NOT EXISTS pending_replies (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL REFERENCES npcs(id),
+  body TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT 'phone',
+  created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_try_at TEXT,
+  UNIQUE (player_id, npc_id, body, created_at)
+);
 `);
 
 export function resetPlayerData(playerId: string) {
   const tables = [
+    "pending_replies",
     "messages",
     "memories",
     "work_tasks",

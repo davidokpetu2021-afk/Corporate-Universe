@@ -489,6 +489,7 @@ export interface Relationship {
   phone: string | null;
   account_number?: string;
   is_contact: boolean;
+  extra?: boolean;
   can_talk: boolean;
   online?: boolean;
   busy?: boolean;

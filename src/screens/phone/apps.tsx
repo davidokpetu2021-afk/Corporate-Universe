@@ -252,6 +252,11 @@ export function MessageThread() {
 
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
 
+  // Show the last message when the thread opens, not the first.
+  useEffect(() => {
+    scrollDown();
+  }, [thread.length, npcId]);
+
   const send = async () => {
     const text = draft.trim();
     if (!text || busy) return;
@@ -1521,7 +1526,7 @@ export function WeatherApp() {
           <span className="muted">Humidity</span>
           <span>{weather.current.humidity}%</span>
         </div>
-        <p className="card-text">{weather.advisory}</p>
+
       </Card>
 
       <span className="section-label">Next days</span>
@@ -1542,9 +1547,7 @@ export function WeatherApp() {
           </div>
         </Card>
       ))}
-      <p className="small muted">
-        Weather moves travel plans. Heavy rain slows the roads to the industrial estate and the waterfront.
-      </p>
+
     </div>
   );
 }

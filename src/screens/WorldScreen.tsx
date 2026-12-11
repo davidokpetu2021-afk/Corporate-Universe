@@ -54,7 +54,7 @@ export default function WorldScreen() {
             <span className="pill">{state.story.effect.cost.toFixed(2)}× cost</span>
           </div>
           <span style={{ fontWeight: 650, fontSize: 13.5 }}>{state.story.headline}</span>
-          <p className="card-text" style={{ margin: "4px 0 0" }}>{state.story.effectLine}</p>
+
         </Card>
       ) : null}
 

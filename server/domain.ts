@@ -257,6 +257,16 @@ function districtOf(locationId: unknown): string | null {
   const loc = LOCATIONS.find((l) => l.id === locationId);
   return loc?.districtId ?? null;
 }
+function weatherFactor(iso?: string): number {
+  if (!iso) return 1;
+  const w = weatherFor(iso);
+  let factor = 1;
+  if (w.current.rain >= 70) factor *= 1.25;
+  else if (w.current.rain >= 40) factor *= 1.1;
+  if (w.current.high >= 33) factor *= 1.08;
+  return factor;
+}
+
 function transportFare(fromId: unknown, toId: unknown, iso?: string): number {
   if (!fromId || fromId === toId) return 0;
   const fromDistrict = districtOf(fromId);
@@ -265,7 +275,8 @@ function transportFare(fromId: unknown, toId: unknown, iso?: string): number {
     ? 1500
     : 2000 + Math.abs(DISTRICTS.findIndex((d) => d.id === fromDistrict) - DISTRICTS.findIndex((d) => d.id === toDistrict)) * 800;
   // The storyline cost index touches fares, meals, rent and shop prices.
-  return iso ? Math.round(base * storyEffect(iso).cost) : base;
+  // Weather also moves travel cost: rain and heat slow the roads.
+  return iso ? Math.round(base * storyEffect(iso).cost * weatherFactor(iso)) : base;
 }
 
 // ---------------------------------------------------------------------------
@@ -2015,7 +2026,7 @@ export function getState(playerId: string) {
   const myRank = playerRank(playerId);
   const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
   const relationships = many(
-    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id,
+    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, n.extra,
        n.routine_kind, n.shift_start, n.shift_end, n.sleep_start, n.sleep_end, c.name AS company_name
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
@@ -2046,6 +2057,7 @@ export function getState(playerId: string) {
     corporate_location_id: (r.corporate_location_id as string) ?? null,
     stage: (r.stage as string) ?? "stranger",
     last_npc_message_at: (r.last_npc_message_at as string) ?? null,
+    extra: Number(r.extra ?? 0) === 1,
   }));
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
@@ -3244,7 +3256,7 @@ export function visitLocation(playerId: string, locationId: unknown) {
   run(
     "UPDATE characters SET location_id = ?, energy = ?, hunger = ? WHERE player_id = ?",
     location.id,
-    Math.max(0, Number(character.energy ?? 100) - 5),
+    Math.max(0, Number(character.energy ?? 100) - (weatherFor(String(save.now)).current.rain >= 70 ? 8 : 5)),
     Math.min(100, Number(character.hunger ?? 0) + 5),
     playerId,
   );
@@ -3907,22 +3919,22 @@ function extraDismissLine(npc: Row): string {
 
 // Chat waits for the AI. When it is down the message stays unanswered and a
 // background sweep keeps trying, so no fake reply ever reaches the player.
-interface PendingReply {
-  playerId: string;
-  npcId: string;
-  body: string;
-  channel: "phone" | "face_to_face";
-  createdAt: string;
-  attempts: number;
-  lastTry: number;
-}
-
-const pendingReplies: PendingReply[] = [];
-
-function queuePendingReply(item: PendingReply): void {
-  if (pendingReplies.some((p) => p.playerId === item.playerId && p.npcId === item.npcId && p.body === item.body && p.createdAt === item.createdAt)) return;
-  pendingReplies.push(item);
-  if (pendingReplies.length > 200) pendingReplies.shift();
+// The queue lives in the database, so a deploy or restart cannot lose it.
+function queuePendingReply(item: { playerId: string; npcId: string; body: string; channel: "phone" | "face_to_face"; createdAt: string }): void {
+  try {
+    run(
+      `INSERT OR IGNORE INTO pending_replies (id, player_id, npc_id, body, channel, created_at, attempts, last_try_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, NULL)`,
+      randomUUID(),
+      item.playerId,
+      item.npcId,
+      item.body,
+      item.channel,
+      item.createdAt,
+    );
+  } catch (error) {
+    console.error("Queue pending reply failed:", error instanceof Error ? error.message : error);
+  }
 }
 
 const LATE_LINES = [
@@ -3938,21 +3950,29 @@ const LATE_LINES = [
  * the AI answers, the reply carries an apology for the wait now and then.
  */
 export async function retryPendingReplies(): Promise<number> {
-  if (!aiEnabled || pendingReplies.length === 0) return 0;
+  if (!aiEnabled) return 0;
+  const rows = many("SELECT * FROM pending_replies ORDER BY created_at LIMIT 4");
+  if (rows.length === 0) return 0;
   let delivered = 0;
-  const batch = pendingReplies.slice(0, 4);
-  for (const item of batch) {
-    const nowMs = Date.now();
-    if (nowMs - item.lastTry < 20_000) continue;
-    item.lastTry = nowMs;
-    item.attempts += 1;
+  for (const row of rows) {
+    const item = {
+      id: String(row.id),
+      playerId: String(row.player_id),
+      npcId: String(row.npc_id),
+      body: String(row.body),
+      channel: (String(row.channel) === "face_to_face" ? "face_to_face" : "phone") as "phone" | "face_to_face",
+      createdAt: String(row.created_at),
+    };
+    const lastTry = row.last_try_at ? Date.parse(String(row.last_try_at)) : 0;
+    if (Date.now() - lastTry < 20_000) continue;
+    run("UPDATE pending_replies SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), item.id);
     try {
       const npc = one("SELECT * FROM npcs WHERE id = ?", item.npcId);
       const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", item.playerId, item.npcId);
       const character = one("SELECT * FROM characters WHERE player_id = ?", item.playerId);
       const save = one("SELECT now FROM saves WHERE player_id = ?", item.playerId);
       if (!npc || !relationship || !character || !save) {
-        pendingReplies.splice(pendingReplies.indexOf(item), 1);
+        run("DELETE FROM pending_replies WHERE id = ?", item.id);
         continue;
       }
       const employment = one(
@@ -3985,7 +4005,7 @@ export async function retryPendingReplies(): Promise<number> {
         item.playerId,
         item.npcId,
       );
-      pendingReplies.splice(pendingReplies.indexOf(item), 1);
+      run("DELETE FROM pending_replies WHERE id = ?", item.id);
       delivered += 1;
     } catch (error) {
       console.error("Pending reply retry failed:", error instanceof Error ? error.message : error);

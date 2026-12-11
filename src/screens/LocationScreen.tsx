@@ -39,7 +39,6 @@ export default function LocationScreen() {
       a.rank - b.rank ||
       a.name.localeCompare(b.name),
     );
-  const myRank = (state.character as { rank?: number }).rank ?? 1;
   const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
@@ -55,7 +54,6 @@ export default function LocationScreen() {
     <div className="page">
       <BackLink to="/world">World</BackLink>
       <PageHead title={location.name} sub={`${location.district} district · 2 hours per visit`} />
-      <p className="card-text">{location.blurb}</p>
       <p className="small muted">Open {hoursText(config?.locationHours?.[location.id])}</p>
 
       {summary ? <div className="banner good">{summary}</div> : null}
@@ -89,10 +87,6 @@ export default function LocationScreen() {
           <p className="card-text">You are not in this building. Travel here to meet the people inside.</p>
         ) : (
           <>
-        <p className="small muted">
-          People follow their own daily schedule, so this list changes with the hour. Only people up to three
-          levels above you will speak with you. Others stay locked.
-        </p>
         {nearbyPeople.length === 0 ? (
           <p className="card-text">No one is in this building now.</p>
         ) : (
@@ -109,7 +103,9 @@ export default function LocationScreen() {
                 >
                   <div className="grow col">
                     <span style={{ fontWeight: 600, fontSize: 13.5 }}>
-                      {p.name} {p.is_contact ? <span className="pill accent">Contact</span> : null}
+                      {p.name}
+                      {p.extra ? <span className="pill" style={{ marginLeft: 6 }}>Resident</span> : null}
+                      {p.is_contact ? <span className="pill accent" style={{ marginLeft: 6 }}>Contact</span> : null}
                     </span>
                     <span className="small muted">
                       {p.role}
@@ -124,7 +120,7 @@ export default function LocationScreen() {
             })}
           </div>
         )}
-        <p className="small muted">Your level: {myRank}. Talk here is in person only.</p>
+
           </>
         )}
       </Card>
