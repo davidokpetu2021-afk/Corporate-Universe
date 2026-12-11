@@ -94,7 +94,7 @@ export default function PhoneScreen() {
   const firstName = state.character.preferred_name ?? state.character.first_name;
 
   return (
-    <div className="page">
+    <div className="page phone-page">
       <PhoneFrame
         className={npcId && appId === "messages" ? "chat-mode" : ""}
         onHome={() => navigate("/phone")}
@@ -181,7 +181,6 @@ export default function PhoneScreen() {
                   {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
                 </span>
               </div>
-              <div className="hr" />
               {npcId && appId === "messages" ? (
                 <MessageThread />
               ) : applicationId && app.id === "linkedwork" ? (

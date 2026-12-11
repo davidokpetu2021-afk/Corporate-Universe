@@ -25,10 +25,10 @@ export function PhoneFrame({
         <div className="phone-screen">{children}</div>
         <div className="phone-nav">
           <button type="button" className="phone-nav-home" onClick={onHome} aria-label="Home">
-            <SilhouetteIcon name="home" color="#fff" size={20} />
+            <SilhouetteIcon name="home" color="rgba(255,255,255,0.55)" size={20} />
           </button>
           <button type="button" className="phone-nav-back" onClick={onBack} aria-label="Back">
-            <SilhouetteIcon name="back" color="#fff" size={20} />
+            <SilhouetteIcon name="back" color="rgba(255,255,255,0.55)" size={20} />
           </button>
         </div>
       </div>
