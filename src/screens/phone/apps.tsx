@@ -212,7 +212,7 @@ export function MessagesApp() {
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, config } = useGame();
+  const { sendMessage, busy, error, config, refresh } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
@@ -237,6 +237,16 @@ export function MessageThread() {
       }),
     [state.messages, npcId],
   );
+
+  const waitingOnNpc = Boolean(rel && thread.length > 0 && thread[thread.length - 1].sender === "player");
+
+  // An unanswered message is retried on the server. Poll while the player waits
+  // so the reply appears on its own when the line comes back.
+  useEffect(() => {
+    if (!waitingOnNpc) return;
+    const id = setInterval(() => void refresh(), 12_000);
+    return () => clearInterval(id);
+  }, [waitingOnNpc, refresh]);
 
   if (!rel) return <Empty>Contact not found.</Empty>;
 
@@ -296,6 +306,11 @@ export function MessageThread() {
                   Scripted reply · AI was not available
                 </span>
               ) : null}
+              {(meta as (MessageMeta & { delayed?: boolean }) | null)?.delayed ? (
+                <span className="small" style={{ display: "block", marginTop: 4, color: "var(--muted-2)" }}>
+                  Late reply · network or a busy day
+                </span>
+              ) : null}
               <span className="wa-time">
                 {clock(m.created_at)}
                 {m.sender === "player" ? <span className="wa-ticks"> ✓✓</span> : null}
@@ -305,7 +320,7 @@ export function MessageThread() {
         })}
         {thread.length > 0 && thread[thread.length - 1].sender === "player" ? (
           <span className="small muted wa-waiting">
-            Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}
+            Unanswered · the line keeps trying. Network or a busy day may hold the reply.
           </span>
         ) : null}
         <div ref={endRef} />
@@ -1400,6 +1415,395 @@ export function NextStageApp({ id }: { id: string }) {
           This app unlocks with seniority or ownership. Current status:{" "}
           {owned ? "company owner, limited governance access" : state.employment ? "employed, no governance access" : "no employer"}.
         </span>
+      </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Bills, weather, sport, trading and business tracking
+// ---------------------------------------------------------------------------
+
+export function BillsApp() {
+  const state = useGameState();
+  const { payBill, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const unpaid = state.bills.filter((b) => b.status !== "paid");
+  const paid = state.bills.filter((b) => b.status === "paid");
+  const dueTotal = unpaid.reduce((sum, b) => sum + Number(b.amount), 0);
+  const personal = state.accounts.find((a) => a.kind === "personal");
+
+  const pay = async (id: string) => {
+    setNotice(null);
+    const message = await payBill(id);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Bills this month</span>
+        <span style={{ fontSize: 24, fontWeight: 700 }}>{naira(dueTotal)}</span>
+        <span className="small muted">
+          {unpaid.length} open · wallet {naira(personal?.balance ?? 0)}
+        </span>
+        <p className="small muted">
+          Rent leaves by standing order on the 1st. Everything else you pay here. A late bill adds a 5% fee.
+        </p>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <span className="section-label">Open bills</span>
+      {unpaid.length === 0 ? <Empty>Everything is paid. Good.</Empty> : null}
+      {unpaid.map((bill) => (
+        <Card key={bill.id}>
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{bill.title}</span>
+              <span className="small muted">{bill.provider}</span>
+            </div>
+            <span className={`pill ${bill.overdue ? "bad" : ""}`}>{bill.overdue ? "late" : "due"}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Due {shortDate(bill.due_at)}</span>
+            <span className="mono">{naira(bill.amount)}</span>
+          </div>
+          {bill.note ? <span className="small muted">{bill.note}</span> : null}
+          <button
+            className="btn btn-sm btn-accent btn-block"
+            disabled={busy !== null}
+            onClick={() => void pay(bill.id)}
+          >
+            {busy === "bill" ? "Paying…" : `Pay ${naira(bill.amount)}`}
+          </button>
+        </Card>
+      ))}
+
+      <span className="section-label">Paid</span>
+      {paid.slice(0, 6).map((bill) => (
+        <div key={bill.id} className="row between">
+          <div className="col">
+            <span className="small" style={{ fontWeight: 600 }}>{bill.title}</span>
+            <span className="small muted">{bill.provider}{bill.note ? ` · ${bill.note}` : ""}</span>
+          </div>
+          <div className="col" style={{ alignItems: "flex-end" }}>
+            <span className="mono small">{naira(bill.amount)}</span>
+            <span className="pill good">paid</span>
+          </div>
+        </div>
+      ))}
+      {paid.length === 0 ? <p className="small muted">No bills paid yet this month.</p> : null}
+    </div>
+  );
+}
+
+export function WeatherApp() {
+  const state = useGameState();
+  const weather = state.weather;
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent weather-hero">
+        <span className="section-label">{weather.city} now</span>
+        <div className="row" style={{ gap: 12, alignItems: "center" }}>
+          <span style={{ fontSize: 46 }} aria-hidden>{weather.current.icon}</span>
+          <div className="col">
+            <span style={{ fontSize: 34, fontWeight: 700, lineHeight: 1 }}>{weather.current.high}°</span>
+            <span className="small muted">{weather.current.label} · low {weather.current.low}°</span>
+          </div>
+        </div>
+        <div className="row between small">
+          <span className="muted">Rain chance</span>
+          <span>{weather.current.rain}%</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Humidity</span>
+          <span>{weather.current.humidity}%</span>
+        </div>
+        <p className="card-text">{weather.advisory}</p>
+      </Card>
+
+      <span className="section-label">Next days</span>
+      {weather.forecast.map((day) => (
+        <Card key={day.date}>
+          <div className="row between">
+            <div className="row" style={{ gap: 10 }}>
+              <span style={{ fontSize: 22 }} aria-hidden>{day.icon}</span>
+              <div className="col">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{shortDate(day.date)}</span>
+                <span className="small muted">{day.label}</span>
+              </div>
+            </div>
+            <div className="col" style={{ alignItems: "flex-end" }}>
+              <span className="mono small">{day.high}° / {day.low}°</span>
+              <span className="small muted">{day.rain}% rain</span>
+            </div>
+          </div>
+        </Card>
+      ))}
+      <p className="small muted">
+        Weather moves travel plans. Heavy rain slows the roads to the industrial estate and the waterfront.
+      </p>
+    </div>
+  );
+}
+
+export function SportsApp() {
+  const state = useGameState();
+  const { buyTicket, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const sports = state.sports;
+
+  const buy = async (id: string) => {
+    setNotice(null);
+    const message = await buyTicket(id);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">{sports.league}</span>
+        <span className="small muted">City Stadium holds the big matches. A seat goes on your calendar.</span>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <span className="section-label">Fixtures</span>
+      {sports.fixtures.map((f) => (
+        <Card key={f.id}>
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{f.home} vs {f.away}</span>
+              <span className="small muted">{shortDate(f.date)} · {f.kickoff} · {f.venue}</span>
+            </div>
+            <span className={`pill ${f.score ? "good" : "accent"}`}>{f.score ?? "on sale"}</span>
+          </div>
+          {!f.score ? (
+            <button
+              className="btn btn-sm btn-accent btn-block"
+              disabled={busy !== null}
+              onClick={() => void buy(f.id)}
+            >
+              {busy === "ticket" ? "Booking…" : `Buy seat · ${naira(f.ticket)}`}
+            </button>
+          ) : null}
+        </Card>
+      ))}
+
+      <span className="section-label">Table</span>
+      <Card>
+        <div className="row between small muted">
+          <span style={{ width: 22 }}>#</span>
+          <span className="grow">Club</span>
+          <span>P</span>
+          <span>W</span>
+          <span>D</span>
+          <span>L</span>
+          <span style={{ width: 32, textAlign: "right" }}>Pts</span>
+        </div>
+        {sports.table.map((row, index) => (
+          <div key={row.name} className="row between small" style={{ padding: "4px 0" }}>
+            <span style={{ width: 22, color: "var(--muted-2)" }}>{index + 1}</span>
+            <span className="grow truncate" style={{ fontWeight: index < 3 ? 650 : 400 }}>{row.name}</span>
+            <span>{row.played}</span>
+            <span>{row.won}</span>
+            <span>{row.drawn}</span>
+            <span>{row.lost}</span>
+            <span className="mono" style={{ width: 32, textAlign: "right" }}>{row.points}</span>
+          </div>
+        ))}
+      </Card>
+
+      <span className="section-label">Latest results</span>
+      {sports.results.map((f) => (
+        <div key={f.id} className="row between small">
+          <span className="muted">{f.home} vs {f.away}</span>
+          <span className="mono">{f.score}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function TradeApp() {
+  const state = useGameState();
+  const { trade, busy, error } = useGame();
+  const [ticker, setTicker] = useState(state.market[0]?.ticker ?? "MER");
+  const [quantity, setQuantity] = useState("10");
+  const [notice, setNotice] = useState<string | null>(null);
+  const quote = state.market.find((m) => m.ticker === ticker) ?? state.market[0];
+  const qty = Math.floor(Number(quantity));
+  const cost = quote ? quote.price * (Number.isFinite(qty) ? qty : 0) : 0;
+  const personal = state.accounts.find((a) => a.kind === "personal");
+
+  const send = async (side: "buy" | "sell") => {
+    setNotice(null);
+    if (!Number.isFinite(qty) || qty < 1) return;
+    const message = await trade(ticker, side, qty);
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Your portfolio</span>
+        <span style={{ fontSize: 22, fontWeight: 700 }}>{naira(state.portfolioValue)}</span>
+        <span className="small muted">
+          {state.holdings.length} position{state.holdings.length === 1 ? "" : "s"} · cash {naira(personal?.balance ?? 0)}
+        </span>
+      </Card>
+
+      {notice ? <div className="banner good">{notice}</div> : null}
+      {error ? <div className="banner bad">{error}</div> : null}
+
+      <span className="section-label">Holdings</span>
+      {state.holdings.length === 0 ? <Empty>No shares yet. Buy a position below.</Empty> : null}
+      {state.holdings.map((h) => (
+        <Card key={h.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650 }}>{h.ticker} · {h.name}</span>
+            <span className={`pill ${h.gain >= 0 ? "good" : "bad"}`}>{h.gain >= 0 ? "+" : ""}{naira(h.gain)}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">{h.quantity} shares · avg {naira(h.avg_price)}</span>
+            <span className="mono">{naira(h.price)}</span>
+          </div>
+        </Card>
+      ))}
+
+      <span className="section-label">Market</span>
+      {state.market.map((m) => (
+        <button
+          key={m.ticker}
+          className={`card ${m.ticker === ticker ? "accent" : ""}`}
+          style={{ textAlign: "left" }}
+          onClick={() => setTicker(m.ticker)}
+        >
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{m.ticker} · {m.name}</span>
+              <span className="small muted">{m.changePct >= 0 ? "up" : "down"} {Math.abs(m.changePct)}% today</span>
+            </div>
+            <div className="col" style={{ alignItems: "flex-end" }}>
+              <span className="mono">{naira(m.price)}</span>
+              <span className={`small ${m.change >= 0 ? "amount-pos" : "amount-neg"}`}>
+                {m.change >= 0 ? "+" : ""}{naira(m.change)}
+              </span>
+            </div>
+          </div>
+        </button>
+      ))}
+
+      <Card>
+        <span className="section-label">Order · {quote?.name}</span>
+        <div className="row" style={{ gap: 8 }}>
+          <input
+            className="input"
+            type="number"
+            min={1}
+            max={500}
+            value={quantity}
+            onChange={(e) => setQuantity(e.target.value)}
+            aria-label="Share quantity"
+          />
+          <span className="mono small" style={{ alignSelf: "center" }}>{naira(cost)}</span>
+        </div>
+        <div className="row" style={{ gap: 8, marginTop: 8 }}>
+          <button className="btn btn-accent grow" disabled={busy !== null || !quote || qty < 1} onClick={() => void send("buy")}>
+            {busy === "trade" ? "…" : "Buy"}
+          </button>
+          <button className="btn grow" disabled={busy !== null || qty < 1} onClick={() => void send("sell")}>
+            Sell
+          </button>
+        </div>
+        <p className="small muted">Prices move with the city day. Selling pays the current price into your wallet.</p>
+      </Card>
+    </div>
+  );
+}
+
+export function BusinessApp() {
+  const state = useGameState();
+  const owned = state.companies.find((c) => c.player_owned);
+  if (!owned) {
+    return (
+      <div className="col" style={{ gap: 10 }}>
+        <Empty>No company on file. Start a founder path or register later.</Empty>
+        <p className="small muted">Tracking shows cash, payroll, contracts and profit when you own a business.</p>
+      </div>
+    );
+  }
+  const payroll = state.departments.reduce((sum, d) => sum + d.headcount * d.salary, 0);
+  const staff = state.departments.reduce((sum, d) => sum + d.headcount, 0);
+  const active = state.projects.filter((p) => p.status === "active");
+  const completed = state.projects.filter((p) => p.status === "completed");
+  const earned = completed.reduce((sum, p) => sum + Number(p.payout), 0);
+  const spent = completed.reduce((sum, p) => sum + Number(p.cost), 0);
+  const companyTx = state.transactions.filter((t) =>
+    state.accounts.some((a) => a.kind === "company" && a.id === t.account_id),
+  );
+  const inflow = companyTx.filter((t) => t.amount > 0).reduce((sum, t) => sum + t.amount, 0);
+  const outflow = companyTx.filter((t) => t.amount < 0).reduce((sum, t) => sum + Math.abs(t.amount), 0);
+
+  const rows: { label: string; value: string; tone?: string }[] = [
+    { label: "Cash", value: naira(owned.cash, true) },
+    { label: "Valuation", value: naira(owned.valuation, true) },
+    { label: "Monthly payroll", value: naira(payroll), tone: "amount-neg" },
+    { label: "Staff", value: String(staff) },
+    { label: "Completed contract profit", value: naira(earned - spent), tone: earned - spent >= 0 ? "amount-pos" : "amount-neg" },
+    { label: "Money in (recent)", value: naira(inflow), tone: "amount-pos" },
+    { label: "Money out (recent)", value: naira(outflow), tone: "amount-neg" },
+    { label: "Reputation", value: `${owned.reputation}/100` },
+  ];
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="small muted">{owned.industry}</span>
+        <span style={{ fontSize: 19, fontWeight: 700 }}>{owned.name}</span>
+        <span className="small muted">{active.length} active contract{active.length === 1 ? "" : "s"} · {staff} on payroll</span>
+      </Card>
+
+      <span className="section-label">Tracking</span>
+      <Card>
+        {rows.map((row) => (
+          <div key={row.label} className="row between small" style={{ padding: "4px 0" }}>
+            <span className="muted">{row.label}</span>
+            <span className={`mono ${row.tone ?? ""}`}>{row.value}</span>
+          </div>
+        ))}
+      </Card>
+
+      <span className="section-label">Contracts</span>
+      {active.length === 0 ? <Empty>No running contract. Start one below.</Empty> : null}
+      {active.map((p) => (
+        <Card key={p.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{p.name}</span>
+            <span className="pill accent">running</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Cost {naira(p.cost)}</span>
+            <span className="mono">payout {naira(p.payout)}</span>
+          </div>
+          <span className="small muted">Delivers {shortDate(p.ends_at)}.</span>
+        </Card>
+      ))}
+
+      <CompanyOps />
+
+      <span className="section-label">Recent company money</span>
+      <Card>
+        {companyTx.slice(0, 8).map((t) => (
+          <div key={t.id} className="row between small" style={{ padding: "3px 0" }}>
+            <span className="muted truncate" style={{ maxWidth: "65%" }}>{t.description}</span>
+            <span className={`mono ${t.amount >= 0 ? "amount-pos" : "amount-neg"}`}>{naira(t.amount)}</span>
+          </div>
+        ))}
+        {companyTx.length === 0 ? <p className="small muted">No company transactions yet.</p> : null}
       </Card>
     </div>
   );

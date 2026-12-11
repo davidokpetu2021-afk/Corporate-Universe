@@ -138,6 +138,22 @@ export const api = {
       playerKey: getPlayerKey(),
       mode,
     }),
+  payBill: (billId: string) =>
+    request<{ message: string; state: GameState }>(`/api/bills/${encodeURIComponent(billId)}/pay`, {
+      playerKey: getPlayerKey(),
+    }),
+  trade: (ticker: string, side: "buy" | "sell", quantity: number) =>
+    request<{ message: string; state: GameState }>("/api/trade", {
+      playerKey: getPlayerKey(),
+      ticker,
+      side,
+      quantity,
+    }),
+  buyTicket: (fixtureId: string) =>
+    request<{ message: string; state: GameState }>("/api/sports/ticket", {
+      playerKey: getPlayerKey(),
+      fixtureId,
+    }),
   sellProperty: (assetId: string) =>
     request<{ message: string; state: GameState }>("/api/property/sell", {
       playerKey: getPlayerKey(),

@@ -12,6 +12,7 @@ import {
   type VacancyInfo,
 } from "./careers.ts";
 import {
+  aiEnabled,
   generateNpcReply,
   generateSuggestions,
   scriptedReply,
@@ -31,6 +32,7 @@ import {
   LOCATIONS,
   NEIGHBOURHOODS,
   NPCS,
+  EXTRA_NPCS,
   NPC_ROUTINES,
   type NpcRoutineKind,
   SCHOOLS,
@@ -48,6 +50,8 @@ import {
   pathById,
   type AttributeKey,
 } from "./world.ts";
+
+const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
 
 export function pruneInPersonMessages(playerId: string, now: string) {
   const cutoffMs = Date.parse(now) - 24 * 3600_000;
@@ -174,6 +178,21 @@ export function askForNumber(playerId: string, npcId: unknown) {
     throw new GameError(`${npc.name} is not here. You can only ask in person.`);
   }
 
+  // Background people never hand out a number. They do not want the call.
+  if (Number(npc.extra ?? 0) === 1) {
+    const lines = ["No. I do not give my number to strangers.", "Why would I give you my number?", "Not happening. Ask around."];
+    const line = lines[npcSeed(String(npc.id)) % lines.length];
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
+      randomUUID(),
+      playerId,
+      npcId,
+      line,
+      now,
+    );
+    return { given: false, phone: null, line };
+  }
+
   const mine = playerRank(playerId);
   const theirs = npcRank(npc.role);
   if (theirs >= 9 || theirs > mine) {
@@ -263,6 +282,10 @@ function isHoliday(iso: string): boolean {
 }
 
 // Stable per-NPC seed so variation is deterministic rather than jittery.
+function unitSeed(text: string): number {
+  return (npcSeed(text) % 1000) / 1000;
+}
+
 function npcSeed(npcId: string): number {
   let h = 0;
   for (let i = 0; i < npcId.length; i++) h = (h * 31 + npcId.charCodeAt(i)) >>> 0;
@@ -827,6 +850,13 @@ export function tickPlayerTime(playerId: string): void {
     nowIso(),
     playerId,
   );
+
+  // Work keeps arriving through the working day.
+  const hour = new Date(finalIso).getUTCHours();
+  const employment = activeEmployment(playerId);
+  if (employment && hour >= 8 && hour < 18 && openTaskCount(playerId) < 5 && Math.random() < 0.45) {
+    createWorkTask(playerId, employment, finalIso, 1);
+  }
   });
   // NPC-initiated messages (fire and forget; only close/familiar contacts).
   const save2 = one("SELECT now FROM saves WHERE player_id = ?", playerId);
@@ -1044,10 +1074,10 @@ function seedStaticWorld() {
     run(`UPDATE businesses SET inventory = ? WHERE id = ?`, JSON.stringify(b.inventory), b.id);
   }
 
-  for (const n of NPCS) {
+  for (const n of ALL_NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id, extra)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -1068,8 +1098,9 @@ function seedStaticWorld() {
       n.sportInterest,
       n.civicInstitutionId,
       n.corporateLocationId,
+      n.extra ? 1 : 0,
     );
-    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ?, corporate_location_id = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.corporateLocationId, n.id);
+    run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ?, corporate_location_id = ?, extra = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.corporateLocationId, n.extra ? 1 : 0, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
     if (!existing && n.companyId) {
       run(
@@ -1272,6 +1303,25 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     );
   }
 
+  // Background residents exist in the city but hold no tie to the player.
+  for (const npc of EXTRA_NPCS) {
+    run(
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 'stranger', 0)`,
+      randomUUID(),
+      playerId,
+      npc.id,
+      npc.base.trust,
+      npc.base.respect,
+      npc.base.loyalty,
+      npc.base.affection,
+      npc.base.fear,
+      npc.base.rivalry,
+      npc.base.influence,
+      startTime,
+    );
+  }
+
   for (const member of personalCircle) {
     const seed = NPCS.find((n) => n.id === member.id);
     if (!seed) continue;
@@ -1386,8 +1436,11 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   addPost(playerId, "Zainab Yusuf", "Officer, Meridian Capital Bank", "Anyone else stuck on the credit review queue? Third day of it.", null, startTime);
   addPost(playerId, "NewsWire", "Business news", "Lekota inflation ticked up to 14.2%. Lenders are tightening consumer credit.", null, startTime);
 
-  // A new job starts with two open work tasks.
+  // A new job starts with two open work tasks and its first bill run.
   seedWorkTasks(playerId, startTime);
+  seedMonthlyBills(playerId, startTime);
+  const startingJob = activeEmployment(playerId);
+  if (startingJob) skillRow(playerId, skillKeyFor(String(startingJob.department), String(startingJob.role)), startTime);
 
   run(
     `INSERT INTO audit_log (id, player_id, action, detail, created_at)
@@ -1401,6 +1454,539 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   return playerId;
 }
 
+// ---------------------------------------------------------------------------
+// Skills: gain by doing, rust when left alone
+// ---------------------------------------------------------------------------
+
+const SKILL_LABELS: Record<string, string> = {
+  office: "Office admin",
+  analysis: "Analysis",
+  engineering: "Engineering",
+  operations: "Operations",
+  selling: "Selling",
+  people: "People",
+  marketing: "Marketing",
+  compliance: "Compliance",
+  service: "Service",
+};
+
+function skillKeyFor(department: string, title: string): string {
+  const text = `${department} ${title}`.toLowerCase();
+  if (/finance|bank|credit|account|audit|payroll|tax|budget|cash/.test(text)) return "analysis";
+  if (/technology|software|platform|api|query|bug|release|data engineering/.test(text)) return "engineering";
+  if (/operation|logistic|supply|warehouse|delivery|courier|stock|safety/.test(text)) return "operations";
+  if (/sales|quote|account|deal|lead|proposal|client/.test(text)) return "selling";
+  if (/human resource|recruit|cv|training|staff|attendance|roster/.test(text)) return "people";
+  if (/marketing|campaign|newsletter|website|brand|ad spend/.test(text)) return "marketing";
+  if (/legal|contract|compliance|filing|clause/.test(text)) return "compliance";
+  if (/customer|support|ticket|complaint|faq/.test(text)) return "service";
+  return "office";
+}
+
+function skillRow(playerId: string, skill: string, now: string): Row {
+  const existing = one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, skill);
+  if (existing) return existing;
+  run(
+    "INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, 30, 0, ?)",
+    playerId,
+    skill,
+    now,
+  );
+  return one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, skill)!;
+}
+
+function skillLevel(playerId: string, skill: string, now: string): number {
+  return Number(skillRow(playerId, skill, now).level);
+}
+
+/** Exposure always teaches something. A clean delivery teaches more. */
+function gainSkill(playerId: string, skill: string, amount: number, now: string): number {
+  const row = skillRow(playerId, skill, now);
+  const level = clamp(Number(row.level) + amount);
+  run(
+    "UPDATE player_skills SET level = ?, uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?",
+    level,
+    now,
+    playerId,
+    skill,
+  );
+  return level;
+}
+
+/**
+ * Rust. After four idle days a skill drops 1.5 points a day, which is faster
+ * than a single use can build it back. Nothing rots below 10.
+ */
+function decaySkills(playerId: string, now: string): void {
+  const rows = many("SELECT * FROM player_skills WHERE player_id = ?", playerId);
+  for (const row of rows) {
+    const last = Date.parse(String(row.last_used_at));
+    if (!Number.isFinite(last)) continue;
+    const idleDays = Math.floor((Date.parse(now) - last) / 86400_000);
+    if (idleDays < 4) continue;
+    const drop = Math.round((idleDays - 3) * 1.5);
+    const level = Math.max(10, Number(row.level) - drop);
+    run(
+      "UPDATE player_skills SET level = ?, last_used_at = ? WHERE player_id = ? AND skill = ?",
+      level,
+      now,
+      playerId,
+      row.skill,
+    );
+  }
+}
+
+function skillsFor(playerId: string): { skill: string; label: string; level: number; uses: number; lastUsedAt: string }[] {
+  return many("SELECT * FROM player_skills WHERE player_id = ? ORDER BY level DESC", playerId).map((row) => ({
+    skill: String(row.skill),
+    label: SKILL_LABELS[String(row.skill)] ?? String(row.skill),
+    level: Number(row.level),
+    uses: Number(row.uses),
+    lastUsedAt: String(row.last_used_at),
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Weather, sport and the market: read-only views built from the date
+// ---------------------------------------------------------------------------
+
+function hashSeed(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+const WEATHER_KINDS = [
+  { label: "Sunny", icon: "☀️", rain: 5 },
+  { label: "Cloudy", icon: "⛅", rain: 20 },
+  { label: "Light rain", icon: "🌦️", rain: 55 },
+  { label: "Heavy rain", icon: "🌧️", rain: 85 },
+  { label: "Harmattan haze", icon: "🌫️", rain: 10 },
+];
+
+export function weatherFor(now: string) {
+  const days: { date: string; label: string; icon: string; high: number; low: number; rain: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const date = new Date(Date.parse(now) + i * 86400_000).toISOString().slice(0, 10);
+    const seed = hashSeed(`lekota-${date}`);
+    const kind = WEATHER_KINDS[seed % WEATHER_KINDS.length];
+    const high = 27 + (seed % 8);
+    days.push({
+      date,
+      label: kind.label,
+      icon: kind.icon,
+      high,
+      low: high - 8 - (seed % 3),
+      rain: kind.rain,
+    });
+  }
+  const today = days[0];
+  return {
+    city: "Lekota",
+    current: { ...today, humidity: 52 + (hashSeed(now.slice(0, 10)) % 35) },
+    forecast: days.slice(1),
+    advisory: today.rain >= 70 ? "Carry an umbrella. Roads will flood in the low areas." : today.high >= 33 ? "Hot day. Drink water and avoid the open sun at noon." : "Fair weather for travel across the city.",
+  };
+}
+
+const SPORT_CLUBS = ["Lekota United", "Vault City", "Crown Rangers", "Market Rovers", "Foundry FC", "Cedar Athletic", "Riverside Stars", "Summit Wanderers"];
+
+function fixtureDay(now: string) {
+  return Math.floor(Date.parse(now) / 86400_000);
+}
+
+export function sportWorld(now: string) {
+  const day = fixtureDay(now);
+  const table = SPORT_CLUBS.map((name, i) => {
+    const played = 18 + (day % 5);
+    const won = 5 + ((day + i * 3) % 8);
+    const drawn = 2 + ((day + i * 5) % 5);
+    const lost = Math.max(0, played - won - drawn);
+    const goals = 18 + ((day * 3 + i * 7) % 22);
+    return {
+      name,
+      played,
+      won,
+      drawn,
+      lost,
+      goals,
+      points: won * 3 + drawn,
+    };
+  }).sort((a, b) => b.points - a.points || b.goals - a.goals);
+
+  const fixtures: { id: string; date: string; kickoff: string; home: string; away: string; venue: string; score: string | null; ticket: number }[] = [];
+  for (let i = 0; i < 5; i++) {
+    const date = new Date(Date.parse(now) + i * 86400_000).toISOString().slice(0, 10);
+    for (let m = 0; m < 2; m++) {
+      const seed = hashSeed(`${date}-${m}`);
+      const home = SPORT_CLUBS[seed % SPORT_CLUBS.length];
+      let away = SPORT_CLUBS[(seed + 3 + m) % SPORT_CLUBS.length];
+      if (away === home) away = SPORT_CLUBS[(seed + 5) % SPORT_CLUBS.length];
+      const played = i === 0 && m === 0 ? null : `${seed % 4} - ${(seed >> 3) % 4}`;
+      fixtures.push({
+        id: `fix-${date}-${m}`,
+        date,
+        kickoff: m === 0 ? "16:00" : "19:30",
+        home,
+        away,
+        venue: "City Stadium, Waterfront",
+        score: i === 0 && m === 0 ? null : played,
+        ticket: 5000 + m * 2000,
+      });
+    }
+  }
+  const results = fixtures.filter((f) => f.score);
+  return { league: "Lekota Premier League", table, fixtures, results: results.slice(0, 4) };
+}
+
+export function buyMatchTicket(playerId: string, fixtureId: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  if (typeof fixtureId !== "string") throw new GameError("Choose a match.");
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const match = sportWorld(now).fixtures.find((f) => f.id === fixtureId);
+  if (!match) throw new GameError("That match is not on sale.", 404);
+  if (match.score) throw new GameError("That match has already been played.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  if (ledgerBalance(playerId, account.id as string) < match.ticket) {
+    throw new GameError(`A ticket costs ${loanMoney(match.ticket)}. You do not have it.`);
+  }
+  const existing = one(
+    "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
+    playerId,
+    `${match.home} vs ${match.away}`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+  );
+  if (existing) throw new GameError("You already have a ticket for this match.");
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -match.ticket,
+    type: "entertainment",
+    description: `Match ticket - ${match.home} vs ${match.away}`,
+    reference: `ticket-${fixtureId}`,
+    timestamp: now,
+    idempotencyKey: `ticket-${playerId}-${fixtureId}`,
+  });
+  run(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES (?, ?, 'event', ?, ?, ?, ?, 'summit-centre', 'scheduled')`,
+    randomUUID(),
+    playerId,
+    `${match.home} vs ${match.away}`,
+    `Lekota Premier League at ${match.venue}. Seat paid ${loanMoney(match.ticket)}.`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+    `${match.date}T${match.kickoff}:00.000Z`,
+  );
+  const eventId = recordEvent(playerId, "sport.ticket", { fixtureId, price: match.ticket }, "player_action");
+  notify(playerId, "mail", "Match ticket booked", `${match.home} vs ${match.away} on ${match.date} at ${match.kickoff}.`, eventId);
+  return { message: `Ticket booked for ${match.home} vs ${match.away}, ${match.date} at ${match.kickoff}.`, state: getState(playerId) };
+}
+
+const MARKET_ASSETS = [
+  { ticker: "MER", name: "Meridian Capital", base: 420 },
+  { ticker: "HAL", name: "Halcyon Energy", base: 860 },
+  { ticker: "ORB", name: "Orbit Systems", base: 1240 },
+  { ticker: "ADN", name: "Adunni Foods", base: 310 },
+  { ticker: "VLT", name: "Vault Logistics", base: 540 },
+  { ticker: "KOT", name: "Kota Retail", base: 190 },
+  { ticker: "ZEN", name: "Zenith Cement", base: 720 },
+  { ticker: "LEK", name: "Lekota Index", base: 500 },
+];
+
+function priceOn(ticker: string, base: number, day: number): number {
+  const wave = Math.sin((day + hashSeed(ticker) % 11) / 6) * 0.07;
+  const noise = (unitSeed(`${ticker}-${day}`) - 0.5) * 0.04;
+  return Math.round(base * (1 + wave + noise));
+}
+
+export function marketPrices(now: string) {
+  const day = fixtureDay(now);
+  return MARKET_ASSETS.map((a) => {
+    const price = priceOn(a.ticker, a.base, day);
+    const previous = priceOn(a.ticker, a.base, day - 1);
+    const change = price - previous;
+    return {
+      ticker: a.ticker,
+      name: a.name,
+      price,
+      change,
+      changePct: previous ? Math.round((change / previous) * 1000) / 10 : 0,
+    };
+  });
+}
+
+export function tradeShares(playerId: string, tickerRaw: unknown, sideRaw: unknown, quantityRaw: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const ticker = typeof tickerRaw === "string" ? tickerRaw.toUpperCase() : "";
+  const asset = MARKET_ASSETS.find((a) => a.ticker === ticker);
+  if (!asset) throw new GameError("Choose a listed company.", 404);
+  const side = sideRaw === "sell" ? "sell" : "buy";
+  const quantity = Math.floor(Number(quantityRaw));
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 500) {
+    throw new GameError("Trade between 1 and 500 shares.");
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const price = marketPrices(now).find((m) => m.ticker === ticker)!.price;
+  const value = price * quantity;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const holding = one("SELECT * FROM player_trades WHERE player_id = ? AND ticker = ?", playerId, ticker);
+
+  if (side === "buy") {
+    if (ledgerBalance(playerId, account.id as string) < value) {
+      throw new GameError(`That costs ${loanMoney(value)}. Your balance is ${loanMoney(ledgerBalance(playerId, account.id as string))}.`);
+    }
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -value,
+      type: "share_purchase",
+      description: `Bought ${quantity} ${ticker} at ${loanMoney(price)}`,
+      reference: `trade-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+    if (holding) {
+      const totalQty = Number(holding.quantity) + quantity;
+      const avg = (Number(holding.avg_price) * Number(holding.quantity) + value) / totalQty;
+      run(
+        "UPDATE player_trades SET quantity = ?, avg_price = ?, updated_at = ? WHERE id = ?",
+        totalQty,
+        Math.round(avg * 100) / 100,
+        now,
+        holding.id,
+      );
+    } else {
+      run(
+        "INSERT INTO player_trades (id, player_id, ticker, name, quantity, avg_price, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        randomUUID(),
+        playerId,
+        ticker,
+        asset.name,
+        quantity,
+        price,
+        now,
+      );
+    }
+    notify(playerId, "mail", "Trade filled", `Bought ${quantity} ${ticker} at ${loanMoney(price)}.`, null);
+    return { message: `Bought ${quantity} ${ticker} at ${loanMoney(price)}.`, state: getState(playerId) };
+  }
+
+  if (!holding || Number(holding.quantity) < quantity) throw new GameError("You do not hold that many shares.");
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: value,
+    type: "share_sale",
+    description: `Sold ${quantity} ${ticker} at ${loanMoney(price)}`,
+    reference: `trade-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  const left = Number(holding.quantity) - quantity;
+  if (left === 0) run("DELETE FROM player_trades WHERE id = ?", holding.id);
+  else run("UPDATE player_trades SET quantity = ?, updated_at = ? WHERE id = ?", left, now, holding.id);
+  notify(playerId, "mail", "Trade filled", `Sold ${quantity} ${ticker} at ${loanMoney(price)}.`, null);
+  return { message: `Sold ${quantity} ${ticker} at ${loanMoney(price)}.`, state: getState(playerId) };
+}
+
+// ---------------------------------------------------------------------------
+// Bills paid on the phone
+// ---------------------------------------------------------------------------
+
+const BILL_KINDS = [
+  { kind: "electricity", title: "Electricity", provider: "Ikeja Power", amount: 12_000, dueDay: 9 },
+  { kind: "water", title: "Water", provider: "Lekota Water Board", amount: 4_500, dueDay: 11 },
+  { kind: "internet", title: "Internet", provider: "SwiftNet Fibre", amount: 18_000, dueDay: 7 },
+  { kind: "transport", title: "Transport pass", provider: "Lekota Transit", amount: 15_000, dueDay: 4 },
+];
+
+function currentPeriod(now: string): string {
+  return now.slice(0, 7);
+}
+
+function seedMonthlyBills(playerId: string, now: string): number {
+  const period = currentPeriod(now);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return 0;
+  let inserted = 0;
+  for (const b of BILL_KINDS) {
+    const exists = one("SELECT id FROM player_bills WHERE player_id = ? AND kind = ? AND period = ?", playerId, b.kind, period);
+    if (exists) continue;
+    const dueAt = new Date(Date.parse(`${period}-01T00:00:00.000Z`) + (b.dueDay - 1) * 86400_000).toISOString();
+    run(
+      `INSERT INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', NULL)`,
+      randomUUID(),
+      playerId,
+      b.kind,
+      b.title,
+      b.provider,
+      Math.round(b.amount * storyEffect(now).cost),
+      period,
+      dueAt,
+    );
+    inserted += 1;
+  }
+  if (inserted > 0) {
+    notify(
+      playerId,
+      "bills",
+      `Bills for ${period}`,
+      "Electricity, water, internet and the transport pass are due this month. Pay them in the Bills app.",
+      null,
+    );
+  }
+  return inserted;
+}
+
+function markLateBills(playerId: string, now: string): void {
+  const late = many(
+    "SELECT * FROM player_bills WHERE player_id = ? AND status = 'unpaid' AND due_at < ?",
+    playerId,
+    now,
+  );
+  for (const bill of late) {
+    const amount = Math.round(Number(bill.amount) * 1.05);
+    run(
+      "UPDATE player_bills SET status = 'late', amount = ?, note = ? WHERE id = ?",
+      amount,
+      "A 5% late fee was added.",
+      bill.id,
+    );
+    notify(
+      playerId,
+      "bills",
+      `${bill.title} is late`,
+      `${bill.provider} added a 5% late fee. You now owe ${loanMoney(amount)}.`,
+      null,
+    );
+  }
+}
+
+export function payBill(playerId: string, billId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof billId !== "string") throw new GameError("Choose a bill.");
+  const bill = one("SELECT * FROM player_bills WHERE id = ? AND player_id = ?", billId, playerId);
+  if (!bill) throw new GameError("Bill not found.", 404);
+  if (bill.status === "paid") throw new GameError("This bill is already paid.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const amount = Number(bill.amount);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < amount) {
+    throw new GameError(`You need ${loanMoney(amount)}. Your balance is ${loanMoney(balance)}.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -amount,
+    type: `bill_${String(bill.kind)}`,
+    description: `${bill.provider} - ${bill.title}`,
+    reference: `bill-${String(bill.id).slice(0, 8)}`,
+    timestamp: now,
+    idempotencyKey: `bill-${bill.id}`,
+  });
+  run("UPDATE player_bills SET status = 'paid', paid_at = ? WHERE id = ?", now, billId);
+  notify(playerId, "bills", `${bill.title} paid`, `${loanMoney(amount)} paid to ${bill.provider}.`, null);
+  return { message: `${bill.title} paid. ${loanMoney(amount)} left your wallet.`, state: getState(playerId) };
+}
+
+function listBills(playerId: string, now: string) {
+  return many("SELECT * FROM player_bills WHERE player_id = ? ORDER BY status = 'paid', due_at ASC LIMIT 24", playerId).map((bill) => ({
+    ...bill,
+    overdue: bill.status !== "paid" && String(bill.due_at) < now,
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// Jail: the last resort when a loan defaults and nothing is left to seize
+// ---------------------------------------------------------------------------
+
+const JAIL_DAYS = 7;
+
+export function jailStatus(character: Row, now: string) {
+  const until = character.jail_until ? String(character.jail_until) : null;
+  if (!until) return { active: false, until: null, reason: null, daysLeft: 0 };
+  const msLeft = Date.parse(until) - Date.parse(now);
+  if (!Number.isFinite(msLeft) || msLeft <= 0) return { active: false, until: null, reason: null, daysLeft: 0 };
+  return {
+    active: true,
+    until,
+    reason: (character.jail_reason as string) ?? "Unpaid loan",
+    daysLeft: Math.ceil(msLeft / 86400_000),
+  };
+}
+
+function assertFree(playerId: string): void {
+  const character = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId);
+  if (!character?.jail_until) return;
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  const status = jailStatus(character, String(save.now));
+  if (status.active) {
+    throw new GameError(
+      `You are in a police cell for ${status.reason}. ${status.daysLeft} day${status.daysLeft === 1 ? "" : "s"} left. Advance time to serve it.`,
+    );
+  }
+}
+
+function maybeJailForDebt(playerId: string, now: string): void {
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  if (jailStatus(character, now).active) return;
+  const defaulted = many(
+    "SELECT * FROM loans WHERE player_id = ? AND status = 'defaulted' AND (reminder_flags IS NULL OR reminder_flags NOT LIKE '%jailed%')",
+    playerId,
+  );
+  if (defaulted.length === 0) return;
+  // If any asset is still owned, the bank could take that instead.
+  const collateral = one("SELECT id FROM player_assets WHERE player_id = ? AND status = 'owned' LIMIT 1", playerId);
+  if (collateral) return;
+  const until = addDays(now, JAIL_DAYS);
+  const reason = "an unpaid loan with no collateral";
+  run(
+    "UPDATE characters SET jail_until = ?, jail_reason = ? WHERE player_id = ?",
+    until,
+    reason,
+    playerId,
+  );
+  for (const loan of defaulted) addLoanFlag(loan, "jailed");
+  run("UPDATE ledger_accounts SET credit_limit = 0 WHERE player_id = ?", playerId);
+  const eventId = recordEvent(playerId, "finance.jailed", { until, days: JAIL_DAYS }, "simulation");
+  notify(
+    playerId,
+    "mail",
+    "Court order - 7 days",
+    `The bank took you to court for ${reason}. Nothing was left to seize, so the court gave you ${JAIL_DAYS} days. Work and travel stop until the sentence ends on ${dateLabel(until)}.`,
+    eventId,
+  );
+}
+
+function releaseIfServed(playerId: string, now: string): void {
+  const character = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId);
+  if (!character?.jail_until) return;
+  const until = String(character.jail_until);
+  if (Date.parse(until) > Date.parse(now)) return;
+  run("UPDATE characters SET jail_until = NULL, jail_reason = NULL WHERE player_id = ?", playerId);
+  const eventId = recordEvent(playerId, "finance.released", { until }, "simulation");
+  notify(
+    playerId,
+    "mail",
+    "Sentence served",
+    "You are out of the cell. The debt is still on the record and credit stays frozen until it is settled.",
+    eventId,
+  );
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
@@ -1409,6 +1995,8 @@ export function getState(playerId: string) {
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   settlePendingLoans(playerId, save.now as string);
   serviceLoans(playerId, save.now as string);
+  maybeJailForDebt(playerId, save.now as string);
+  releaseIfServed(playerId, save.now as string);
   const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
     ...a,
     balance: ledgerBalance(playerId, a.id as string),
@@ -1561,6 +2149,26 @@ export function getState(playerId: string) {
     total: cash + assetValue - debtValue,
   };
   const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
+  const nowText = String(save.now);
+  const bills = listBills(playerId, nowText);
+  const weather = weatherFor(nowText);
+  const sports = sportWorld(nowText);
+  const market = marketPrices(nowText);
+  const holdings = many("SELECT * FROM player_trades WHERE player_id = ? ORDER BY ticker", playerId).map((h) => {
+    const quote = market.find((m) => m.ticker === h.ticker);
+    const price = quote?.price ?? Number(h.avg_price);
+    return {
+      ...h,
+      price,
+      value: price * Number(h.quantity),
+      gain: (price - Number(h.avg_price)) * Number(h.quantity),
+    };
+  });
+  const portfolioValue = holdings.reduce((sum, h) => sum + h.value, 0);
+  const skills = skillsFor(playerId);
+  // Jail may have started in this very call, so read the row again.
+  const jailRow = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId) ?? character;
+  const jail = jailStatus(jailRow, nowText);
 
   return {
     player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
@@ -1593,6 +2201,14 @@ export function getState(playerId: string) {
     assets,
     netWorth,
     shareholdings,
+    bills,
+    weather,
+    sports,
+    market,
+    holdings,
+    portfolioValue,
+    skills,
+    jail,
     story: {
       year: storyYear(save.now as string),
       ...storyBeat(save.now as string),
@@ -1785,6 +2401,7 @@ const APPROACH: Record<string, { label: string; attributes: AttributeKey[]; qual
 
 export function completeWorkTask(playerId: string, taskId: unknown, rawApproach: unknown) {
   tickPlayerTime(playerId);
+  assertFree(playerId);
   const approachKey = typeof rawApproach === "string" ? rawApproach : "";
   const approach = APPROACH[approachKey];
   if (!approach) throw new GameError("Choose how you will do the task.");
@@ -1801,12 +2418,25 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
 
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   const attrs = attributesOf(character);
+  const saveRow = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const nowText = String(saveRow.now);
+  const skillKey = skillKeyFor(String(task.department), String(task.title));
+  const skillBefore = skillLevel(playerId, skillKey, nowText);
   const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
   const difficulty = Number(task.difficulty);
-  const late = Date.parse(String(task.due_at)) < Date.parse(String(one("SELECT now FROM saves WHERE player_id = ?", playerId)!.now));
+  const late = Date.parse(String(task.due_at)) < Date.parse(nowText);
   const lowEnergy = Number(character.energy ?? 100) < 30;
-  const score = clamp(45 + approach.quality * 2 + (needed - 45) * 0.7 - difficulty * 4 + (lowEnergy ? -8 : 0) + Math.random() * 12, 5, 99);
+  // The result is the skill you bring times the way you handle the task. Fast
+  // work is quicker and a little sharper. Careful work trades speed for calm.
+  const speed = approachKey === "fast" ? 1.1 : approachKey === "careful" ? 0.98 : 1.04;
+  const score = clamp(
+    24 + skillBefore * 0.44 * speed + approach.quality * 2.4 + (needed - 50) * 0.22 - difficulty * 3.5 + (lowEnergy ? -8 : 0) + Math.random() * 8,
+    5,
+    99,
+  );
   const success = score >= 50;
+  const gain = success ? (score >= 80 ? 4 : 3) : 1;
+  const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
   const stamp = nowIso();
 
   run(
@@ -1844,9 +2474,10 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     }
   }
 
+  const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
   const note = success
-    ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}.`
-    : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass.`;
+    ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}.`
+    : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass. ${skillNote}.`;
   const eventId = recordEvent(
     playerId,
     success ? "work.task_done" : "work.task_failed",
@@ -1856,8 +2487,9 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   notify(playerId, "calendar", success ? `Task complete - ${task.title}` : `Task needs work - ${task.title}`, note, eventId);
 
   // Doing a task takes part of the working day.
+  const taskHours = approachKey === "fast" || approachKey === "escalate" ? 2 : approachKey === "delegate" ? 3 : 5;
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const taskNow = addHours(save.now as string, 4);
+  const taskNow = addHours(save.now as string, taskHours);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
   maybePostNews(playerId, taskNow);
 
@@ -1865,6 +2497,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     status: success ? ("done" as const) : ("failed" as const),
     score: Math.round(score),
     bonus,
+    skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
     message: note,
     state: getState(playerId),
   };
@@ -2274,6 +2907,13 @@ function processDay(playerId: string, now: string, i: number) {
   const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const employment = activeEmployment(playerId);
 
+  // Debt, skills and monthly bills move with the clock.
+  maybeJailForDebt(playerId, now);
+  releaseIfServed(playerId, now);
+  decaySkills(playerId, now);
+  if (dayOfMonth === 1) seedMonthlyBills(playerId, now);
+  markLateBills(playerId, now);
+
   if (employment && personalAccount && dayOfMonth === 25) {
     postTransaction({
       playerId,
@@ -2302,6 +2942,8 @@ function processDay(playerId: string, now: string, i: number) {
       );
     }
   }
+
+  seedMonthlyBills(playerId, now);
 
   // Work tasks appear while employed, and late tasks cost performance.
   maybeCreateWorkTask(playerId, now);
@@ -2351,6 +2993,18 @@ function processDay(playerId: string, now: string, i: number) {
         idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
       });
       notify(playerId, "bank", "Rent paid", `₦${rent.toLocaleString()} debited for ${rentInfo.name}.`, null);
+      // The Bills app shows the rent as paid by standing order.
+      run(
+        `INSERT OR IGNORE INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, paid_at, note)
+         VALUES (?, ?, 'rent', 'Rent', ?, ?, ?, ?, 'paid', ?, 'Paid automatically by standing order.')`,
+        randomUUID(),
+        playerId,
+        rentInfo.name,
+        rent,
+        currentPeriod(now),
+        `${currentPeriod(now)}-01T00:00:00.000Z`,
+        now,
+      );
     } catch {
       notify(playerId, "bank", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Sort this out.`, null);
     }
@@ -2545,6 +3199,7 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
 
 export function visitLocation(playerId: string, locationId: unknown) {
   tickPlayerTime(playerId);
+  assertFree(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const location = LOCATIONS.find((l) => l.id === locationId);
@@ -3222,6 +3877,112 @@ function dialogueContext(
   };
 }
 
+// A short, busy line from a background person. Some of them are rude.
+const EXTRA_DISMISSALS = [
+  "Sorry, I am working. Not now.",
+  "I do not know you. Please move.",
+  "No time. Ask someone else.",
+  "Are you buying? No? Then let me work.",
+  "We are not talking. Have a good day.",
+  "This is a busy place. Step aside.",
+  "I have a queue. Go away.",
+  "Not interested. Move on.",
+];
+
+function extraDismissLine(npc: Row): string {
+  const seed = npcSeed(String(npc.id));
+  return EXTRA_DISMISSALS[seed % EXTRA_DISMISSALS.length];
+}
+
+// Chat waits for the AI. When it is down the message stays unanswered and a
+// background sweep keeps trying, so no fake reply ever reaches the player.
+interface PendingReply {
+  playerId: string;
+  npcId: string;
+  body: string;
+  channel: "phone" | "face_to_face";
+  createdAt: string;
+  attempts: number;
+  lastTry: number;
+}
+
+const pendingReplies: PendingReply[] = [];
+
+function queuePendingReply(item: PendingReply): void {
+  if (pendingReplies.some((p) => p.playerId === item.playerId && p.npcId === item.npcId && p.body === item.body && p.createdAt === item.createdAt)) return;
+  pendingReplies.push(item);
+  if (pendingReplies.length > 200) pendingReplies.shift();
+}
+
+const LATE_LINES = [
+  "Sorry, the network here is bad. Just seeing this.",
+  "I was in a meeting. Only reading this now.",
+  "My phone was off all morning. Sorry.",
+  "Busy day. I only got to this now.",
+  "Network dropped. What did you need?",
+];
+
+/**
+ * Try every unanswered message again. The server calls this on a timer. When
+ * the AI answers, the reply carries an apology for the wait now and then.
+ */
+export async function retryPendingReplies(): Promise<number> {
+  if (!aiEnabled || pendingReplies.length === 0) return 0;
+  let delivered = 0;
+  const batch = pendingReplies.slice(0, 4);
+  for (const item of batch) {
+    const nowMs = Date.now();
+    if (nowMs - item.lastTry < 20_000) continue;
+    item.lastTry = nowMs;
+    item.attempts += 1;
+    try {
+      const npc = one("SELECT * FROM npcs WHERE id = ?", item.npcId);
+      const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", item.playerId, item.npcId);
+      const character = one("SELECT * FROM characters WHERE player_id = ?", item.playerId);
+      const save = one("SELECT now FROM saves WHERE player_id = ?", item.playerId);
+      if (!npc || !relationship || !character || !save) {
+        pendingReplies.splice(pendingReplies.indexOf(item), 1);
+        continue;
+      }
+      const employment = one(
+        `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+         WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+         ORDER BY e.start_date DESC LIMIT 1`,
+        item.playerId,
+      );
+      const context = dialogueContext(item.playerId, npc, relationship, character, employment, item.channel, String(save.now));
+      const result = await generateNpcReply(context, item.body);
+      if (!result) continue;
+      const waitedMinutes = Math.max(0, Math.round((Date.now() - Date.parse(item.createdAt)) / 60_000));
+      const apology = unitSeed(`${item.npcId}-${item.createdAt}`) > 0.5;
+      const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(item.createdAt + item.npcId) * LATE_LINES.length)]} ` : "";
+      run(
+        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        item.playerId,
+        item.npcId,
+        `${prefix}${result.dialogue}`,
+        String(save.now),
+        JSON.stringify({ provider: result.provider, intent: result.intent, proposedAction: result.proposedAction, fallback: false, delayed: true, waitedMinutes }),
+        item.channel,
+        String(save.now),
+      );
+      run(
+        "UPDATE relationships SET trust = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+        clamp(Number(relationship.trust) + 1),
+        String(save.now),
+        item.playerId,
+        item.npcId,
+      );
+      pendingReplies.splice(pendingReplies.indexOf(item), 1);
+      delivered += 1;
+    } catch (error) {
+      console.error("Pending reply retry failed:", error instanceof Error ? error.message : error);
+    }
+  }
+  return delivered;
+}
+
 export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
   if (typeof npcId !== "string") throw new GameError("Choose a contact.");
   tickPlayerTime(playerId);
@@ -3254,6 +4015,58 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     const bedtime = inPersonBlocked(npc, save.now as string);
     if (bedtime) throw new GameError(bedtime);
   }
+
+  // Background people want nothing from the player. They cut the talk short
+  // and never answer a phone message.
+  if (Number(npc.extra ?? 0) === 1) {
+    const stamp = save.now as string;
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
+      randomUUID(),
+      playerId,
+      npcId,
+      body,
+      stamp,
+      channelKey,
+      stamp,
+    );
+    if (channelKey === "face_to_face") {
+      const line = extraDismissLine(npc);
+      run(
+        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        playerId,
+        npcId,
+        line,
+        stamp,
+        JSON.stringify({ provider: "scripted", kind: "dismissal", fallback: true }),
+        channelKey,
+        stamp,
+      );
+      return {
+        reply: line,
+        replyAt: null,
+        waiting: false,
+        dismissed: true,
+        availability: "in a hurry",
+        now: stamp,
+        fallback: true,
+        proposedAction: null,
+      };
+    }
+    return {
+      reply: null,
+      replyAt: null,
+      waiting: true,
+      dismissed: true,
+      availability: "no answer ever",
+      now: stamp,
+      fallback: false,
+      proposedAction: null,
+      aiPending: true,
+    };
+  }
+
   const employment = one(
     `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
      WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
@@ -3279,10 +4092,29 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
 
   const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
 
-  // Ask the AI. If it is off or rate limited, a short scripted line keeps the
-  // conversation alive instead of leaving the player with silence.
-  const ai = takeAiBudget(playerId) ? await generateNpcReply(context, body) : null;
-  const result = ai ?? scriptedReply(context, body);
+  // Ask the AI. If it is off or busy the message stays unanswered. A background
+  // sweep keeps retrying and the reply lands when the model is free again.
+  let ai: Awaited<ReturnType<typeof generateNpcReply>> = null;
+  try {
+    ai = takeAiBudget(playerId) ? await generateNpcReply(context, body) : null;
+  } catch (error) {
+    console.error("AI reply failed:", error instanceof Error ? error.message : error);
+    ai = null;
+  }
+  if (!ai) {
+    queuePendingReply({ playerId, npcId, body, channel: channelKey, createdAt: now, attempts: 0, lastTry: 0 });
+    return {
+      reply: null,
+      replyAt: null,
+      waiting: true,
+      availability: availability.label,
+      now,
+      fallback: false,
+      proposedAction: null,
+      aiPending: true,
+    };
+  }
+  const result = ai;
 
   const meta = JSON.stringify({
     provider: result.provider,
@@ -3595,6 +4427,7 @@ function assessLoan(playerId: string, amount: number, termDays: number, now: str
 
 export function requestLoan(playerId: string, amountRaw: unknown, termDaysRaw: unknown = 90) {
   tickPlayerTime(playerId);
+  assertFree(playerId);
   const amount = Number(amountRaw);
   if (!Number.isFinite(amount) || amount <= 0) throw new GameError("Loan amount must be a positive number.");
   if (amount > 2_000_000) throw new GameError("The bank does not lend more than ₦2,000,000 at once.");
@@ -4265,8 +5098,9 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
           recent: recent.map((m) => ({ sender: m.sender as string, body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}` })),
           memories: memories.map((m) => m.summary as string),
         };
-        const result = (await generateNpcReply(context, "")) ?? scriptedReply(context, "");
-        if (!result.dialogue) continue;
+        // No AI, no message. A background person never invents a reply.
+        const result = await generateNpcReply(context, "");
+        if (!result?.dialogue) continue;
         run(
           `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?)`,
           randomUUID(),

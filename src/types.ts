@@ -335,6 +335,90 @@ export interface Character {
   xp: number;
   energy?: number;
   hunger?: number;
+  jail_until?: string | null;
+  jail_reason?: string | null;
+}
+
+export interface Bill {
+  id: string;
+  kind: string;
+  title: string;
+  provider: string;
+  amount: number;
+  period: string;
+  due_at: string;
+  status: string;
+  paid_at: string | null;
+  note: string | null;
+  overdue: boolean;
+}
+
+export interface PlayerSkill {
+  skill: string;
+  label: string;
+  level: number;
+  uses: number;
+  lastUsedAt: string;
+}
+
+export interface WeatherDay {
+  date: string;
+  label: string;
+  icon: string;
+  high: number;
+  low: number;
+  rain: number;
+}
+
+export interface WeatherInfo {
+  city: string;
+  current: WeatherDay & { humidity: number };
+  forecast: WeatherDay[];
+  advisory: string;
+}
+
+export interface SportsFixture {
+  id: string;
+  date: string;
+  kickoff: string;
+  home: string;
+  away: string;
+  venue: string;
+  score: string | null;
+  ticket: number;
+}
+
+export interface SportsInfo {
+  league: string;
+  table: { name: string; played: number; won: number; drawn: number; lost: number; goals: number; points: number }[];
+  fixtures: SportsFixture[];
+  results: SportsFixture[];
+}
+
+export interface MarketQuote {
+  ticker: string;
+  name: string;
+  price: number;
+  change: number;
+  changePct: number;
+}
+
+export interface Holding {
+  id: string;
+  ticker: string;
+  name: string;
+  quantity: number;
+  avg_price: number;
+  price: number;
+  value: number;
+  gain: number;
+}
+
+export interface JailInfo {
+  active: boolean;
+  until: string | null;
+  reason: string | null;
+  daysLeft: number;
 }
 
 export interface Account {
@@ -664,6 +748,14 @@ export interface GameState {
   assets: PlayerAsset[];
   netWorth: NetWorth;
   shareholdings: Shareholding[];
+  bills: Bill[];
+  weather: WeatherInfo;
+  sports: SportsInfo;
+  market: MarketQuote[];
+  holdings: Holding[];
+  portfolioValue: number;
+  skills: PlayerSkill[];
+  jail: JailInfo;
   story?: StoryInfo;
 }
 

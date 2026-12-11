@@ -1381,6 +1381,8 @@ export const COMPANIES: CompanySeed[] = [
 
 export interface NpcSeed {
   id: string;
+  /** Background people with no tie to the player and no story role. */
+  extra?: boolean;
   name: string;
   role: string;
   companyId: string | null;
@@ -2565,3 +2567,103 @@ export const PROPERTY_CATALOGUE: PropertyDef[] = [
     location: "foundry-belt",
   },
 ];
+
+// ---------------------------------------------------------------------------
+// Background people
+// ---------------------------------------------------------------------------
+// Fifty residents the player has no tie to. They keep their own routine, never
+// answer the phone and cut an in-person talk short. They fill the city without
+// touching the story.
+interface ExtraSpec {
+  id: string;
+  name: string;
+  role: string;
+  locationId: string;
+  neighbourhoodId: string;
+  kind: NpcRoutineKind;
+  age: number;
+  personality: string;
+  bio: string;
+}
+
+const EXTRA_SPECS: ExtraSpec[] = [
+  { id: "npc-x-adebayo", name: "Adebayo Ojo", role: "Bus driver, Lekota Transit", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "shift", age: 46, personality: "Tired, blunt, keeps to his route.", bio: "Drives the Market Row to CBD route. Talks to nobody before his second break." },
+  { id: "npc-x-folake", name: "Folake Adeyemi", role: "Trader, Market Row", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 39, personality: "Loud, quick, counts money fast.", bio: "Sells fabric by the yard. Has no time for people who do not buy." },
+  { id: "npc-x-musa", name: "Musa Danjuma", role: "Mechanic, Foundry Belt", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "shift", age: 34, personality: "Short temper, greasy hands.", bio: "Fixes engines in a roadside shed. Answers questions with one word." },
+  { id: "npc-x-chinwe", name: "Chinwe Eze", role: "Cleaner, Crown District", locationId: "crown-district", neighbourhoodId: "unity-park", kind: "shift", age: 41, personality: "Quiet, private, polite at a distance.", bio: "Cleans three office floors before sunrise. Keeps her head down." },
+  { id: "npc-x-ibrahim", name: "Ibrahim Sule", role: "Security guard, Crown District", locationId: "crown-district", neighbourhoodId: "new-market-gardens", kind: "shift", age: 38, personality: "Watchful, formal, does not chat.", bio: "Checks badges at a tower lobby. Follows the rule book exactly." },
+  { id: "npc-x-rosemary", name: "Rosemary Iyabo", role: "Tailor, Market Row", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 45, personality: "Focused, brisk, hates small talk.", bio: "Sews uniforms and repairs zips. Says what she thinks and gets back to work." },
+  { id: "npc-x-henry", name: "Henry Okonkwo", role: "Bank teller, Vault Quarter", locationId: "vault-quarter", neighbourhoodId: "unity-park", kind: "office", age: 27, personality: "Nervous, careful, overworked.", bio: "Serves the queue at a branch counter. Wants the day to end." },
+  { id: "npc-x-aisha", name: "Aisha Bello", role: "Pharmacy assistant", locationId: "civic-square", neighbourhoodId: "unity-park", kind: "shift", age: 24, personality: "Bright but rushed off her feet.", bio: "Stacks shelves and counts pills. Only half-listens when it is busy." },
+  { id: "npc-x-obinna", name: "Obinna Nnamdi", role: "Welder, Foundry Belt", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "shift", age: 36, personality: "Rough, proud of his trade.", bio: "Works gates and frames. Will not stop his torch for a chat." },
+  { id: "npc-x-yewande", name: "Yewande Salami", role: "Primary school teacher", locationId: "unity-community-primary", neighbourhoodId: "unity-park", kind: "teacher", age: 31, personality: "Pleasant, tired, always marking.", bio: "Teaches a class of forty. Talks to visitors only between lessons." },
+  { id: "npc-x-paul", name: "Paul Anyanwu", role: "Dispatch clerk, Foundry Belt", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "office", age: 29, personality: "Sarcastic, bored of paperwork.", bio: "Signs off delivery notes all day. Answers with a joke he has used before." },
+  { id: "npc-x-blessing", name: "Blessing Uche", role: "Food vendor", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 42, personality: "Warm to customers, sharp with loiterers.", bio: "Sells rice and stew from a stall. Moves people along when the queue builds." },
+  { id: "npc-x-isah", name: "Isah Aliyu", role: "Keke driver", locationId: "railway-quarters", neighbourhoodId: "railway-quarters", kind: "shift", age: 33, personality: "Fast talker, always moving.", bio: "Runs a three-wheeler through the quarters. Stops only to collect a fare." },
+  { id: "npc-x-ngozi2", name: "Ngozi Agu", role: "Hair stylist", locationId: "market-row", neighbourhoodId: "unity-park", kind: "retail", age: 26, personality: "Cheerful, distracted, loves gossip.", bio: "Braids hair in a small salon. Drops a conversation the moment a client sits." },
+  { id: "npc-x-daniel", name: "Daniel Osei", role: "Warehouse loader", locationId: "foundry-belt", neighbourhoodId: "new-market-gardens", kind: "shift", age: 30, personality: "Strong, quiet, eats fast.", bio: "Loads trucks on the night shift. Says little and leaves on the dot." },
+  { id: "npc-x-fatima", name: "Fatima Zakari", role: "Records clerk, Civic Square", locationId: "civic-square", neighbourhoodId: "unity-park", kind: "office", age: 44, personality: "Strict, officious, unbending.", bio: "Files land records at the registry. Will not bend a rule for anybody." },
+  { id: "npc-x-emmanuel2", name: "Emmanuel Effiong", role: "Security guard, Vault Quarter", locationId: "vault-quarter", neighbourhoodId: "riverside-community", kind: "shift", age: 51, personality: "Grumpy, bored, territorial.", bio: "Guards a bank gate. Tells people to move along before they finish a sentence." },
+  { id: "npc-x-hauwa", name: "Hauwa Sanni", role: "Market porter", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 22, personality: "Quick, guarded, busy.", bio: "Carries loads between stalls. Does not stop for questions." },
+  { id: "npc-x-samuel", name: "Samuel Iroko", role: "Electrician", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "flexible", age: 40, personality: "Practical, abrupt.", bio: "Wires shops and homes on call. Gives short answers and a price." },
+  { id: "npc-x-kemi2", name: "Kemi Alabi", role: "Supermarket cashier", locationId: "market-row", neighbourhoodId: "new-market-gardens", kind: "retail", age: 23, personality: "Polite, tired of standing.", bio: "Runs a till through the afternoon shift. Scans and talks at the same time." },
+  { id: "npc-x-akpan", name: "Akpan Udoh", role: "Site labourer", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "shift", age: 35, personality: "Rough humour, short patience.", bio: "Mixes concrete on a building site. Laughs at his own jokes and goes back to work." },
+  { id: "npc-x-titilayo", name: "Titilayo Ade", role: "Receptionist, Crown District", locationId: "crown-district", neighbourhoodId: "palm-grove-estate", kind: "office", age: 25, personality: "Bright, overworked, efficient.", bio: "Runs a front desk for six managers. Has one minute per visitor." },
+  { id: "npc-x-godwin", name: "Godwin Atse", role: "Taxi driver", locationId: "crown-district", neighbourhoodId: "unity-park", kind: "shift", age: 43, personality: "Chatty until the meter starts.", bio: "Works the CBD rank. Drives off when a better fare calls." },
+  { id: "npc-x-zainab2", name: "Zainab Lawal", role: "Seamstress", locationId: "market-row", neighbourhoodId: "unity-park", kind: "retail", age: 37, personality: "Calm, firm, closes conversations.", bio: "Alters clothes for office workers. Ends a chat when the machine starts." },
+  { id: "npc-x-chinedu", name: "Chinedu Okoro", role: "Truck driver", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "shift", age: 47, personality: "Road-weary, direct.", bio: "Hauls goods out of the industrial estate. Wants to eat and sleep." },
+  { id: "npc-x-bola2", name: "Bola Ogunleye", role: "Nurse, night shift", locationId: "civic-square", neighbourhoodId: "new-market-gardens", kind: "shift", age: 29, personality: "Kind but exhausted.", bio: "Works the ward at night. Asks visitors to come back in the morning." },
+  { id: "npc-x-yusuf", name: "Yusuf Garba", role: "Trader, grains", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 50, personality: "Shrewd, loud, always bargaining.", bio: "Sells rice and beans in bulk. Talks only about price." },
+  { id: "npc-x-adanna", name: "Adanna Nwankwo", role: "Office cleaner, Civic Square", locationId: "civic-square", neighbourhoodId: "unity-park", kind: "shift", age: 33, personality: "Friendly but keeps moving.", bio: "Cleans the registry corridors. Says hello and carries on." },
+  { id: "npc-x-suleiman", name: "Suleiman Bako", role: "Mechanic, motorbikes", locationId: "railway-quarters", neighbourhoodId: "railway-quarters", kind: "flexible", age: 28, personality: "Fast, cocky, impatient.", bio: "Repairs okadas by the roadside. Ignores anyone not paying." },
+  { id: "npc-x-grace2", name: "Grace Ita", role: "Shop assistant", locationId: "market-row", neighbourhoodId: "new-market-gardens", kind: "retail", age: 21, personality: "Shy, quick, eager to please.", bio: "Folds clothes in a small boutique. Ducks away when a manager walks past." },
+  { id: "npc-x-mmena", name: "Mmena Bassey", role: "Event steward, Summit Centre", locationId: "summit-centre", neighbourhoodId: "unity-park", kind: "shift", age: 26, personality: "Brisk, professional, distant.", bio: "Checks badges at conferences. Points people to the hall and moves on." },
+  { id: "npc-x-tobias", name: "Tobias Ekong", role: "Photographer", locationId: "central-civic-gardens", neighbourhoodId: "new-market-gardens", kind: "flexible", age: 31, personality: "Observant, dry, bored of crowds.", bio: "Shoots events and portraits. Waves people out of the frame." },
+  { id: "npc-x-hadiza", name: "Hadiza Umar", role: "Canteen cook", locationId: "crown-district", neighbourhoodId: "railway-quarters", kind: "shift", age: 45, personality: "No-nonsense, feeds people fast.", bio: "Cooks lunch for three office floors. Shuts the counter at two." },
+  { id: "npc-x-femi", name: "Femi Akintola", role: "Bike courier", locationId: "crown-district", neighbourhoodId: "unity-park", kind: "shift", age: 24, personality: "Restless, brief, always late for the next stop.", bio: "Carries documents across the CBD. Speaks in two-word sentences." },
+  { id: "npc-x-ekene", name: "Ekene Obi", role: "Auto parts seller", locationId: "foundry-belt", neighbourhoodId: "riverside-community", kind: "retail", age: 39, personality: "Loud, suspicious of strangers.", bio: "Sells brake pads and filters. Stops talking when a customer arrives." },
+  { id: "npc-x-ramatu", name: "Ramatu Sadiq", role: "School secretary", locationId: "unity-community-primary", neighbourhoodId: "unity-park", kind: "teacher", age: 36, personality: "Orderly, firm, protective of the office.", bio: "Keeps the school register and the gate list. Sends visitors away politely." },
+  { id: "npc-x-joseph", name: "Joseph Ige", role: "Groundskeeper, Cedar Green Park", locationId: "cedar-green-park", neighbourhoodId: "cedar-heights", kind: "flexible", age: 52, personality: "Slow, steady, likes quiet.", bio: "Cuts the park grass and fixes benches. Answers in a word and walks on." },
+  { id: "npc-x-amina", name: "Amina Yakubu", role: "Fabric seller", locationId: "market-row", neighbourhoodId: "unity-park", kind: "retail", age: 34, personality: "Warm to buyers, cold to browsers.", bio: "Sells lace and aso-oke by the set. Has no patience for window shoppers." },
+  { id: "npc-x-kelechi", name: "Kelechi Ndukwe", role: "Bus conductor", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "shift", age: 20, personality: "Loud, hurried, cheeky.", bio: "Calls stops and collects fares. Shouts over anyone who interrupts." },
+  { id: "npc-x-olumide", name: "Olumide Fashola", role: "Junior clerk, Vault Quarter", locationId: "vault-quarter", neighbourhoodId: "new-market-gardens", kind: "office", age: 26, personality: "Anxious, polite, avoids trouble.", bio: "Moves files between floors. Says he is busy even when he is not." },
+  { id: "npc-x-chiamaka", name: "Chiamaka Duru", role: "Nursery teacher", locationId: "unity-community-primary", neighbourhoodId: "unity-park", kind: "teacher", age: 30, personality: "Patient with children, short with adults.", bio: "Runs a class of five-year-olds. Has no time for visitors at drop-off." },
+  { id: "npc-x-abdul", name: "Abdul Rahman", role: "Security guard, Summit Centre", locationId: "summit-centre", neighbourhoodId: "railway-quarters", kind: "shift", age: 37, personality: "Formal, unsmiling.", bio: "Checks cars at the conference gate. Wants the badge, not the story." },
+  { id: "npc-x-patience", name: "Patience Etim", role: "Cleaner, Summit Centre", locationId: "summit-centre", neighbourhoodId: "riverside-community", kind: "shift", age: 40, personality: "Quiet, watchful, kind under the surface.", bio: "Cleans the halls between events. Nods at people and keeps working." },
+  { id: "npc-x-bashir", name: "Bashir Mohammed", role: "Water seller", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 19, personality: "Fast, friendly, always selling.", bio: "Pushes a cart of sachet water. Talks while he walks." },
+  { id: "npc-x-onyeka", name: "Onyeka Umeh", role: "Print shop worker", locationId: "civic-square", neighbourhoodId: "new-market-gardens", kind: "office", age: 32, personality: "Technical, impatient with questions.", bio: "Prints forms and flyers near the registry. Fixes the machine, ignores the crowd." },
+  { id: "npc-x-kehinde", name: "Kehinde Balogun", role: "Parking attendant", locationId: "crown-district", neighbourhoodId: "unity-park", kind: "shift", age: 44, personality: "Cheeky, quick to argue.", bio: "Collects parking fees in the CBD. Argues about change and moves on." },
+  { id: "npc-x-safiya", name: "Safiya Ibrahim", role: "Tailoring apprentice", locationId: "market-row", neighbourhoodId: "railway-quarters", kind: "retail", age: 18, personality: "Shy, eager, low voice.", bio: "Learns tailoring beside a busy stall. Answers quietly and returns to the machine." },
+  { id: "npc-x-michael", name: "Michael Otu", role: "Laundry worker", locationId: "unity-community-park", neighbourhoodId: "unity-park", kind: "flexible", age: 38, personality: "Tired, polite, in a hurry.", bio: "Washes and irons for offices. Carries a heavy bag and does not stop." },
+  { id: "npc-x-lami", name: "Lami Bitrus", role: "Gatekeeper, Cedar Heights", locationId: "cedar-green-park", neighbourhoodId: "cedar-heights", kind: "shift", age: 42, personality: "Formal, suspicious, firm.", bio: "Watches the estate gate. Asks for a name and a reason, then steps back." },
+  { id: "npc-x-izu", name: "Izu Ogbonna", role: "Wheelbarrow pusher", locationId: "market-row", neighbourhoodId: "riverside-community", kind: "flexible", age: 27, personality: "Cheerful, loud, always working.", bio: "Moves goods for traders. Too busy to hold a conversation." },
+];
+
+export const EXTRA_NPCS: NpcSeed[] = EXTRA_SPECS.map((s) => ({
+  id: s.id,
+  name: s.name,
+  role: s.role,
+  companyId: null,
+  age: s.age,
+  personality: s.personality,
+  bio: s.bio,
+  locationId: s.locationId,
+  neighbourhoodId: s.neighbourhoodId,
+  schoolId: null,
+  educationLevel: null,
+  healthFacilityId: null,
+  healthStatus: "healthy",
+  religion: null,
+  religiousInstitutionId: null,
+  sportFacilityId: null,
+  sportInterest: null,
+  civicInstitutionId: null,
+  corporateLocationId: null,
+  knows: "Their own trade and the street around them. Nothing about the player.",
+  base: { trust: 6, respect: 18, loyalty: 0, affection: 4, fear: 0, rivalry: 0, influence: 10 },
+  extra: true,
+}));
+
+for (const s of EXTRA_SPECS) {
+  NPC_ROUTINES[s.id] = { kind: s.kind };
+}

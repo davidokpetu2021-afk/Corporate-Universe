@@ -52,6 +52,15 @@ export default function Layout() {
         </div>
       ) : null}
 
+      {state.jail.active ? (
+        <div style={{ padding: "0 16px" }}>
+          <div className="banner bad">
+            In a police cell for {state.jail.reason} · {state.jail.daysLeft} day
+            {state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve the sentence.
+          </div>
+        </div>
+      ) : null}
+
       <main key={location.pathname} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <Outlet />
       </main>

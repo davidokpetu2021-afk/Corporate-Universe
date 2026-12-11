@@ -119,6 +119,26 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
         ) : null}
       </Card>
 
+      {state.skills.length > 0 ? (
+        <>
+          <SectionLabel>Skills</SectionLabel>
+          <Card>
+            {state.skills.map((skill) => (
+              <div key={skill.skill} className="row between small" style={{ padding: "3px 0" }}>
+                <span className="muted">{skill.label}</span>
+                <span className="row" style={{ gap: 8 }}>
+                  <span className="mono">{skill.level}</span>
+                  <span className="pill">{skill.uses} uses</span>
+                </span>
+              </div>
+            ))}
+            <p className="small muted">
+              Every task builds the skill behind it. Four idle days start rust, and rust runs at 1.5 points a day.
+            </p>
+          </Card>
+        </>
+      ) : null}
+
       {state.reviews.length > 0 && !compact ? (
         <>
           <SectionLabel>Performance reviews</SectionLabel>

@@ -1,9 +1,11 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useGameState } from "../../state/GameContext";
+import { useGame, useGameState } from "../../state/GameContext";
 import { appById, PHONE_APPS } from "./appMeta";
 import {
   ApplicationDetail,
   BankApp,
+  BillsApp,
+  BusinessApp,
   CalendarApp,
   BoardPortalApp,
   ContactsApp,
@@ -12,13 +14,14 @@ import {
   MailApp,
   MessageThread,
   MessagesApp,
-  MyBusinessApp,
   NewsWireApp,
   PropertyApp,
-  TradeDeskApp,
+  SportsApp,
+  TradeApp,
+  WeatherApp,
   UniConnectApp,
 } from "./apps";
-import { clock, shortDate } from "../../lib/format";
+import { clock, naira, shortDate } from "../../lib/format";
 
 function AppBody({ appId }: { appId: string }) {
   switch (appId) {
@@ -32,18 +35,24 @@ function AppBody({ appId }: { appId: string }) {
       return <LinkedWorkApp />;
     case "bank":
       return <BankApp />;
+    case "bills":
+      return <BillsApp />;
+    case "weather":
+      return <WeatherApp />;
+    case "sports":
+      return <SportsApp />;
+    case "tradedesk":
+      return <TradeApp />;
+    case "mybusiness":
+      return <BusinessApp />;
     case "property":
       return <PropertyApp />;
     case "newswire":
       return <NewsWireApp />;
     case "calendar":
       return <CalendarApp />;
-    case "mybusiness":
-      return <MyBusinessApp />;
     case "contacts":
       return <ContactsApp />;
-    case "tradedesk":
-      return <TradeDeskApp />;
     case "boardportal":
       return <BoardPortalApp />;
     case "dealroom":
@@ -56,6 +65,7 @@ function AppBody({ appId }: { appId: string }) {
 export default function PhoneScreen() {
   const { appId: appParam, npcId, applicationId } = useParams();
   const state = useGameState();
+  const { liveNow } = useGame();
   const navigate = useNavigate();
   const appId = appParam ?? (npcId ? "messages" : applicationId ? "linkedwork" : undefined);
   const app = appId ? appById(appId) : null;
@@ -64,71 +74,119 @@ export default function PhoneScreen() {
     mail: state.notifications.filter((n) => !n.read && n.app === "mail").length,
     newswire: state.notifications.filter((n) => !n.read && n.app === "newswire").length,
     calendar: state.calendar.filter((e) => e.status === "overdue").length,
+    bills: state.bills.filter((b) => b.status !== "paid").length,
   };
+
+  const dock = PHONE_APPS.filter((a) => a.dock);
+  const grid = PHONE_APPS.filter((a) => !a.dock);
+  const firstName = state.character.preferred_name ?? state.character.first_name;
 
   return (
     <div className="page">
       <div className={npcId && appId === "messages" ? "phone chat-mode" : "phone"}>
         <div className="phone-status">
-          <span>{clock(state.save.now)}</span>
-          <span>Lekota · {state.character.preferred_name ?? state.character.first_name}</span>
+          <span>{clock(liveNow ?? state.save.now)}</span>
+          <span>{state.weather.current.icon} Lekota</span>
           <span>◉ 84%</span>
         </div>
 
         <div className="phone-body">
-        {!app ? (
-          <>
-            <div className="row between">
-              <span className="section-label">Applications</span>
-              <span className="small muted">{shortDate(state.save.now)}</span>
-            </div>
-            <div className="app-grid">
-              {PHONE_APPS.map((a) => (
-                <Link key={a.id} to={`/phone/${a.id}`} className={`app-tile ${a.status === "next" ? "locked" : ""}`}>
-                  <span
-                    className="glyph"
-                    aria-hidden
-                    style={{ color: a.color, background: `${a.color}1f`, border: `1px solid ${a.color}3d` }}
-                  >
-                    {a.glyph}
+          {!app ? (
+            <div className="vivo-home">
+              <div className="vivo-wallpaper" aria-hidden />
+              <div className="vivo-top">
+                <span className="vivo-hi">Hello, {firstName}</span>
+                <span className="small muted">{shortDate(state.save.now)}</span>
+              </div>
+
+              <div className="vivo-widget">
+                <div className="col">
+                  <span className="vivo-clock">{clock(liveNow ?? state.save.now)}</span>
+                  <span className="small muted">
+                    {state.weather.current.label} · {state.weather.current.high}°
                   </span>
-                  <span className="name">{a.name}</span>
-                  {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
-                </Link>
-              ))}
+                </div>
+                <div className="col" style={{ alignItems: "flex-end" }}>
+                  <span style={{ fontSize: 26 }} aria-hidden>{state.weather.current.icon}</span>
+                  <span className="small muted">{naira(state.accounts.find((a) => a.kind === "personal")?.balance ?? 0)}</span>
+                </div>
+              </div>
+
+              {state.jail.active ? (
+                <div className="banner bad vivo-jail">
+                  In a cell for {state.jail.reason}. {state.jail.daysLeft} day
+                  {state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve it.
+                </div>
+              ) : null}
+
+              <div className="app-grid vivo-grid">
+                {grid.map((a) => (
+                  <Link key={a.id} to={`/phone/${a.id}`} className="app-tile vivo-tile">
+                    <span
+                      className="glyph vivo-glyph"
+                      aria-hidden
+                      style={{
+                        background: `linear-gradient(150deg, ${a.color}, ${a.color2 ?? a.color})`,
+                        boxShadow: `0 6px 14px ${a.color}44`,
+                      }}
+                    >
+                      {a.glyph}
+                    </span>
+                    <span className="name">{a.name}</span>
+                    {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="vivo-dock">
+                {dock.map((a) => (
+                  <Link key={a.id} to={`/phone/${a.id}`} className="vivo-dock-item">
+                    <span
+                      className="glyph vivo-glyph"
+                      aria-hidden
+                      style={{
+                        background: `linear-gradient(150deg, ${a.color}, ${a.color2 ?? a.color})`,
+                      }}
+                    >
+                      {a.glyph}
+                    </span>
+                    {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="row between small muted vivo-foot">
+                <span>{state.notifications.filter((n) => !n.read).length} unread</span>
+                <span>{state.relationships.length} people in the city</span>
+              </div>
             </div>
-            <div className="row between small muted">
-              <span>{state.notifications.filter((n) => !n.read).length} unread notifications</span>
-              <span>{state.relationships.length} contacts</span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="row between">
-              <button className="back-link" onClick={() => navigate("/phone")}>
-                ← Phone
-              </button>
-              <span style={{ fontWeight: 650 }}>{app.name}</span>
-              <span className={`pill ${app.status === "live" ? "good" : ""}`}>
-                {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
-              </span>
-            </div>
-            <div className="hr" />
-            {npcId && appId === "messages" ? (
-              <MessageThread />
-            ) : applicationId && app.id === "linkedwork" ? (
-              <ApplicationDetail />
-            ) : (
-              <AppBody appId={app.id} />
-            )}
-          </>
-        )}
+          ) : (
+            <>
+              <div className="row between">
+                <button className="back-link" onClick={() => navigate("/phone")}>
+                  ← Phone
+                </button>
+                <span style={{ fontWeight: 650 }}>{app.name}</span>
+                <span className={`pill ${app.status === "live" ? "good" : ""}`}>
+                  {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
+                </span>
+              </div>
+              <div className="hr" />
+              {npcId && appId === "messages" ? (
+                <MessageThread />
+              ) : applicationId && app.id === "linkedwork" ? (
+                <ApplicationDetail />
+              ) : (
+                <AppBody appId={app.id} />
+              )}
+            </>
+          )}
         </div>
       </div>
 
       {!app ? (
         <p className="small muted">
-          The phone is the main interface. Apps unlock with your role and seniority. Badges count real unread events.
+          The phone is your interface: bills, sport, shares and the business books live here. Badges count real open items.
         </p>
       ) : null}
     </div>

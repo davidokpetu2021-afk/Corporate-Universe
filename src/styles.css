@@ -1446,3 +1446,150 @@ p {
   letter-spacing: 0.12em;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
+
+/* ---------- vivo style phone home ---------- */
+
+.vivo-home {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: -8px -2px 0;
+  padding: 14px 12px 16px;
+  border-radius: 18px;
+  overflow: hidden;
+  min-height: 100%;
+}
+
+.vivo-wallpaper {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 70% at 12% 0%, #f9a8d4 0%, transparent 55%),
+    radial-gradient(110% 80% at 95% 8%, #a78bfa 0%, transparent 60%),
+    radial-gradient(120% 90% at 50% 100%, #22d3ee 0%, transparent 55%),
+    linear-gradient(165deg, #1b1035 0%, #0b1024 55%, #06131f 100%);
+  opacity: 0.95;
+  z-index: 0;
+}
+
+.vivo-home > *:not(.vivo-wallpaper) {
+  position: relative;
+  z-index: 1;
+}
+
+.vivo-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+
+.vivo-hi {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: -0.01em;
+}
+
+.vivo-widget {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px);
+}
+
+.vivo-clock {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.vivo-widget .small.muted,
+.vivo-top .small.muted {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.vivo-grid {
+  gap: 10px 6px;
+  margin-top: 2px;
+}
+
+.app-tile.vivo-tile {
+  background: transparent;
+  border: none;
+  padding: 8px 2px;
+  gap: 7px;
+}
+
+.app-tile.vivo-tile:active .vivo-glyph {
+  transform: scale(0.92);
+}
+
+.vivo-glyph {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 23px;
+  line-height: 1;
+  transition: transform 0.1s ease;
+}
+
+.app-tile.vivo-tile .name {
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 10.5px;
+  font-weight: 550;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.vivo-dock {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+  padding: 10px 8px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(16px);
+}
+
+.vivo-dock-item {
+  position: relative;
+}
+
+.vivo-dock-item .vivo-glyph {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  font-size: 22px;
+}
+
+.vivo-dock-item .app-badge {
+  top: -4px;
+  right: -6px;
+}
+
+.vivo-foot {
+  padding: 0 6px;
+  color: rgba(255, 255, 255, 0.55) !important;
+}
+
+.vivo-jail {
+  margin: 0;
+}
+
+.weather-hero {
+  background: linear-gradient(160deg, rgba(86, 200, 255, 0.22), rgba(28, 126, 214, 0.12));
+}

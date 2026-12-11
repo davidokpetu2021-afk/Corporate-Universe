@@ -24,6 +24,9 @@ interface GameContextValue {
   buyProperty: (propertyId: string) => Promise<string | null>;
   sellProperty: (assetId: string) => Promise<string | null>;
   upgradeProperty: (assetId: string) => Promise<string | null>;
+  payBill: (billId: string) => Promise<string | null>;
+  trade: (ticker: string, side: "buy" | "sell", quantity: number) => Promise<string | null>;
+  buyTicket: (fixtureId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
@@ -291,6 +294,51 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const payBill = useCallback(async (billId: string) => {
+    setBusy("bill");
+    setError(null);
+    try {
+      const result = await api.payBill(billId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The bill did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const trade = useCallback(async (ticker: string, side: "buy" | "sell", quantity: number) => {
+    setBusy("trade");
+    setError(null);
+    try {
+      const result = await api.trade(ticker, side, quantity);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The trade did not fill.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const buyTicket = useCallback(async (fixtureId: string) => {
+    setBusy("ticket");
+    setError(null);
+    try {
+      const result = await api.buyTicket(fixtureId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The ticket did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const sendMessage = useCallback(
     (npcId: string, body: string, channel?: "phone" | "face_to_face") =>
       wrap("message", async () => (await api.sendMessage(npcId, body, channel)).state),
@@ -479,6 +527,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyProperty,
       sellProperty,
       upgradeProperty,
+      payBill,
+      trade,
+      buyTicket,
       sendMessage,
       askForNumber,
       addContact,
@@ -514,6 +565,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyProperty,
       sellProperty,
       upgradeProperty,
+      payBill,
+      trade,
+      buyTicket,
       sendMessage,
       askForNumber,
       addContact,

@@ -31,6 +31,10 @@ import {
   requestLoan,
   repayLoan,
   visitLocation,
+  payBill,
+  tradeShares,
+  buyMatchTicket,
+  retryPendingReplies,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
 import { one, run } from "./domain.ts";
@@ -192,6 +196,22 @@ app.post("/api/loans/:id/repay", (req, res) => {
   res.json(result);
 });
 
+app.post("/api/bills/:id/pay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(payBill(player.id as string, req.params.id));
+});
+
+app.post("/api/trade", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = tradeShares(player.id as string, req.body?.ticker, req.body?.side, req.body?.quantity);
+  res.json(result);
+});
+
+app.post("/api/sports/ticket", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(buyMatchTicket(player.id as string, req.body?.fixtureId));
+});
+
 app.post("/api/contacts/ask", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = askForNumber(player.id as string, req.body?.npcId);
@@ -289,6 +309,13 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
   console.error(err);
   res.status(500).json({ error: "Something went wrong. Try again." });
 });
+
+// Chat that the AI could not answer is retried here until it lands.
+setInterval(() => {
+  void retryPendingReplies().catch((error) => {
+    console.error("Reply sweep failed:", error instanceof Error ? error.message : error);
+  });
+}, 25_000);
 
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Corporate Universe API on http://0.0.0.0:${PORT}`);

@@ -427,6 +427,47 @@ ensureColumn("player_assets", "level", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");
+ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("characters", "jail_until", "TEXT");
+ensureColumn("characters", "jail_reason", "TEXT");
+
+// Bills, skills and share trades the phone apps read and write.
+db.exec(`
+CREATE TABLE IF NOT EXISTS player_bills (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  amount REAL NOT NULL,
+  period TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unpaid',
+  paid_at TEXT,
+  note TEXT,
+  UNIQUE (player_id, kind, period)
+);
+
+CREATE TABLE IF NOT EXISTS player_skills (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  skill TEXT NOT NULL,
+  level INTEGER NOT NULL DEFAULT 30,
+  uses INTEGER NOT NULL DEFAULT 0,
+  last_used_at TEXT NOT NULL,
+  PRIMARY KEY (player_id, skill)
+);
+
+CREATE TABLE IF NOT EXISTS player_trades (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  ticker TEXT NOT NULL,
+  name TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  avg_price REAL NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (player_id, ticker)
+);
+`);
 
 export function resetPlayerData(playerId: string) {
   const tables = [
@@ -446,6 +487,9 @@ export function resetPlayerData(playerId: string) {
     "employments",
     "shareholdings",
     "player_assets",
+    "player_bills",
+    "player_skills",
+    "player_trades",
     "loans",
     "saves",
     "characters",
