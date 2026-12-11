@@ -39,6 +39,8 @@ import {
   retryPendingReplies,
   retryPendingHrComplaints,
   complainToHr,
+  completeOnboarding,
+  replyToMail,
   requestPerformanceReview,
   conveneBoardMeeting,
   recordBoardVote,
@@ -213,6 +215,24 @@ app.post("/api/hr/complain", async (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
     res.json(await complainToHr(player.id as string, req.body?.topic, req.body?.detail));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/onboarding/complete", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await completeOnboarding(player.id as string));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/mail/reply", async (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(await replyToMail(player.id as string, req.body?.notificationId, req.body?.text));
   } catch (error) {
     next(error);
   }

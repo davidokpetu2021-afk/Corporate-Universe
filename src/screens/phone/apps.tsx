@@ -585,9 +585,25 @@ export function ApplicationDetail() {
 
 export function MailApp() {
   const state = useGameState();
+  const { replyMail, busy } = useGame();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const mail = state.notifications.filter((n) => n.app === "mail" || n.app === "linkedwork" || n.app === "business");
+  const presetsFor = (title: string) =>
+    title.toLowerCase().includes("hr")
+      ? ["Thank you, I will review this.", "Could you clarify one point?", "Noted, I will follow up."]
+      : ["Thank you for the update.", "Noted.", "I will act on this."];
+  const sendReply = async (id: string, text: string) => {
+    setNotice(null);
+    const msg = await replyMail(id, text);
+    if (msg) {
+      setNotice(msg);
+      setOpenId(null);
+    }
+  };
   return (
     <div className="col" style={{ gap: 8 }}>
+      {notice ? <div className="banner good">{notice}</div> : null}
       <span className="section-label">Inbox</span>
       {mail.length === 0 ? <Empty>No corporate mail yet.</Empty> : null}
       {mail.map((m) => (
@@ -597,6 +613,25 @@ export function MailApp() {
             <span className="small muted">{relativeTime(m.created_at, state.save.now)}</span>
           </div>
           <p className="card-text">{m.body}</p>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            <button className="btn btn-sm btn-ghost" onClick={() => setOpenId(openId === m.id ? null : m.id)}>
+              {openId === m.id ? "Close" : "Reply"}
+            </button>
+          </div>
+          {openId === m.id ? (
+            <div className="col" style={{ gap: 6, marginTop: 8 }}>
+              {presetsFor(m.title).map((p) => (
+                <button
+                  key={p}
+                  className="btn btn-sm"
+                  disabled={busy !== null}
+                  onClick={() => void sendReply(m.id, p)}
+                >
+                  {busy === "mail" ? "Sending…" : p}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </Card>
       ))}
     </div>

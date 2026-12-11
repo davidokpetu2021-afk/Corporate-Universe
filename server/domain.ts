@@ -1053,6 +1053,84 @@ export async function complainToHr(
   return { message: "Complaint logged. HR will get back to you.", state: getState(playerId) };
 }
 
+export async function completeOnboarding(
+  playerId: string,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const employment = one(
+    `SELECT e.*, c.name AS company_name, c.headquarters AS company_location FROM employments e JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('active','probation')`,
+    playerId,
+  );
+  if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  if (Number(employment.access_card ?? 0) === 1) {
+    return { message: "Your access card is already issued.", state: getState(playerId) };
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+  if (String(character.location_id) !== String(employment.company_location)) {
+    return { message: "Travel to your company office to complete onboarding.", state: getState(playerId) };
+  }
+  const event = one(
+    `SELECT id FROM calendar_events WHERE player_id = ? AND status = 'scheduled' AND title = 'Onboarding session' LIMIT 1`,
+    playerId,
+  );
+  if (!event) {
+    return { message: "No onboarding session is scheduled for you.", state: getState(playerId) };
+  }
+  run("UPDATE employments SET access_card = 1, onboarding_completed_at = ? WHERE id = ?", now, String(employment.id));
+  run("UPDATE calendar_events SET status = 'done' WHERE id = ?", String(event.id));
+  const eventId = recordEvent(playerId, "onboarding.completed", { employmentId: employment.id }, "employment");
+  notify(playerId, "mail", "Access card issued", "Your onboarding is complete. Your access card is active for high-level company tasks.", eventId);
+  return { message: "Onboarding complete. Access card collected.", state: getState(playerId) };
+}
+
+export async function replyToMail(
+  playerId: string,
+  notificationId: unknown,
+  text: unknown,
+): Promise<{ message: string; state: ReturnType<typeof getState> }> {
+  const id = typeof notificationId === "string" ? notificationId : "";
+  const body = typeof text === "string" ? text.trim().slice(0, 500) : "";
+  if (!id || !body) return { message: "Choose a reply.", state: getState(playerId) };
+  const row = one("SELECT * FROM notifications WHERE id = ? AND player_id = ?", id, playerId);
+  if (!row) return { message: "Mail not found.", state: getState(playerId) };
+  run(
+    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at)
+     VALUES (?, ?, 'mail', ?, ?, NULL, 1, ?)`,
+    randomUUID(),
+    playerId,
+    `Reply sent - ${String(row.title)}`,
+    body,
+    new Date().toISOString(),
+  );
+  // HR feedback can continue as a message to the HR officer when a link exists.
+  if (String(row.title).toLowerCase().includes("hr")) {
+    const hrNpcId = "npc-hr-officer-chika";
+    let rel = one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, hrNpcId);
+    if (!rel) {
+      const seed = one("SELECT * FROM npcs WHERE id = ?", hrNpcId);
+      if (seed) {
+        run(
+          `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+           VALUES (?, ?, ?, 40, 50, 20, 20, 0, 0, 30, ?, ?, 'colleague', 'acquaintance', 1)`,
+          randomUUID(),
+          playerId,
+          hrNpcId,
+          "HR contact from a complaint.",
+          new Date().toISOString(),
+        );
+      }
+    }
+    try {
+      await sendMessage(playerId, hrNpcId, body, "phone");
+    } catch {
+      // Keep the reply recorded even if the message channel is unavailable.
+    }
+  }
+  return { message: "Reply sent.", state: getState(playerId) };
+}
+
 export async function retryPendingHrComplaints(): Promise<number> {
   if (!aiEnabled) return 0;
   const rows = many("SELECT * FROM pending_hr_complaints WHERE status = 'pending' ORDER BY created_at LIMIT 4");
@@ -1128,6 +1206,7 @@ export function requestPerformanceReview(playerId: string): { message: string; s
     playerId,
   );
   if (!employment) return { message: "You are not employed.", state: getState(playerId) };
+  if (Number(employment.access_card ?? 0) !== 1) return { message: "Collect your access card during onboarding first.", state: getState(playerId) };
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = String(save.now);
   const tasks = many("SELECT status, score FROM work_tasks WHERE player_id = ?", playerId);

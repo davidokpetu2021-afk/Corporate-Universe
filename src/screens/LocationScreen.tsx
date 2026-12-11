@@ -8,7 +8,7 @@ import { hoursText, isOpenNow } from "../lib/hours";
 
 export default function LocationScreen() {
   const { locationId } = useParams();
-  const { config, visit, purchase, busy, error, complainToHr, requestReview } = useGame();
+  const { config, visit, purchase, busy, error, complainToHr, requestReview, completeOnboarding } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
   const [summary, setSummary] = useState<string | null>(null);
@@ -159,6 +159,23 @@ export default function LocationScreen() {
         </Card>
       ) : null}
 
+      {state.employment && state.character.location_id === location.id && state.employment.company_location === location.id && Number(state.employment.access_card ?? 0) === 0 && state.calendar.some((e) => e.title === "Onboarding session" && e.status === "scheduled") ? (
+        <Card>
+          <span className="section-label">Onboarding session</span>
+          <p className="card-text">Meet your line manager and collect your access card. Needed for high-level company tasks.</p>
+          <button
+            className="btn btn-sm btn-accent"
+            disabled={busy !== null}
+            onClick={async () => {
+              const msg = await completeOnboarding();
+              if (msg) setSummary(msg);
+            }}
+          >
+            {busy === "onboard" ? "Completing…" : "Complete onboarding and collect access card"}
+          </button>
+        </Card>
+      ) : null}
+
       {state.employment && state.character.location_id === location.id && state.employment.company_location === location.id ? (
         <Card>
           <span className="section-label">My desk</span>
@@ -185,6 +202,12 @@ export default function LocationScreen() {
             <div className="row between small">
               <span className="muted">Status</span>
               <span className="pill accent">{state.employment.status}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Access card</span>
+              <span className={`pill ${Number(state.employment.access_card ?? 0) === 1 ? "good" : ""}`}>
+                {Number(state.employment.access_card ?? 0) === 1 ? "Issued" : "Not issued"}
+              </span>
             </div>
             <div className="row between small">
               <span className="muted">Salary</span>

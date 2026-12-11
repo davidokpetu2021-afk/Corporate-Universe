@@ -442,6 +442,8 @@ export interface Employment {
   status: string;
   performance: number;
   last_review_at: string | null;
+  access_card: number;
+  onboarding_completed_at: string | null;
   company_name: string;
   industry: string;
   company_reputation: number;

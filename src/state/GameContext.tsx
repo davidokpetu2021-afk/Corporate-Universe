@@ -46,6 +46,8 @@ interface GameContextValue {
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
   complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
+  completeOnboarding: () => Promise<string | null>;
+  replyMail: (notificationId: string, text: string) => Promise<string | null>;
   requestReview: () => Promise<string | null>;
   conveneBoard: () => Promise<string | null>;
   boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
@@ -519,6 +521,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const completeOnboarding = useCallback(async () => {
+    setBusy("onboard");
+    setError(null);
+    try {
+      const result = await api.completeOnboarding();
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Onboarding did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const replyMail = useCallback(async (notificationId: string, text: string) => {
+    setBusy("mail");
+    setError(null);
+    try {
+      const result = await api.replyMail(notificationId, text);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Reply did not send.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const requestReview = useCallback(async () => {
     setBusy("review");
     setError(null);
@@ -635,6 +667,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toggleLike,
       markRead,
       complainToHr,
+      completeOnboarding,
+      replyMail,
       requestReview,
       conveneBoard,
       boardVote,

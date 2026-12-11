@@ -340,6 +340,8 @@ ensureColumn("applications", "updated_at", "TEXT");
 ensureColumn("applications", "rejection_stage", "TEXT");
 ensureColumn("employments", "performance", "INTEGER NOT NULL DEFAULT 50");
 ensureColumn("employments", "last_review_at", "TEXT");
+ensureColumn("employments", "access_card", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("employments", "onboarding_completed_at", "TEXT");
 ensureColumn("work_tasks", "score", "INTEGER");
 ensureColumn("work_tasks", "priority", "TEXT NOT NULL DEFAULT 'normal'");
 ensureColumn("work_tasks", "estimate_minutes", "INTEGER NOT NULL DEFAULT 60");
