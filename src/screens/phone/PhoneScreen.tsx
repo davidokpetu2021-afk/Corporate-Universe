@@ -19,10 +19,12 @@ import {
   PropertyApp,
   SportsApp,
   TradeApp,
+  TrainingApp,
   WeatherApp,
   UniConnectApp,
 } from "./apps";
 import { clock, naira, shortDate } from "../../lib/format";
+import { SilhouetteIcon } from "../../components/Icons";
 
 function AppBody({ appId }: { appId: string }) {
   switch (appId) {
@@ -44,6 +46,8 @@ function AppBody({ appId }: { appId: string }) {
       return <SportsApp />;
     case "tradedesk":
       return <TradeApp />;
+    case "training":
+      return <TrainingApp />;
     case "mybusiness":
       return <BusinessApp />;
     case "property":
@@ -131,7 +135,7 @@ export default function PhoneScreen() {
                         boxShadow: `0 6px 14px ${a.color}44`,
                       }}
                     >
-                      {a.glyph}
+                      <SilhouetteIcon name={a.id} color="#000" />
                     </span>
                     <span className="name">{a.name}</span>
                     {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
@@ -149,7 +153,7 @@ export default function PhoneScreen() {
                         background: `linear-gradient(150deg, ${a.color}, ${a.color2 ?? a.color})`,
                       }}
                     >
-                      {a.glyph}
+                      <SilhouetteIcon name={a.id} color="#000" />
                     </span>
                     {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
                   </Link>
@@ -164,7 +168,9 @@ export default function PhoneScreen() {
           ) : (
             <>
               <div className="phone-appbar" style={{ background: `linear-gradient(135deg, ${app.color}, ${app.color2 ?? app.color})` }}>
-                <span className="phone-appbar-glyph" aria-hidden>{app.glyph}</span>
+                <span className="phone-appbar-glyph" aria-hidden>
+                  <SilhouetteIcon name={app.id} color="#000" size={20} />
+                </span>
                 <span className="phone-appbar-name">{app.name}</span>
                 <span className={`pill ${app.status === "live" ? "good" : ""}`} style={{ marginLeft: "auto", background: "rgba(255,255,255,0.2)", color: "#fff", border: "none" }}>
                   {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
@@ -184,10 +190,10 @@ export default function PhoneScreen() {
 
         <div className="phone-nav">
           <button type="button" className="phone-nav-home" onClick={() => navigate("/phone")} aria-label="Home">
-            ⌂
+            <SilhouetteIcon name="home" color="#fff" size={20} />
           </button>
           <button type="button" className="phone-nav-back" onClick={() => navigate(-1)} aria-label="Back">
-            ←
+            <SilhouetteIcon name="back" color="#fff" size={20} />
           </button>
         </div>
       </div>

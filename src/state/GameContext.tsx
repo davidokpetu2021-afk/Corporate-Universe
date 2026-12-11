@@ -46,6 +46,7 @@ interface GameContextValue {
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
   complainToHr: () => Promise<string | null>;
+  startTraining: (programId: string) => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
 
@@ -510,6 +511,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const startTraining = useCallback(async (programId: string) => {
+    setBusy("train");
+    setError(null);
+    try {
+      const result = await api.startTraining(programId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The programme did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const startNewGame = useCallback(async () => {
     resetPlayerKey();
     setState(null);
@@ -555,6 +571,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toggleLike,
       markRead,
       complainToHr,
+      startTraining,
       startNewGame,
     }),
     [
@@ -594,6 +611,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       toggleLike,
       markRead,
       complainToHr,
+      startTraining,
       startNewGame,
     ],
   );

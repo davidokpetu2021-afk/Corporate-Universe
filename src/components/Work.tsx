@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { naira, shortDate } from "../lib/format";
+import { clock, naira, shortDate } from "../lib/format";
 import { Card, Empty, SectionLabel } from "./Bits";
 import type { CompanyDepartment } from "../types";
 
@@ -66,7 +66,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                 <span className="small muted">{task.detail}</span>
                 <div className="row between small">
                   <span className="muted">
-                    {task.department} · ~{task.estimate_minutes} min · due {shortDate(task.due_at)}
+                    {task.department} · start {shortDate(task.created_at)} {clock(task.created_at)} · ~{task.estimate_minutes} min · due {shortDate(task.due_at)}
                   </span>
                   <span className={`muted ${Date.parse(task.due_at) < Date.parse(state.save.now) ? "bad" : ""}`}>
                     {Date.parse(task.due_at) < Date.parse(state.save.now) ? "late" : "on time"}

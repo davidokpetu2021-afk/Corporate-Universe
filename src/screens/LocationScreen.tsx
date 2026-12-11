@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
-import { naira } from "../lib/format";
+import { clock, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
 
 export default function LocationScreen() {
@@ -162,6 +162,73 @@ export default function LocationScreen() {
         <Card>
           <span className="section-label">My desk</span>
           <p className="small muted">Tasks, meetings and reviews for your role. Complain to HR from here.</p>
+
+          <span className="section-label">Position</span>
+          <div className="col" style={{ gap: 2, marginBottom: 8 }}>
+            <div className="row between small">
+              <span className="muted">Role</span>
+              <span style={{ fontWeight: 600 }}>{state.employment.role}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Department</span>
+              <span>{state.employment.department}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Company</span>
+              <span>{state.employment.company_name}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Industry</span>
+              <span>{state.employment.industry}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Status</span>
+              <span className="pill accent">{state.employment.status}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Salary</span>
+              <span className="mono">{naira(state.employment.salary)} / month</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Started</span>
+              <span>{shortDate(state.employment.start_date)}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Performance</span>
+              <span className="mono">{state.employment.performance ?? 50}/100</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Company reputation</span>
+              <span>{state.employment.company_reputation}</span>
+            </div>
+          </div>
+
+          {(() => {
+            const meetings = (state.calendar ?? [])
+              .filter((e) => (e.type === "meeting" || e.type === "review") && e.status === "scheduled")
+              .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
+              .slice(0, 6);
+            if (meetings.length === 0) return null;
+            return (
+              <>
+                <span className="section-label">Scheduled meetings</span>
+                <div className="col" style={{ gap: 6, marginBottom: 8 }}>
+                  {meetings.map((m) => (
+                    <div key={m.id} className="row between small">
+                      <div className="col" style={{ gap: 0 }}>
+                        <span style={{ fontWeight: 600 }}>{m.title}</span>
+                        <span className="small muted">{m.detail}</span>
+                      </div>
+                      <span className="small muted">
+                        {shortDate(m.start_time)} {clock(m.start_time)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            );
+          })()}
+
           <WorkTasks compact />
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void complainToHr()}>

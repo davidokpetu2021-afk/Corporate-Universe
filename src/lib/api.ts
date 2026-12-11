@@ -107,6 +107,9 @@ export const api = {
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
   complainToHr: () => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey() }),
+  listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
+  startTraining: (programId: string) =>
+    request<{ message: string; state: GameState }>("/api/training/start", { playerKey: getPlayerKey(), programId }),
   transfer: (fromAccountId: string, toAccountId: string, amount: number) =>
     request<{ message: string; state: GameState }>("/api/transfer", {
       playerKey: getPlayerKey(),

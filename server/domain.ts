@@ -976,6 +976,95 @@ export function complainToHr(playerId: string): { message: string; state: Return
   return { message: "Complaint sent to HR. A reply will follow.", state: getState(playerId) };
 }
 
+export interface TrainingProgram {
+  id: string;
+  name: string;
+  provider: string;
+  kind: "skill" | "attribute";
+  cost: number;
+  days: number;
+  blurb: string;
+  boost: Record<string, number>;
+}
+
+export function listTrainingPrograms(playerId: string): TrainingProgram[] {
+  const employment = one("SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('active','probation')", playerId);
+  const programs: TrainingProgram[] = [
+    { id: "office-basics", name: "Office systems and filing", provider: "Meridian Learning Centre", kind: "skill", cost: 25000, days: 3, blurb: "Sharpen the daily office routine.", boost: { office: 6, discipline: 1 } },
+    { id: "analysis-bootcamp", name: "Data and analysis bootcamp", provider: "City Professional Centre", kind: "skill", cost: 60000, days: 5, blurb: "Numbers, reports and clear thinking.", boost: { analysis: 8, intelligence: 2 } },
+    { id: "leadership-lab", name: "Leadership lab", provider: "Meridian HR Academy", kind: "attribute", cost: 80000, days: 7, blurb: "Lead a team without shouting.", boost: { leadership: 3, communication: 2 } },
+    { id: "negotiation-clinic", name: "Negotiation clinic", provider: "Trade Institute NGO", kind: "attribute", cost: 45000, days: 4, blurb: "Terms, trade-offs and closing.", boost: { negotiation: 3, communication: 1 } },
+    { id: "tech-foundations", name: "Technology foundations", provider: "Innovation Hub", kind: "skill", cost: 70000, days: 6, blurb: "Tools, systems and debugging habits.", boost: { engineering: 8, intelligence: 1, creativity: 1 } },
+    { id: "community-outreach", name: "Community outreach", provider: "Lekota Citizens NGO", kind: "attribute", cost: 15000, days: 2, blurb: "Service, patience and public trust.", boost: { networking: 2, professionalism: 2, service: 4 } },
+  ];
+  // Employers open an extra in-house programme for staff.
+  if (employment) {
+    programs.push({
+      id: "employer-inhouse",
+      name: `${employment.company_name} in-house training`,
+      provider: String(employment.company_name),
+      kind: "skill",
+      cost: 0,
+      days: 4,
+      blurb: "Paid for by your employer. Builds the skill behind your role.",
+      boost: { [skillKeyFor(String(employment.department), String(employment.role))]: 6, professionalism: 1 },
+    });
+  }
+  return programs;
+}
+
+export function startTraining(playerId: string, programId: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof programId !== "string") throw new GameError("Choose a programme.");
+  const programs = listTrainingPrograms(playerId);
+  const program = programs.find((p) => p.id === programId);
+  if (!program) throw new GameError("Programme not found.", 404);
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personal) throw new GameError("No personal account.", 500);
+  if (program.cost > 0 && ledgerBalance(playerId, personal.id as string) < program.cost) {
+    throw new GameError("You cannot afford this programme.");
+  }
+  if (program.cost > 0) {
+    postTransaction({
+      playerId,
+      accountId: personal.id as string,
+      amount: -program.cost,
+      type: "training_fee",
+      description: `Training - ${program.name}`,
+      reference: `train-${program.id}-${Date.now()}`,
+      timestamp: nowIso(),
+    });
+  }
+  // Apply boosts.
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const [k, v] of Object.entries(program.boost)) {
+    if (k in { intelligence: 1, communication: 1, leadership: 1, negotiation: 1, creativity: 1, networking: 1, discipline: 1, professionalism: 1 }) {
+      sets.push(`${k} = MIN(99, ${k} + ?)`);
+      params.push(v);
+    } else {
+      // skill boost
+      const now = nowIso();
+      const row = one("SELECT * FROM player_skills WHERE player_id = ? AND skill = ?", playerId, k);
+      if (row) {
+        run("UPDATE player_skills SET level = MIN(99, level + ?), uses = uses + 1, last_used_at = ? WHERE player_id = ? AND skill = ?", v, now, playerId, k);
+      } else {
+        run("INSERT INTO player_skills (player_id, skill, level, uses, last_used_at) VALUES (?, ?, ?, 1, ?)", playerId, k, 30 + v, now);
+      }
+    }
+  }
+  if (sets.length > 0) {
+    params.push(playerId);
+    run(`UPDATE characters SET ${sets.join(", ")} WHERE player_id = ?`, ...params);
+  }
+  // Advance time.
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const newNow = addDays(save.now as string, program.days);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", newNow, dayOf(newNow), playerId);
+  const eventId = recordEvent(playerId, "training.completed", { programId: program.id }, "player_action");
+  notify(playerId, "mail", `Training complete - ${program.name}`, `You finished ${program.name} with ${program.provider}.`, eventId);
+  return { message: `Finished ${program.name}.`, state: getState(playerId) };
+}
+
 export function recordEvent(
   playerId: string,
   type: string,
@@ -1529,6 +1618,54 @@ function gainSkill(playerId: string, skill: string, amount: number, now: string)
     skill,
   );
   return level;
+}
+
+/**
+ * Work shapes the attributes behind the skill, a little at a time. The gain is
+ * small so a single task never rewrites a character, but steady work shows up
+ * in the profile over weeks.
+ */
+function applyWorkAttributeGain(
+  playerId: string,
+  skillKey: string,
+  approachKey: string,
+  success: boolean,
+  score: number,
+) {
+  const map: Record<string, string[]> = {
+    analysis: ["intelligence", "discipline"],
+    engineering: ["intelligence", "creativity"],
+    operations: ["discipline", "professionalism"],
+    selling: ["negotiation", "communication"],
+    people: ["communication", "leadership", "networking"],
+    marketing: ["creativity", "communication", "networking"],
+    compliance: ["professionalism", "discipline"],
+    service: ["communication", "professionalism"],
+    office: ["discipline", "professionalism"],
+  };
+  const keys = map[skillKey] ?? ["discipline", "professionalism"];
+  const base = success ? 1 : 0;
+  const bonus = score >= 80 ? 1 : 0;
+  const approachBonus = approachKey === "careful" || approachKey === "escalate" ? 1 : 0;
+  const deltas: Record<string, number> = {};
+  for (const k of keys) deltas[k] = (deltas[k] ?? 0) + base + bonus;
+  if (approachBonus) {
+    deltas.discipline = (deltas.discipline ?? 0) + 1;
+  }
+  // Fast work builds nerve but costs polish.
+  if (approachKey === "fast") {
+    deltas.professionalism = (deltas.professionalism ?? 0) - 0; // no change
+  }
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  for (const [k, v] of Object.entries(deltas)) {
+    if (!v) continue;
+    sets.push(`${k} = MIN(99, ${k} + ?)`);
+    params.push(v);
+  }
+  if (sets.length === 0) return;
+  params.push(playerId);
+  run(`UPDATE characters SET ${sets.join(", ")} WHERE player_id = ?`, ...params);
 }
 
 /**
@@ -2481,6 +2618,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const success = score >= 50;
   const gain = success ? (score >= 80 ? 4 : 3) : 1;
   const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
+  // Work also shapes the underlying attributes, a little at a time.
+  applyWorkAttributeGain(playerId, skillKey, approachKey, success, score);
   const stamp = nowIso();
 
   run(

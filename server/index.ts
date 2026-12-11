@@ -24,7 +24,9 @@ import {
   sendMessage,
   suggestReplies,
   startCompanyProject,
+  listTrainingPrograms,
   submitInterview,
+  startTraining,
   togglePostLike,
   transferFunds,
   transferToPerson,
@@ -205,6 +207,20 @@ app.post("/api/bills/:id/pay", (req, res) => {
 app.post("/api/hr/complain", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(complainToHr(player.id as string));
+});
+
+app.get("/api/training", (req, res) => {
+  const key = req.query.key;
+  if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
+  const player = one("SELECT * FROM players WHERE player_key = ?", key);
+  if (!player) return res.status(404).json({ error: "Player not found." });
+  res.json({ programs: listTrainingPrograms(player.id as string) });
+});
+
+app.post("/api/training/start", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = startTraining(player.id as string, req.body?.programId);
+  res.json(result);
 });
 
 app.post("/api/trade", (req, res) => {

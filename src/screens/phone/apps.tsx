@@ -1269,10 +1269,82 @@ export function TradeDeskApp() {
   );
 }
 
+export function TrainingApp() {
+  const { startTraining, busy } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [programs, setPrograms] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await api.listTraining();
+      setPrograms(data.programs ?? []);
+    } catch {
+      setPrograms([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const run = async (id: string) => {
+    setNotice(null);
+    const msg = await startTraining(id);
+    if (msg) setNotice(msg);
+    void load();
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <span className="section-label">Training programmes</span>
+      {notice ? <div className="banner good">{notice}</div> : null}
+      {loading ? <Empty>Loading…</Empty> : null}
+      {programs.length === 0 && !loading ? <Empty>No programmes open right now.</Empty> : null}
+      {programs.map((p: any) => (
+        <Card key={p.id}>
+          <div className="row between">
+            <div className="col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{p.name}</span>
+              <span className="small muted">{p.provider} · {p.days} days</span>
+            </div>
+            <span className="pill">{p.cost > 0 ? `₦${p.cost.toLocaleString()}` : "Free"}</span>
+          </div>
+          <p className="card-text">{p.blurb}</p>
+          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+            {Object.entries(p.boost ?? {}).map(([k, v]) => (
+              <span key={k} className="pill accent">
+                {k} +{String(v)}
+              </span>
+            ))}
+          </div>
+          <button
+            className="btn btn-sm btn-accent"
+            style={{ marginTop: 8 }}
+            disabled={busy !== null}
+            onClick={() => void run(p.id)}
+          >
+            {busy === "train" ? "Training…" : "Enrol"}
+          </button>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 export function BoardPortalApp() {
   const state = useGameState();
   const owned = state.companies.find((c) => c.player_owned);
   const upcoming = state.calendar.filter((e) => e.type === "meeting" || e.type === "review");
+  const [votes, setVotes] = useState<Record<string, string>>({});
+  const resolutions = [
+    { id: "budget", title: "Approve Q2 capital budget", detail: "₦4.2m for equipment and hiring." },
+    { id: "dividend", title: "Declare interim dividend", detail: "₦120 per share." },
+    { id: "audit", title: "Appoint external auditor", detail: "Three-year engagement." },
+  ];
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Board agenda</span>
@@ -1320,6 +1392,30 @@ export function BoardPortalApp() {
           <p className="small muted">Ends {shortDate(p.ends_at)} · payout {naira(p.payout, true)}</p>
         </Card>
       ))}
+      <span className="section-label">Board resolutions</span>
+      {resolutions.map((r) => (
+        <Card key={r.id}>
+          <div className="col" style={{ gap: 4 }}>
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.title}</span>
+            <span className="small muted">{r.detail}</span>
+            <div className="row" style={{ gap: 6, marginTop: 6 }}>
+              {["Yes", "No", "Abstain"].map((v) => (
+                <button
+                  key={v}
+                  className={`btn btn-sm ${votes[r.id] === v ? "btn-accent" : ""}`}
+                  onClick={() => setVotes((prev) => ({ ...prev, [r.id]: v }))}
+                >
+                  {v}
+                </button>
+              ))}
+            </div>
+            {votes[r.id] ? (
+              <span className="small muted">Your vote: {votes[r.id]}</span>
+            ) : null}
+          </div>
+        </Card>
+      ))}
+
       {upcoming.length > 0 ? (
         <>
           <span className="section-label">Upcoming meetings</span>

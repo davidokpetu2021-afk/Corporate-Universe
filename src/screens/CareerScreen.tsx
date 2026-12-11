@@ -75,6 +75,41 @@ export default function CareerScreen() {
 
       {employment ? <WorkTasks /> : null}
 
+      {employment ? (
+        <Card>
+          <span className="section-label">Review record</span>
+          {state.reviews.length === 0 ? (
+            <Empty>No reviews yet. Thirty days on the job triggers the first one.</Empty>
+          ) : (
+            <div className="col" style={{ gap: 8 }}>
+              {state.reviews.map((r) => (
+                <div key={r.id} className="col" style={{ gap: 2 }}>
+                  <div className="row between">
+                    <span style={{ fontWeight: 650, fontSize: 13.5 }}>
+                      {shortDate(r.created_at)} · score {r.score}
+                    </span>
+                    <span className={`pill ${r.score >= 50 ? "good" : "bad"}`}>{r.outcome.replace(/_/g, " ")}</span>
+                  </div>
+                  <span className="small muted">{r.note}</span>
+                </div>
+              ))}
+              <div className="row between small" style={{ marginTop: 6 }}>
+                <span className="muted">Tasks done</span>
+                <span>{state.workTasks.filter((t) => t.status === "done").length}</span>
+              </div>
+              <div className="row between small">
+                <span className="muted">Tasks failed</span>
+                <span>{state.workTasks.filter((t) => t.status === "failed" || t.status === "missed").length}</span>
+              </div>
+              <div className="row between small">
+                <span className="muted">Open tasks</span>
+                <span>{state.workTasks.filter((t) => t.status === "open").length}</span>
+              </div>
+            </div>
+          )}
+        </Card>
+      ) : null}
+
       <SectionLabel>Career ladder</SectionLabel>
       <Card>
         <div className="col" style={{ gap: 6 }}>

@@ -133,8 +133,8 @@ export default function ProfileScreen() {
           ["Relationships and scripted messages", "done"],
           ["AI conversations with memory", "done"],
           ["Applications, interviews, offers", "done"],
-          ["Work tasks and performance reviews", "next stage"],
-          ["Markets, deals, boardroom", "next stage"],
+          ["Work tasks and performance reviews", "in progress"],
+          ["Markets, deals, boardroom", "in progress"],
         ].map(([label, status]) => (
           <div key={label} className="row between small">
             <span className="muted">{label}</span>
