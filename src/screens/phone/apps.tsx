@@ -833,12 +833,31 @@ export function BankApp() {
                       {l.penalty ? ` · penalty ${naira(l.penalty)}` : ""}
                     </span>
                   )}
+                  {l.status === "active" || l.status === "overdue" ? (
+                    <span className="small muted">
+                      Paid {naira(l.paid ?? 0)} · left {naira(l.outstanding ?? 0)}
+                      {l.installment ? ` · ${naira(l.installment)} a month` : ""}
+                    </span>
+                  ) : null}
                   {l.decision_note ? <span className="small muted">{l.decision_note}</span> : null}
                 </div>
                 {l.status === "active" || l.status === "overdue" ? (
-                  <button className="btn btn-sm" disabled={busy !== null} onClick={() => void repayLoan(l.id)}>
-                    {busy === "repay" ? "…" : "Repay"}
-                  </button>
+                  <div className="col" style={{ gap: 6, alignItems: "flex-end" }}>
+                    <button
+                      className="btn btn-sm"
+                      disabled={busy !== null || !l.outstanding}
+                      onClick={() => void repayLoan(l.id, "installment")}
+                    >
+                      {busy === "repay" ? "…" : `Pay ${naira(Math.min(l.installment ?? l.outstanding ?? 0, l.outstanding ?? 0))}`}
+                    </button>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      disabled={busy !== null || !l.outstanding}
+                      onClick={() => void repayLoan(l.id, "full")}
+                    >
+                      Repay all
+                    </button>
+                  </div>
                 ) : null}
               </div>
             ))}
@@ -870,7 +889,7 @@ export function BankApp() {
 
 export function PropertyApp() {
   const state = useGameState();
-  const { config, buyProperty, busy } = useGame();
+  const { config, buyProperty, sellProperty, upgradeProperty, busy } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"house" | "car" | "restaurant" | "school" | "shop" | "transport">("house");
   const properties = config?.properties ?? [];
@@ -894,15 +913,36 @@ export function PropertyApp() {
     if (message) setNotice(message);
   };
 
+  const sell = async (assetId: string) => {
+    if (busy) return;
+    setNotice(null);
+    const message = await sellProperty(assetId);
+    if (message) setNotice(message);
+  };
+
+  const upgrade = async (assetId: string) => {
+    if (busy) return;
+    setNotice(null);
+    const message = await upgradeProperty(assetId);
+    if (message) setNotice(message);
+  };
+
   return (
     <div className="col" style={{ gap: 10 }}>
       <Card className="accent">
         <span className="section-label">Your assets</span>
-        <span style={{ fontSize: 22, fontWeight: 700 }}>{naira(personal?.balance ?? 0)}</span>
-        <span className="small muted">Personal balance · {owned.length} propert{owned.length === 1 ? "y" : "ies"} owned</span>
+        <span style={{ fontSize: 22, fontWeight: 700 }}>{naira(state.netWorth?.total ?? 0)}</span>
+        <span className="small muted">Net worth · {owned.length} propert{owned.length === 1 ? "y" : "ies"} owned</span>
         <div className="row between small" style={{ marginTop: 6 }}>
-          <span className="muted">Monthly net after upkeep</span>
-          <span className="mono">{naira(monthlyNet)}</span>
+          <span className="muted">Cash {naira(state.netWorth?.cash ?? 0)} · Assets {naira(state.netWorth?.assets ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Loans</span>
+          <span className="mono amount-neg">{naira(state.netWorth?.debts ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Personal balance · monthly net after upkeep</span>
+          <span className="mono">{naira(personal?.balance ?? 0)} · {naira(monthlyNet)}</span>
         </div>
       </Card>
 
@@ -911,24 +951,44 @@ export function PropertyApp() {
       {owned.length > 0 ? (
         <>
           <span className="section-label">Owned</span>
-          {owned.map((a) => (
-            <Card key={a.id}>
-              <div className="row between">
-                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{a.name}</span>
-                <span className="pill good">{a.kind}</span>
-              </div>
-              <div className="row between small">
-                <span className="muted">Value</span>
-                <span className="mono">{naira(a.value)}</span>
-              </div>
-              <div className="row between small">
-                <span className="muted">Monthly</span>
-                <span className="mono">{naira(a.monthly_income - a.monthly_upkeep)}</span>
-              </div>
-              {a.kind === "house" ? <span className="small muted">You own your home. Rent has stopped.</span> : null}
-              {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
-            </Card>
-          ))}
+          {owned.map((a) => {
+            const level = a.level ?? 1;
+            const upgradeCost = Math.round(a.price * 0.3 * level);
+            return (
+              <Card key={a.id}>
+                <div className="row between">
+                  <span style={{ fontWeight: 650, fontSize: 13.5 }}>{a.name}</span>
+                  <span className="pill good">{a.kind} · level {level}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Value</span>
+                  <span className="mono">{naira(a.value)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Monthly</span>
+                  <span className="mono">{naira(a.monthly_income - a.monthly_upkeep)}</span>
+                </div>
+                {a.kind === "house" ? <span className="small muted">You own your home. Rent has stopped.</span> : null}
+                {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
+                <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                  <button
+                    className="btn btn-sm btn-ghost grow"
+                    disabled={busy !== null || level >= 3}
+                    onClick={() => void upgrade(a.id)}
+                  >
+                    {level >= 3 ? "Top level" : `Upgrade · ${naira(upgradeCost)}`}
+                  </button>
+                  <button
+                    className="btn btn-sm grow"
+                    disabled={busy !== null}
+                    onClick={() => void sell(a.id)}
+                  >
+                    Sell · {naira(Math.round(a.value * 0.85))}
+                  </button>
+                </div>
+              </Card>
+            );
+          })}
         </>
       ) : (
         <Empty>You own no property yet. Buy a home, a car or a business below.</Empty>

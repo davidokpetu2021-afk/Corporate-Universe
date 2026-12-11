@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, Meter } from "../components/Bits";
 import { parseMeta, SuggestionChips } from "../screens/phone/apps";
@@ -31,6 +31,12 @@ export default function TalkScreen() {
 
   if (!rel) return <Empty>Contact not found.</Empty>;
 
+  const placeName = (id: string) => config?.locations.find((l) => l.id === id)?.name ?? id;
+  // In-person talk needs both people in the same room at this moment.
+  const together = rel.current_location === state.character.location_id;
+  const theirPlace = placeName(rel.current_location);
+  const myPlace = placeName(state.character.location_id);
+
   const ask = async () => {
     const result = await askForNumber(rel.npc_id);
     if (result) setNumberLine(result.line);
@@ -41,14 +47,14 @@ export default function TalkScreen() {
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy || !together) return;
     setDraft("");
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
   };
 
   const sendLine = async (text: string) => {
-    if (busy) return;
+    if (busy || !together) return;
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
   };
@@ -101,7 +107,7 @@ export default function TalkScreen() {
               {rel.phone ? (
                 <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
               ) : rel.can_talk ? (
-                <button className="btn btn-sm" disabled={busy !== null} onClick={() => void ask()}>
+                <button className="btn btn-sm" disabled={busy !== null || !together} onClick={() => void ask()}>
                   Ask for their number
                 </button>
               ) : (
@@ -148,7 +154,12 @@ export default function TalkScreen() {
       </div>
 
       {error ? <div className="banner bad">{error}</div> : null}
-      {rel.online === false ? (
+      {!together ? (
+        <div className="banner bad">
+          {rel.name.split(" ")[0]} is at {theirPlace} now. You are at {myPlace}. Go to the same place to talk in
+          person. <Link to="/world">Open World</Link>
+        </div>
+      ) : rel.online === false ? (
         <div className="banner">
           {rel.name.split(" ")[0]} has gone to bed. You can still send a phone message; the reply comes after they wake.
         </div>
@@ -158,7 +169,7 @@ export default function TalkScreen() {
         npcId={rel.npc_id}
         channel="face_to_face"
         presets={presets}
-        disabled={busy !== null}
+        disabled={busy !== null || !together}
         onPick={(line) => void sendLine(line)}
       />
 
@@ -166,7 +177,9 @@ export default function TalkScreen() {
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={rel.online === false ? "They are asleep…" : "Speak…"}
+          placeholder={
+            !together ? "You are not with them…" : rel.online === false ? "They are asleep…" : "Speak…"
+          }
           maxLength={500}
           onKeyDown={(e) => {
             if (e.key === "Enter") void send();
@@ -175,7 +188,7 @@ export default function TalkScreen() {
         <button
           className="btn btn-accent btn-sm"
           onClick={send}
-          disabled={busy !== null || draft.trim().length === 0 || rel.online === false}
+          disabled={busy !== null || draft.trim().length === 0 || rel.online === false || !together}
         >
           {busy === "message" ? "…" : "Send"}
         </button>

@@ -24,6 +24,8 @@ export default function PeopleScreen() {
 
       {state.relationships.map((p) => {
         const expanded = open === p.npc_id;
+        const here = p.current_location === state.character.location_id;
+        const placeName = config?.locations.find((l) => l.id === p.current_location)?.name ?? p.current_location;
         return (
           <Card key={p.id}>
             <button
@@ -82,12 +84,16 @@ export default function PeopleScreen() {
                       Message {p.name.split(" ")[0]}
                     </Link>
                   ) : null}
-                  <Link
-                    className={`btn btn-sm ${p.is_contact ? "btn-ghost" : ""}`}
-                    to={`/people/talk/${p.npc_id}`}
-                  >
-                    {p.can_talk ? "Talk in person" : `Level ${p.rank} · locked`}
-                  </Link>
+                  {here ? (
+                    <Link
+                      className={`btn btn-sm ${p.is_contact ? "btn-ghost" : ""}`}
+                      to={`/people/talk/${p.npc_id}`}
+                    >
+                      {p.can_talk ? "Talk in person" : `Level ${p.rank} · locked`}
+                    </Link>
+                  ) : (
+                    <span className="small muted">At {placeName} now. Go there to talk.</span>
+                  )}
                 </div>
               </div>
             ) : null}

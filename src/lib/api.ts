@@ -133,8 +133,19 @@ export const api = {
       playerKey: getPlayerKey(),
       propertyId,
     }),
-  repayLoan: (loanId: string) =>
+  repayLoan: (loanId: string, mode: "installment" | "full" = "full") =>
     request<{ message: string; state: GameState }>(`/api/loans/${encodeURIComponent(loanId)}/repay`, {
       playerKey: getPlayerKey(),
+      mode,
+    }),
+  sellProperty: (assetId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/sell", {
+      playerKey: getPlayerKey(),
+      assetId,
+    }),
+  upgradeProperty: (assetId: string) =>
+    request<{ message: string; state: GameState }>("/api/property/upgrade", {
+      playerKey: getPlayerKey(),
+      assetId,
     }),
 };

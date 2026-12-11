@@ -61,6 +61,26 @@ export default function ProfileScreen() {
         </div>
       </Card>
 
+      <span className="section-label">Conversation models</span>
+      <Card>
+        <div className="row between small">
+          <span className="muted">Main model</span>
+          <span className="mono">{config?.aiModels?.primary ?? "—"}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Fallback model</span>
+          <span className="mono">{config?.aiModels?.fallback ?? "none"}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Suggested lines</span>
+          <span className="mono">{config?.aiModels?.suggestion ?? "—"}</span>
+        </div>
+        <p className="small muted">
+          A fallback model answers when the main model is busy or out of quota. Set AI_FALLBACK_MODEL, and
+          AI_FALLBACK_BASE_URL with AI_FALLBACK_API_KEY if it uses another provider.
+        </p>
+      </Card>
+
       <span className="section-label">Save</span>
       <Card>
         <div className="row between small">

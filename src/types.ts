@@ -257,7 +257,8 @@ export interface PlayerAsset {
   value: number;
   monthly_income: number;
   monthly_upkeep: number;
-  status: "owned" | "repossessed" | string;
+  level: number;
+  status: "owned" | "repossessed" | "sold" | string;
   acquired_at: string;
   note: string | null;
 }
@@ -289,6 +290,7 @@ export interface GameConfig {
   locationHours?: Record<string, LocationHoursDef>;
   publicHolidays?: string[];
   aiAvailable?: boolean;
+  aiModels?: { primary: string; fallback: string | null; suggestion: string };
 }
 
 export interface Player {
@@ -593,6 +595,17 @@ export interface Loan {
   salary_income?: number | null;
   penalty?: number;
   reminder_flags?: string | null;
+  paid?: number;
+  installment?: number | null;
+  next_due_at?: string | null;
+  outstanding?: number;
+}
+
+export interface NetWorth {
+  cash: number;
+  assets: number;
+  debts: number;
+  total: number;
 }
 
 export interface Shareholding {
@@ -649,6 +662,7 @@ export interface GameState {
   worldEvents: WorldEvent[];
   loans: Loan[];
   assets: PlayerAsset[];
+  netWorth: NetWorth;
   shareholdings: Shareholding[];
   story?: StoryInfo;
 }

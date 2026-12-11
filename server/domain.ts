@@ -326,6 +326,26 @@ function businessOpen(b: any, iso: string): boolean {
 }
 
 // Determine where an NPC is and what they are doing at a given game time.
+const ROUTINE_KINDS = new Set([
+  "office",
+  "shift",
+  "retail",
+  "flexible",
+  "home",
+  "student",
+  "teacher",
+  "medical",
+  "religious",
+  "sports",
+  "civic",
+]);
+
+/** The routine stored on the NPC row wins. Role text is only the fallback. */
+function routineKindOf(npc: Row): string {
+  const stored = String(npc.routine_kind ?? "");
+  return ROUTINE_KINDS.has(stored) ? stored : npcRoutineKind(npc);
+}
+
 function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
   const date = new Date(iso);
   const hour = date.getUTCHours();
@@ -336,28 +356,19 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
   const baseWork = (npc.location_id as string) || "vault-quarter";
   const id = String(npc.id ?? npc.npc_id ?? "");
   const seed = npcSeed(id);
-  const kind = npcRoutineKind(npc);
+  const kind = routineKindOf(npc);
   const variation = seed % 21; // 0..20 minutes
 
-  // Shift workers: staggered schedules, may work weekends/holidays.
+  // Shift workers use the start and end hours stored on their row.
   if (kind === "shift") {
-    // Three possible shifts, chosen per NPC.
-    const shift = seed % 3;
-    if (shift === 0) {
-      // Day shift 06:00-14:00
-      if (hour >= 6 && hour < 14) return { location: baseWork, activity: "on duty (day shift)" };
-      if (hour >= 5 && hour < 6) return { location: HOME_LOCATION, activity: "getting ready for day shift" };
-      return { location: HOME_LOCATION, activity: "off duty" };
-    }
-    if (shift === 1) {
-      // Evening shift 14:00-22:00
-      if (hour >= 14 && hour < 22) return { location: baseWork, activity: "on duty (evening shift)" };
-      if (hour >= 13 && hour < 14) return { location: HOME_LOCATION, activity: "getting ready for evening shift" };
-      return { location: HOME_LOCATION, activity: "off duty" };
-    }
-    // Night shift 22:00-06:00
-    if (hour >= 22 || hour < 6) return { location: baseWork, activity: "on duty (night shift)" };
-    return { location: HOME_LOCATION, activity: "resting after night shift" };
+    const start = Number(npc.shift_start ?? 6);
+    const end = Number(npc.shift_end ?? 14);
+    const onShift = start < end ? hour >= start && hour < end : hour >= start || hour < end;
+    const label = start === 22 ? "night shift" : start === 14 ? "evening shift" : "day shift";
+    if (onShift) return { location: baseWork, activity: `on duty (${label})` };
+    const beforeShift = ((start - hour + 24) % 24) <= 1;
+    if (beforeShift) return { location: HOME_LOCATION, activity: `getting ready for ${label}` };
+    return { location: HOME_LOCATION, activity: "off duty" };
   }
 
   // Retail / market: open daily with shorter weekend hours.
@@ -576,6 +587,12 @@ export interface NpcAvailability {
 
 /** When this person goes to bed and gets up. Younger people stay up later. */
 function npcSleepWindow(npc: Row): { sleep: number; wake: number } {
+  // The sleep window stored on the NPC row wins when it is set.
+  const storedStart = npc.sleep_start === null || npc.sleep_start === undefined ? NaN : Number(npc.sleep_start);
+  const storedEnd = npc.sleep_end === null || npc.sleep_end === undefined ? NaN : Number(npc.sleep_end);
+  if (Number.isFinite(storedStart) && Number.isFinite(storedEnd)) {
+    return { sleep: storedStart, wake: storedEnd };
+  }
   const age = Number(npc.age) || 35;
   const role = String(npc.role ?? "").toLowerCase();
   const seed = npcSeed(String(npc.id ?? ""));
@@ -640,6 +657,35 @@ function replyDelayMinutes(npc: Row, avail: NpcAvailability, now: string, channe
 
 const addMinutes = (iso: string, minutes: number) =>
   new Date(Date.parse(iso) + minutes * 60_000).toISOString();
+
+// Give every NPC a fixed row of schedule data. This runs once per process and
+// backfills older saves. From then on the NPC table decides where they are.
+let schedulesSynced = false;
+function syncNpcSchedules(): void {
+  if (schedulesSynced) return;
+  schedulesSynced = true;
+  const rows = many("SELECT * FROM npcs");
+  for (const row of rows) {
+    if (row.routine_kind) continue;
+    const kind = npcRoutineKind(row);
+    let shiftStart: number | null = null;
+    let shiftEnd: number | null = null;
+    if (kind === "shift") {
+      const shift = npcSeed(String(row.id)) % 3;
+      [shiftStart, shiftEnd] = shift === 0 ? [6, 14] : shift === 1 ? [14, 22] : [22, 6];
+    }
+    const sleep = npcSleepWindow({ ...row, sleep_start: null, sleep_end: null });
+    run(
+      "UPDATE npcs SET routine_kind = ?, shift_start = ?, shift_end = ?, sleep_start = ?, sleep_end = ? WHERE id = ?",
+      kind,
+      shiftStart,
+      shiftEnd,
+      sleep.sleep,
+      sleep.wake,
+      row.id,
+    );
+  }
+}
 
 function npcLocationAt(npc: Row, iso: string): string {
   return npcRoutine(npc, iso).location;
@@ -1313,6 +1359,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
 
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
+  syncNpcSchedules();
   const player = one("SELECT * FROM players WHERE id = ?", playerId)!;
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
@@ -1451,8 +1498,23 @@ export function getState(playerId: string) {
     "SELECT * FROM game_events WHERE player_id = ? ORDER BY created_at DESC LIMIT 30",
     playerId,
   );
-  const loans = many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
+  const loans = many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId).map(
+    (loan) => ({ ...loan, outstanding: loanOutstanding(loan) }),
+  );
   const assets = many("SELECT * FROM player_assets WHERE player_id = ? ORDER BY acquired_at DESC", playerId);
+  const cash = accounts.reduce((sum, a) => sum + Number(a.balance), 0);
+  const assetValue = assets
+    .filter((a) => a.status === "owned")
+    .reduce((sum, a) => sum + Number(a.value), 0);
+  const debtValue = loans
+    .filter((l) => l.status === "active" || l.status === "overdue")
+    .reduce((sum, l) => sum + Number(l.outstanding), 0);
+  const netWorth = {
+    cash,
+    assets: assetValue,
+    debts: debtValue,
+    total: cash + assetValue - debtValue,
+  };
   const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
 
   return {
@@ -1484,6 +1546,7 @@ export function getState(playerId: string) {
     worldEvents,
     loans,
     assets,
+    netWorth,
     shareholdings,
     story: {
       year: storyYear(save.now as string),
@@ -3117,6 +3180,7 @@ function dialogueContext(
 export async function sendMessage(playerId: string, npcId: unknown, rawBody: unknown, channel: unknown = "phone") {
   if (typeof npcId !== "string") throw new GameError("Choose a contact.");
   tickPlayerTime(playerId);
+  syncNpcSchedules();
   const body = typeof rawBody === "string" ? rawBody.trim() : "";
   if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
   const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
@@ -3133,8 +3197,11 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
       throw new GameError("You need their number first. Ask in person, then add it in Contacts.");
     }
   } else {
-    if (npcLocationAt(npc, save.now as string) !== character.location_id) {
-      throw new GameError(`${npc.name} is not here. In-person talk needs you both in the same place.`);
+    const npcPlace = npcLocationAt(npc, save.now as string);
+    if (npcPlace !== character.location_id) {
+      throw new GameError(
+        `${npc.name} is at ${locationName(npcPlace)} now. You are at ${locationName(character.location_id)}. In-person talk needs you both in the same place.`,
+      );
     }
     if (npcRank(npc.role) > playerRank(playerId) + 3) {
       throw new GameError(`${npc.name} is too senior to speak with you here.`);
@@ -3569,13 +3636,16 @@ export function settlePendingLoans(playerId: string, now: string): void {
       const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
       if (!account) continue;
       const due = addDays(now, termDays);
+      const installment = assessment.monthly;
       run(
-        "UPDATE loans SET status = 'active', disbursed_at = ?, due_at = ?, decision_note = ?, score = ?, salary_income = ? WHERE id = ?",
+        "UPDATE loans SET status = 'active', disbursed_at = ?, due_at = ?, decision_note = ?, score = ?, salary_income = ?, installment = ?, next_due_at = ? WHERE id = ?",
         now,
         due,
         assessment.note,
         assessment.score,
         assessment.salary,
+        installment,
+        addDays(now, 30),
         loan.id,
       );
       postTransaction({
@@ -3597,7 +3667,7 @@ export function settlePendingLoans(playerId: string, now: string): void {
         playerId,
         "bank",
         "Loan approved",
-        `₦${amount.toLocaleString("en-NG")} credited. ${assessment.note} Repay by ${dateLabel(due)}.`,
+        `₦${amount.toLocaleString("en-NG")} credited. ${assessment.note} Pay ${loanMoney(installment)} a month, or repay all by ${dateLabel(due)}.`,
         eventId,
       );
     } catch (error) {
@@ -3606,17 +3676,24 @@ export function settlePendingLoans(playerId: string, now: string): void {
   }
 }
 
-export function repayLoan(playerId: string, loanId: unknown) {
+export function repayLoan(playerId: string, loanId: unknown, mode: unknown = "full") {
   tickPlayerTime(playerId);
   if (typeof loanId !== "string") throw new GameError("Choose a loan.");
   const loan = one("SELECT * FROM loans WHERE id = ? AND player_id = ?", loanId, playerId);
   if (!loan) throw new GameError("Loan not found.", 404);
   if (loan.status !== "active" && loan.status !== "overdue") throw new GameError("This loan is already closed.");
-  const amount = Number(loan.amount) * (1 + Number(loan.interest_rate)) + Number(loan.penalty ?? 0);
+  const outstanding = loanOutstanding(loan);
+  const installment = Number(loan.installment ?? 0) || Math.round(outstanding / Math.max(1, Math.round(Number(loan.term_days) / 30)));
+  const amount = mode === "installment" ? Math.min(installment, outstanding) : outstanding;
+  if (amount <= 0) throw new GameError("This loan is settled.");
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (!account) throw new GameError("No personal account.", 500);
   const balance = ledgerBalance(playerId, account.id as string);
-  if (balance < amount) throw new GameError("Insufficient funds to repay.");
+  if (balance < amount) {
+    throw new GameError(
+      `You need ${loanMoney(amount)}. Your personal balance is ${loanMoney(balance)}.`,
+    );
+  }
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = save.now as string;
   postTransaction({
@@ -3624,14 +3701,42 @@ export function repayLoan(playerId: string, loanId: unknown) {
     accountId: account.id as string,
     amount: -amount,
     type: "loan_repayment",
-    description: `Loan repayment - principal plus interest`,
+    description: mode === "installment" ? "Loan installment" : "Loan repayment - full balance",
     reference: `repay-${String(loanId).slice(0, 8)}`,
     timestamp: now,
   });
-  run("UPDATE loans SET status = 'repaid', repaid_at = ? WHERE id = ?", now, loanId);
-  const eventId = recordEvent(playerId, "finance.loan_repaid", { loanId, amount }, "player_action");
-  notify(playerId, "bank", "Loan repaid", `₦${Math.round(amount).toLocaleString("en-NG")} paid.`, eventId);
-  return { message: "Loan repaid.", state: getState(playerId) };
+  const paid = Number(loan.paid ?? 0) + amount;
+  const cleared = paid >= loanTotal(loan) - 0.5;
+  run(
+    "UPDATE loans SET paid = ?, status = ?, repaid_at = ?, decision_note = ?, next_due_at = ? WHERE id = ?",
+    Math.min(paid, loanTotal(loan)),
+    cleared ? "repaid" : loan.status,
+    cleared ? now : null,
+    cleared ? "Loan fully repaid." : `Installment paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains.`,
+    cleared ? null : addDays(now, 30),
+    loanId,
+  );
+  const eventId = recordEvent(
+    playerId,
+    cleared ? "finance.loan_repaid" : "finance.loan_installment",
+    { loanId, amount, paid },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    cleared ? "Loan repaid in full" : "Loan installment received",
+    cleared
+      ? `${loanMoney(amount)} paid. The loan is now closed.`
+      : `${loanMoney(amount)} paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains. Next installment due ${dateLabel(addDays(now, 30))}.`,
+    eventId,
+  );
+  return {
+    message: cleared
+      ? "Loan repaid in full."
+      : `${loanMoney(amount)} paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains.`,
+    state: getState(playerId),
+  };
 }
 
 export function listLoans(playerId: string) {
@@ -3648,6 +3753,11 @@ const LOAN_PENALTY_RATE = 0.15;
 
 function loanTotal(loan: Row): number {
   return Number(loan.amount) * (1 + Number(loan.interest_rate)) + Number(loan.penalty ?? 0);
+}
+
+/** Principal, interest and penalty, minus every installment already paid. */
+function loanOutstanding(loan: Row): number {
+  return Math.max(0, loanTotal(loan) - Number(loan.paid ?? 0));
 }
 
 function loanMoney(value: number): string {
@@ -3678,14 +3788,14 @@ export function serviceLoans(playerId: string, now: string): void {
       if (!Number.isFinite(dueMs) || !Number.isFinite(nowMs)) continue;
       const flags = String(loan.reminder_flags ?? "");
       const daysLeft = (dueMs - nowMs) / 86400_000;
-      const total = loanTotal(loan);
+      const total = loanOutstanding(loan);
 
       if (daysLeft > 0 && daysLeft <= 7 && !flags.includes("due7")) {
         notify(
           playerId,
           "mail",
           "Loan due in 7 days",
-          `Your loan of ${loanMoney(Number(loan.amount))} is due on ${dateLabel(String(loan.due_at))}. Repay ${loanMoney(total)} in the Bank app. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
+          `Your loan of ${loanMoney(Number(loan.amount))} is due on ${dateLabel(String(loan.due_at))}. ${loanMoney(total)} is still unpaid. Pay an installment or the full balance in the Bank app. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
           null,
         );
         addLoanFlag(loan, "due7");
@@ -3695,7 +3805,7 @@ export function serviceLoans(playerId: string, now: string): void {
           playerId,
           "mail",
           "Loan due tomorrow",
-          `Your loan of ${loanMoney(Number(loan.amount))} is due tomorrow, ${dateLabel(String(loan.due_at))}. Repay ${loanMoney(total)} now. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
+          `Your loan of ${loanMoney(Number(loan.amount))} is due tomorrow, ${dateLabel(String(loan.due_at))}. ${loanMoney(total)} is still unpaid. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
           null,
         );
         addLoanFlag(loan, "due1");
@@ -3717,19 +3827,19 @@ export function serviceLoans(playerId: string, now: string): void {
       // The grace period is over. Charge the penalty once.
       let penalty = Number(loan.penalty ?? 0);
       if (!flags.includes("penalty")) {
-        penalty = Math.round(loanTotal(loan) * LOAN_PENALTY_RATE);
+        penalty = Math.round(loanOutstanding(loan) * LOAN_PENALTY_RATE);
         run("UPDATE loans SET penalty = ? WHERE id = ?", penalty, loan.id);
         notify(
           playerId,
           "mail",
           "Late payment penalty",
-          `A 15% penalty of ${loanMoney(penalty)} was added to your loan. Outstanding balance: ${loanMoney(loanTotal({ ...loan, penalty }))}.`,
+          `A 15% penalty of ${loanMoney(penalty)} was added to your loan. Outstanding balance: ${loanMoney(loanOutstanding({ ...loan, penalty }))}.`,
           null,
         );
         addLoanFlag(loan, "penalty");
       }
 
-      let debt = loanTotal({ ...loan, penalty });
+      let debt = loanOutstanding({ ...loan, penalty });
       const seized: string[] = [];
       if (Number(loan.amount) >= LARGE_LOAN_AMOUNT) {
         const assets = many(
@@ -3889,6 +3999,107 @@ export function buyProperty(playerId: string, propertyId: unknown) {
   );
   return {
     message: `${def.name} is now yours for ${loanMoney(def.price)}.`,
+    state: getState(playerId),
+  };
+}
+
+export function sellProperty(playerId: string, assetId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof assetId !== "string") throw new GameError("Choose an asset.");
+  const asset = one("SELECT * FROM player_assets WHERE id = ? AND player_id = ?", assetId, playerId);
+  if (!asset) throw new GameError("Asset not found.", 404);
+  if (asset.status !== "owned") throw new GameError("You do not own this asset.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  // A quick sale loses 15% of the asset value.
+  const proceeds = Math.round(Number(asset.value) * 0.85);
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: proceeds,
+    type: "property_sale",
+    description: `Sold ${asset.name}`,
+    reference: `sale-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run(
+    "UPDATE player_assets SET status = 'sold', note = ? WHERE id = ?",
+    `Sold for ${loanMoney(proceeds)} on ${dateLabel(now)}.`,
+    asset.id,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "property.sold",
+    { assetId: asset.id, name: asset.name, proceeds },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Asset sold - ${asset.name}`,
+    `${loanMoney(proceeds)} was paid into your personal account. The sale price is 85% of the asset value.`,
+    eventId,
+  );
+  return { message: `${asset.name} sold for ${loanMoney(proceeds)}.`, state: getState(playerId) };
+}
+
+const MAX_ASSET_LEVEL = 3;
+
+export function upgradeProperty(playerId: string, assetId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof assetId !== "string") throw new GameError("Choose an asset.");
+  const asset = one("SELECT * FROM player_assets WHERE id = ? AND player_id = ?", assetId, playerId);
+  if (!asset) throw new GameError("Asset not found.", 404);
+  if (asset.status !== "owned") throw new GameError("You do not own this asset.");
+  const level = Number(asset.level ?? 1);
+  if (level >= MAX_ASSET_LEVEL) throw new GameError("This asset is already at the top level.");
+  // Each level adds value, income and upkeep.
+  const cost = Math.round(Number(asset.price) * 0.3 * level);
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal account.", 500);
+  const balance = ledgerBalance(playerId, account.id as string);
+  if (balance < cost) {
+    throw new GameError(`An upgrade costs ${loanMoney(cost)}. Your balance is ${loanMoney(balance)}.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = save.now as string;
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -cost,
+    type: "property_upgrade",
+    description: `Upgrade ${asset.name} to level ${level + 1}`,
+    reference: `upgrade-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  const value = Number(asset.value) + cost;
+  const income = Math.round(Number(asset.monthly_income) * 1.2);
+  const upkeep = Math.round(Number(asset.monthly_upkeep) * 1.1);
+  run(
+    "UPDATE player_assets SET level = ?, value = ?, monthly_income = ?, monthly_upkeep = ? WHERE id = ?",
+    level + 1,
+    value,
+    income,
+    upkeep,
+    asset.id,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "property.upgraded",
+    { assetId: asset.id, name: asset.name, level: level + 1, cost },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "mail",
+    `Asset upgraded - ${asset.name}`,
+    `Level ${level + 1} cost ${loanMoney(cost)}. Asset value is now ${loanMoney(value)}.`,
+    eventId,
+  );
+  return {
+    message: `${asset.name} is now level ${level + 1} for ${loanMoney(cost)}.`,
     state: getState(playerId),
   };
 }

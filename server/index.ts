@@ -8,6 +8,8 @@ import {
   applyToVacancy,
   askForNumber,
   buyProperty,
+  sellProperty,
+  upgradeProperty,
   completeWorkTask,
   eatMeal,
   listBusinesses,
@@ -30,7 +32,7 @@ import {
   repayLoan,
   visitLocation,
 } from "./domain.ts";
-import { aiEnabled } from "./ai.ts";
+import { aiEnabled, aiModelInfo } from "./ai.ts";
 import { one, run } from "./domain.ts";
 import {
   ALLOCATION_POINTS,
@@ -100,6 +102,7 @@ app.get("/api/config", (_req, res) => {
     locationHours: LOCATION_HOURS,
     publicHolidays: [...PUBLIC_HOLIDAYS],
     aiAvailable: aiEnabled,
+    aiModels: aiModelInfo(),
   });
 });
 
@@ -171,9 +174,21 @@ app.post("/api/property/buy", (req, res) => {
   res.json(result);
 });
 
+app.post("/api/property/sell", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = sellProperty(player.id as string, req.body?.assetId);
+  res.json(result);
+});
+
+app.post("/api/property/upgrade", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = upgradeProperty(player.id as string, req.body?.assetId);
+  res.json(result);
+});
+
 app.post("/api/loans/:id/repay", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = repayLoan(player.id as string, req.params.id);
+  const result = repayLoan(player.id as string, req.params.id, req.body?.mode);
   res.json(result);
 });
 

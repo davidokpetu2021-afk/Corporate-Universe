@@ -11,9 +11,23 @@ export default function FinanceScreen() {
       <PageHead title="Finance" sub="Every balance is a ledger. Personal and company money stay separate." />
 
       <Card className="accent">
-        <span className="section-label">Net position</span>
-        <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" }}>{naira(total)}</span>
-        <span className="small muted">{state.accounts.length} account(s) · fictional currency</span>
+        <span className="section-label">Net worth</span>
+        <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: "-0.02em" }}>
+          {naira(state.netWorth?.total ?? total)}
+        </span>
+        <span className="small muted">Cash plus owned assets, minus active loans</span>
+        <div className="row between small" style={{ marginTop: 8 }}>
+          <span className="muted">Cash</span>
+          <span className="mono">{naira(state.netWorth?.cash ?? total)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Property and other assets</span>
+          <span className="mono">{naira(state.netWorth?.assets ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Loans owed</span>
+          <span className="mono amount-neg">{naira(state.netWorth?.debts ?? 0)}</span>
+        </div>
       </Card>
 
       {state.accounts.map((a) => (

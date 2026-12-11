@@ -90,7 +90,8 @@ export default function LocationScreen() {
         ) : (
           <>
         <p className="small muted">
-          Only people up to three levels above you will speak with you. Others stay locked.
+          People follow their own daily schedule, so this list changes with the hour. Only people up to three
+          levels above you will speak with you. Others stay locked.
         </p>
         {nearbyPeople.length === 0 ? (
           <p className="card-text">No one is in this building now.</p>

@@ -20,8 +20,10 @@ interface GameContextValue {
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
   transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
-  repayLoan: (loanId: string) => Promise<string | null>;
+  repayLoan: (loanId: string, mode?: "installment" | "full") => Promise<string | null>;
   buyProperty: (propertyId: string) => Promise<string | null>;
+  sellProperty: (assetId: string) => Promise<string | null>;
+  upgradeProperty: (assetId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
@@ -229,11 +231,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const repayLoan = useCallback(async (loanId: string) => {
+  const repayLoan = useCallback(async (loanId: string, mode: "installment" | "full" = "full") => {
     setBusy("repay");
     setError(null);
     try {
-      const result = await api.repayLoan(loanId);
+      const result = await api.repayLoan(loanId, mode);
       setState(result.state);
       return result.message;
     } catch (e) {
@@ -253,6 +255,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
       return result.message;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The purchase did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const sellProperty = useCallback(async (assetId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.sellProperty(assetId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The sale did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const upgradeProperty = useCallback(async (assetId: string) => {
+    setBusy("property");
+    setError(null);
+    try {
+      const result = await api.upgradeProperty(assetId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The upgrade did not go through.");
       return null;
     } finally {
       setBusy(null);
@@ -445,6 +477,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       requestLoan,
       repayLoan,
       buyProperty,
+      sellProperty,
+      upgradeProperty,
       sendMessage,
       askForNumber,
       addContact,
@@ -478,6 +512,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       requestLoan,
       repayLoan,
       buyProperty,
+      sellProperty,
+      upgradeProperty,
       sendMessage,
       askForNumber,
       addContact,

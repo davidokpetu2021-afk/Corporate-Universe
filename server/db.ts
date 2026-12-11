@@ -364,6 +364,12 @@ ensureColumn("npcs", "sport_facility_id", "TEXT");
 ensureColumn("npcs", "sport_interest", "TEXT");
 ensureColumn("npcs", "civic_institution_id", "TEXT");
 ensureColumn("npcs", "corporate_location_id", "TEXT");
+// Each person carries their own routine and sleep window on their row.
+ensureColumn("npcs", "routine_kind", "TEXT");
+ensureColumn("npcs", "shift_start", "INTEGER");
+ensureColumn("npcs", "shift_end", "INTEGER");
+ensureColumn("npcs", "sleep_start", "INTEGER");
+ensureColumn("npcs", "sleep_end", "INTEGER");
 
 // businesses: older volumes predate the business-hours and stock columns.
 ensureColumn("businesses", "owner_npc_id", "TEXT");
@@ -414,6 +420,10 @@ ensureColumn("loans", "score", "INTEGER");
 ensureColumn("loans", "salary_income", "REAL");
 ensureColumn("loans", "penalty", "REAL NOT NULL DEFAULT 0");
 ensureColumn("loans", "reminder_flags", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("loans", "paid", "REAL NOT NULL DEFAULT 0");
+ensureColumn("loans", "installment", "REAL");
+ensureColumn("loans", "next_due_at", "TEXT");
+ensureColumn("player_assets", "level", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");

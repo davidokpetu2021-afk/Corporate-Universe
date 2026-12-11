@@ -71,6 +71,11 @@ const BASE_URL = (process.env.AI_BASE_URL?.trim() || (KEY_LOOKS_GEMINI ? GEMINI_
 );
 const IS_GEMINI = BASE_URL.includes("generativelanguage.googleapis.com");
 const MODEL = process.env.AI_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lite" : "gpt-4o-mini");
+// The fallback may use another provider. Set its own base URL and key when it
+// does. Empty values keep the primary provider.
+const FALLBACK_MODEL = process.env.AI_FALLBACK_MODEL?.trim() || null;
+const FALLBACK_BASE_URL = (process.env.AI_FALLBACK_BASE_URL?.trim() || BASE_URL).replace(/\/+$/, "");
+const FALLBACK_KEY = process.env.AI_FALLBACK_API_KEY?.trim() || API_KEY;
 const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
@@ -171,8 +176,10 @@ function tiePrompt(ctx: AiContext): string {
 
 function momentPrompt(ctx: AiContext): string {
   const where = ctx.moment.together
-    ? "You and the player are in the same place: " + ctx.moment.playerLocation + "."
-    : "You are at " + ctx.moment.npcLocation + ". The player is at " + ctx.moment.playerLocation + ". You are not together, so this is a remote chat.";
+    ? ctx.channel === "face_to_face"
+      ? `You and the player are standing together at ${ctx.moment.playerLocation}. You can see each other and the same room. The player walked up to you, so speak to the person in front of you.`
+      : `You and the player are in the same place: ${ctx.moment.playerLocation}.`
+    : `You are at ${ctx.moment.npcLocation}. The player is at ${ctx.moment.playerLocation}. You are not together, so this is a remote chat. Do not say the player is beside you.`;
   const activity = ctx.moment.activity ? `You are currently: ${ctx.moment.activity}.` : "";
   return [
     `Right now: ${ctx.moment.period}, ${ctx.moment.time}, ${ctx.moment.day}.`,
@@ -232,7 +239,9 @@ interface ProviderOutput {
 
 // A model can be busy (503) or out of quota (429) in the served region. Retry the
 // same model once after a pause. An optional second model comes from the env.
-const MODEL_FALLBACK = process.env.AI_FALLBACK_MODEL?.trim() || null;
+const MODEL_FALLBACK = FALLBACK_MODEL;
+const MODEL_FALLBACK_BASE = FALLBACK_BASE_URL;
+const MODEL_FALLBACK_KEY = FALLBACK_KEY;
 
 // When the provider says "too many requests", other calls should back off for a
 // while instead of burning the remaining quota.
@@ -255,22 +264,27 @@ async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
     if (status === 429) throttledUntil = Date.now() + THROTTLE_MS;
     await sleep(status === 429 ? 1500 : 500);
     if (MODEL_FALLBACK && MODEL_FALLBACK !== MODEL) {
-      console.error(`AI retrying with ${MODEL_FALLBACK}`);
-      return callModel(ctx, MODEL_FALLBACK);
+      console.error(`AI retrying with ${MODEL_FALLBACK} at ${MODEL_FALLBACK_BASE}`);
+      return callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
     }
     return callModel(ctx, MODEL);
   }
 }
 
-async function callModel(ctx: AiContext, model: string): Promise<ProviderOutput> {
+async function callModel(
+  ctx: AiContext,
+  model: string,
+  baseUrl: string = BASE_URL,
+  apiKey: string = API_KEY,
+): Promise<ProviderOutput> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const response = await fetch(`${BASE_URL}/chat/completions`, {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${API_KEY}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       signal: controller.signal,
       body: JSON.stringify({
@@ -571,6 +585,10 @@ export function cleanSuggestions(raw: unknown, avoid?: string | string[]): strin
   if (diverse.length > 0) return diverse.slice(0, 3);
   // Fall back so a valid model reply is never discarded entirely.
   return valid.slice(0, 3);
+}
+
+export function aiModelInfo() {
+  return { primary: MODEL, fallback: MODEL_FALLBACK, suggestion: SUGGEST_MODEL };
 }
 
 export async function generateSuggestions(ctx: AiContext): Promise<SuggestionResult | null> {
