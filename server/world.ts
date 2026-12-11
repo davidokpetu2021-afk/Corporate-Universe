@@ -1411,6 +1411,74 @@ export interface NpcSeed {
   };
 }
 
+export type NpcRoutineKind =
+  | "office"
+  | "shift"
+  | "retail"
+  | "flexible"
+  | "home"
+  | "student"
+  | "teacher"
+  | "medical"
+  | "religious"
+  | "sports"
+  | "civic";
+
+export interface NpcRoutineSeed {
+  /** Where this person is during working hours. */
+  kind: NpcRoutineKind;
+  /** Only for shift workers. The hour the shift starts and ends. */
+  shiftStart?: number;
+  shiftEnd?: number;
+  /** Work address. Defaults to the location on the NPC row. */
+  work?: string;
+}
+
+// Hand-audited routine for every seeded NPC. Role text is not trusted here:
+// a word like "secretary" or "health" must never put a person in a church or
+// a hospital by accident. Any NPC missing from this table falls back to the
+// role matcher in domain.ts.
+export const NPC_ROUTINES: Record<string, NpcRoutineSeed> = {
+  "npc-adaeze": { kind: "office" },
+  "npc-tunde": { kind: "office" },
+  "npc-zainab": { kind: "office" },
+  "npc-ifeoma": { kind: "office" },
+  "npc-emeka": { kind: "office" },
+  "npc-kunle": { kind: "flexible" },
+  "npc-ngozi": { kind: "flexible" },
+  "npc-bisi": { kind: "flexible" },
+  "npc-kemi": { kind: "teacher", work: "unity-community-primary" },
+  "npc-segun": { kind: "civic" },
+  "npc-teacher-amaka": { kind: "teacher" },
+  "npc-teacher-chidi": { kind: "teacher" },
+  "npc-student-tolu": { kind: "student" },
+  "npc-student-zara": { kind: "student" },
+  "npc-instructor-bola": { kind: "teacher" },
+  "npc-lecturer-ngozi2": { kind: "teacher" },
+  "npc-dr-adaeze": { kind: "medical" },
+  "npc-nurse-ibe": { kind: "shift", shiftStart: 22, shiftEnd: 6 },
+  "npc-pharmacist-tunde": { kind: "medical" },
+  "npc-receptionist-halima": { kind: "medical" },
+  "npc-ambulance-crew-kola": { kind: "medical" },
+  "npc-pastor-emmanuel": { kind: "religious" },
+  "npc-imam-yusuf": { kind: "religious" },
+  "npc-church-secretary-grace": { kind: "religious" },
+  "npc-muezzin-ibrahim": { kind: "religious" },
+  "npc-stadium-manager-kunle": { kind: "sports" },
+  "npc-coach-segun": { kind: "sports" },
+  "npc-fitness-instructor-ngozi": { kind: "sports" },
+  "npc-groundskeeper-taiwo": { kind: "sports" },
+  "npc-city-admin-amara": { kind: "civic" },
+  "npc-police-officer-bello": { kind: "civic" },
+  "npc-firefighter-ifeoma": { kind: "civic" },
+  "npc-works-ade": { kind: "civic" },
+  "npc-sanitation-chioma": { kind: "civic" },
+  "npc-office-manager-funmi": { kind: "office" },
+  "npc-hr-officer-chika": { kind: "office" },
+  "npc-financial-analyst-yemi": { kind: "office" },
+  "npc-software-dev-tola": { kind: "office" },
+};
+
 export const NPCS: NpcSeed[] = [
   {
     id: "npc-adaeze",
@@ -1599,14 +1667,14 @@ export const NPCS: NpcSeed[] = [
   {
     id: "npc-kemi",
     name: "Kemi Okonkwo",
-    role: "Teacher, Palm Heights Primary",
+    role: "Teacher, Unity Community Primary",
     companyId: null,
     age: 29,
     personality: "Steady, warm, notices when you are pretending to be fine.",
     bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
     locationId: "palm-heights",
     neighbourhoodId: "unity-park",
-    schoolId: null,
+    schoolId: "sch-unity-community",
     educationLevel: null,
     healthFacilityId: null,
     healthStatus: "healthy",

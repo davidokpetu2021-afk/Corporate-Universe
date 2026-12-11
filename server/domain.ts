@@ -31,6 +31,8 @@ import {
   LOCATIONS,
   NEIGHBOURHOODS,
   NPCS,
+  NPC_ROUTINES,
+  type NpcRoutineKind,
   SCHOOLS,
   HEALTH_FACILITIES,
   RELIGIOUS_INSTITUTIONS,
@@ -286,19 +288,42 @@ function nearbyParkFor(npc: Row): string {
   return map[nb] ?? "unity-community-park";
 }
 
-function npcRoutineKind(npc: Row): "office" | "shift" | "retail" | "flexible" | "home" | "student" | "teacher" | "medical" | "religious" | "sports" | "civic" {
+/** Match a job title to a routine. Bare words that belong to many jobs, such
+ * as "secretary" or "health", are not used. They once sent office staff to a
+ * church and office receptionists to a hospital. */
+function roleRoutineKind(role: string): NpcRoutineKind | null {
+  if (/police|firefighter|fire service|sanitation|public works|city hall|administrative officer|environmental services|licensing|registry|civic/.test(role)) return "civic";
+  if (/stadium|coach|fitness|groundskeeper|sports ground|sports/.test(role)) return "sports";
+  if (/pastor|imam|muezzin|church|mosque|parish|chapel|chaplain/.test(role)) return "religious";
+  if (/doctor|nurse|midwife|pharmacist|ambulance|paramedic|hospital|clinic|health centre|healthcare|primary care/.test(role)) return "medical";
+  if (/student|pupil/.test(role)) return "student";
+  if (/teacher|lecturer|instructor|tutor/.test(role)) return "teacher";
+  if (/security|guard|driver|transport|hospitality|cleaner|porter/.test(role)) return "shift";
+  if (/shop|retail|store|cashier|supplier|category manager|market trader|supermarket/.test(role)) return "retail";
+  if (/founder|consultant|freelance|designer|talent|self-employed|artist/.test(role)) return "flexible";
+  if (/unemployed|job seeker|retired/.test(role)) return "home";
+  return null;
+}
+
+/** Last resort: the kind of place itself. Stops a nameless role from being
+ * parked in the wrong building. */
+function locationRoutineKind(locationId: string): NpcRoutineKind | null {
+  const id = locationId.toLowerCase();
+  if (/church|mosque|parish|chapel/.test(id)) return "religious";
+  if (/hospital|clinic|pharmacy|health/.test(id)) return "medical";
+  if (/stadium|sports|fitness|recreation-ground/.test(id)) return "sports";
+  if (/academy|school|college|institute|primary|secondary/.test(id)) return "teacher";
+  if (/police|fire|city-hall|public-works|environmental/.test(id)) return "civic";
+  if (/market-row|shop|retail|mall/.test(id)) return "retail";
+  return null;
+}
+
+function npcRoutineKind(npc: Row): NpcRoutineKind {
+  // Relationship rows carry the NPC id in npc_id and their own id in id.
+  const audited = NPC_ROUTINES[npcKey(npc)];
+  if (audited) return audited.kind;
   const role = String(npc.role ?? "").toLowerCase();
-  if (/police|firefighter|sanitation|public works|city hall|administrative officer|environmental|licensing|registry|civic/.test(role)) return "civic";
-  if (/stadium|coach|fitness|groundskeeper|sports/.test(role)) return "sports";
-  if (/pastor|imam|secretary|muezzin|church|mosque/.test(role)) return "religious";
-  if (/doctor|nurse|pharmacist|receptionist|ambulance|health/.test(role)) return "medical";
-  if (/student/.test(role)) return "student";
-  if (/teacher|lecturer|instructor/.test(role)) return "teacher";
-  if (/security|guard|nurse|hospital|driver|transport|hospitality/.test(role)) return "shift";
-  if (/shop|retail|supplier|market|category/.test(role)) return "retail";
-  if (/founder|consultant|talent|freelance|designer|teacher/.test(role)) return "flexible";
-  if (/unemployed|job seeker/.test(role)) return "home";
-  return "office";
+  return roleRoutineKind(role) ?? locationRoutineKind(String(npc.location_id ?? "")) ?? "office";
 }
 
 // Home location for every resident (residential district).
@@ -340,6 +365,11 @@ const ROUTINE_KINDS = new Set([
   "civic",
 ]);
 
+/** The real NPC id. Relationship rows keep it in npc_id. */
+function npcKey(npc: Row): string {
+  return String(npc.npc_id ?? npc.id ?? "");
+}
+
 /** The routine stored on the NPC row wins. Role text is only the fallback. */
 function routineKindOf(npc: Row): string {
   const stored = String(npc.routine_kind ?? "");
@@ -353,8 +383,8 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
   const day = date.getUTCDay();
   const weekend = day === 0 || day === 6;
   const holiday = isHoliday(iso);
-  const baseWork = (npc.location_id as string) || "vault-quarter";
-  const id = String(npc.id ?? npc.npc_id ?? "");
+  const id = npcKey(npc);
+  const baseWork = NPC_ROUTINES[id]?.work ?? ((npc.location_id as string) || "vault-quarter");
   const seed = npcSeed(id);
   const kind = routineKindOf(npc);
   const variation = seed % 21; // 0..20 minutes
@@ -666,15 +696,28 @@ function syncNpcSchedules(): void {
   schedulesSynced = true;
   const rows = many("SELECT * FROM npcs");
   for (const row of rows) {
-    if (row.routine_kind) continue;
+    const id = String(row.id);
+    const audited = NPC_ROUTINES[id];
     const kind = npcRoutineKind(row);
     let shiftStart: number | null = null;
     let shiftEnd: number | null = null;
     if (kind === "shift") {
-      const shift = npcSeed(String(row.id)) % 3;
-      [shiftStart, shiftEnd] = shift === 0 ? [6, 14] : shift === 1 ? [14, 22] : [22, 6];
+      if (audited?.shiftStart !== undefined && audited.shiftEnd !== undefined) {
+        shiftStart = audited.shiftStart;
+        shiftEnd = audited.shiftEnd;
+      } else {
+        const shift = npcSeed(id) % 3;
+        [shiftStart, shiftEnd] = shift === 0 ? [6, 14] : shift === 1 ? [14, 22] : [22, 6];
+      }
     }
     const sleep = npcSleepWindow({ ...row, sleep_start: null, sleep_end: null });
+    const unchanged =
+      String(row.routine_kind ?? "") === kind &&
+      Number(row.shift_start ?? -1) === (shiftStart ?? -1) &&
+      Number(row.shift_end ?? -1) === (shiftEnd ?? -1) &&
+      Number(row.sleep_start ?? -1) === sleep.sleep &&
+      Number(row.sleep_end ?? -1) === sleep.wake;
+    if (unchanged) continue;
     run(
       "UPDATE npcs SET routine_kind = ?, shift_start = ?, shift_end = ?, sleep_start = ?, sleep_end = ? WHERE id = ?",
       kind,
@@ -684,6 +727,7 @@ function syncNpcSchedules(): void {
       sleep.wake,
       row.id,
     );
+    console.log(`Schedule fixed for ${row.name}: ${row.routine_kind ?? "none"} -> ${kind}`);
   }
 }
 
@@ -1383,7 +1427,8 @@ export function getState(playerId: string) {
   const myRank = playerRank(playerId);
   const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
   const relationships = many(
-    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, c.name AS company_name
+    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id,
+       n.routine_kind, n.shift_start, n.shift_end, n.sleep_start, n.sleep_end, c.name AS company_name
      FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
@@ -3789,8 +3834,54 @@ export function serviceLoans(playerId: string, now: string): void {
       const flags = String(loan.reminder_flags ?? "");
       const daysLeft = (dueMs - nowMs) / 86400_000;
       const total = loanOutstanding(loan);
+      const installment = Number(loan.installment ?? 0);
 
-      if (daysLeft > 0 && daysLeft <= 7 && !flags.includes("due7")) {
+      // A monthly plan follows its own next due date. Reminders and the
+      // "installment due" note key off that date, so each month gets a fresh
+      // set of mails. The final due date still drives the penalty.
+      const nextDue = loan.next_due_at ? String(loan.next_due_at) : "";
+      const monthly = installment > 0 && total > installment + 0.5 && nextDue.length > 0;
+      const cycleDue = monthly ? nextDue : String(loan.due_at);
+      const cycleMs = Date.parse(cycleDue);
+      if (Number.isFinite(cycleMs)) {
+        const key = cycleDue.slice(0, 10);
+        const cycleDays = (cycleMs - nowMs) / 86400_000;
+        const part = monthly ? `Your next installment of ${loanMoney(installment)}` : `Your loan of ${loanMoney(Number(loan.amount))}`;
+        if (cycleDays > 0 && cycleDays <= 7 && !flags.includes(`due7@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            monthly ? "Installment due in 7 days" : "Loan due in 7 days",
+            `${part} is due on ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Pay in the Bank app to stay on track. A late loan adds a 15% penalty. A large unpaid loan can cost you your assets.`,
+            null,
+          );
+          addLoanFlag(loan, `due7@${key}`);
+        }
+        if (cycleDays > 0 && cycleDays <= 1 && !flags.includes(`due1@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            monthly ? "Installment due tomorrow" : "Loan due tomorrow",
+            `${part} is due tomorrow, ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Late payment adds a 15% penalty, and a large unpaid loan can lead to asset seizure.`,
+            null,
+          );
+          addLoanFlag(loan, `due1@${key}`);
+        }
+        if (monthly && cycleDays <= 0 && !flags.includes(`missed@${key}`)) {
+          notify(
+            playerId,
+            "mail",
+            "Installment due - pay now",
+            `Your installment of ${loanMoney(installment)} was due on ${dateLabel(cycleDue)}. ${loanMoney(total)} is still unpaid. Pay in the Bank app. The final loan date is ${dateLabel(String(loan.due_at))}.`,
+            null,
+          );
+          addLoanFlag(loan, `missed@${key}`);
+        }
+      }
+
+      const finalKey = String(loan.due_at).slice(0, 10);
+      const finalFlagged = (flag: string) => flags.includes(flag) || flags.includes(`${flag}@${finalKey}`);
+      if (daysLeft > 0 && daysLeft <= 7 && !finalFlagged("due7")) {
         notify(
           playerId,
           "mail",
@@ -3800,7 +3891,7 @@ export function serviceLoans(playerId: string, now: string): void {
         );
         addLoanFlag(loan, "due7");
       }
-      if (daysLeft > 0 && daysLeft <= 1 && !flags.includes("due1")) {
+      if (daysLeft > 0 && daysLeft <= 1 && !finalFlagged("due1")) {
         notify(
           playerId,
           "mail",

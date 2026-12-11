@@ -829,7 +829,10 @@ export function BankApp() {
                     <span className="small muted">Under review · decision by {shortDate(l.review_at ?? l.due_at)}</span>
                   ) : (
                     <span className="small muted">
-                      {l.status === "overdue" ? "Overdue" : "Due"} {shortDate(l.due_at)} · {(l.interest_rate * 100).toFixed(0)}% interest
+                      {l.installment && l.next_due_at && (l.outstanding ?? 0) > l.installment
+                        ? `Next installment ${shortDate(l.next_due_at)} · final date ${shortDate(l.due_at)}`
+                        : `${l.status === "overdue" ? "Overdue" : "Due"} ${shortDate(l.due_at)}`}{" "}
+                      · {(l.interest_rate * 100).toFixed(0)}% interest
                       {l.penalty ? ` · penalty ${naira(l.penalty)}` : ""}
                     </span>
                   )}
