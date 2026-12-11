@@ -3006,7 +3006,18 @@ function processDay(playerId: string, now: string, i: number) {
         now,
       );
     } catch {
-      notify(playerId, "bank", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Sort this out.`, null);
+      // The standing order bounced. Put the rent in the Bills app so it can be paid there.
+      run(
+        `INSERT OR IGNORE INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, note)
+         VALUES (?, ?, 'rent', 'Rent', ?, ?, ?, ?, 'late', 'The standing order failed. Pay it here.')`,
+        randomUUID(),
+        playerId,
+        rentInfo.name,
+        rent,
+        currentPeriod(now),
+        now,
+      );
+      notify(playerId, "bills", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Pay it in the Bills app.`, null);
     }
     const nextRentDate = nextMonthSameDay(now, 1);
     if (!calendarEventExists(playerId, `Rent due - ${rentInfo.name}`, nextRentDate)) {
