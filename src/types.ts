@@ -213,6 +213,12 @@ export interface TransportRouteDef {
   operatingHours: string;
 }
 
+export interface LocationHoursDef {
+  weekday: string;
+  weekend: string;
+  holiday: string;
+}
+
 export interface LocationDef {
   id: string;
   name: string;
@@ -254,6 +260,8 @@ export interface GameConfig {
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
+  locationHours?: Record<string, LocationHoursDef>;
+  publicHolidays?: string[];
   aiAvailable?: boolean;
 }
 

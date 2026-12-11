@@ -3,6 +3,22 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
 import { naira } from "../lib/format";
+import type { LocationHoursDef } from "../types";
+
+function openNow(hours: LocationHoursDef | undefined, iso: string, holiday: boolean): boolean {
+  if (!hours) return true;
+  const day = new Date(iso).getUTCDay();
+  const weekend = day === 0 || day === 6;
+  const range = holiday ? hours.holiday : weekend ? hours.weekend : hours.weekday;
+  if (range === "closed") return false;
+  const [open, close] = range.split("-").map((t) => {
+    const [h, m] = t.split(":").map(Number);
+    return h * 60 + (m || 0);
+  });
+  const now = new Date(iso);
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes();
+  return mins >= open && mins < close;
+}
 
 export default function LocationScreen() {
   const { locationId } = useParams();
@@ -14,12 +30,12 @@ export default function LocationScreen() {
   const location = config?.locations.find((l) => l.id === locationId);
 
   useEffect(() => {
-    if (!location) return;
-    const hour = new Date(state.save.now).getUTCHours();
-    if (location.id !== "palm-heights" && (hour < 8 || hour >= 18)) {
+    if (!location || !config || location.id === "palm-heights") return;
+    const holiday = (config.publicHolidays ?? []).includes(state.save.now.slice(0, 10));
+    if (!openNow(config.locationHours?.[location.id], state.save.now, holiday)) {
       navigate("/world", { replace: true });
     }
-  }, [location, state.save.now, navigate]);
+  }, [location, config, state.save.now, navigate]);
 
   if (!location) {
     return (
@@ -47,6 +63,11 @@ export default function LocationScreen() {
       <BackLink to="/world">World</BackLink>
       <PageHead title={location.name} sub={`${location.district} district · 2 hours per visit`} />
       <p className="card-text">{location.blurb}</p>
+      {config?.locationHours?.[location.id] ? (
+        <p className="small muted">
+          Open {config.locationHours[location.id].weekday} (weekdays) · {config.locationHours[location.id].weekend} (weekends)
+        </p>
+      ) : null}
 
       {summary ? <div className="banner good">{summary}</div> : null}
       {error ? <div className="banner bad">{error}</div> : null}

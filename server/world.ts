@@ -1184,6 +1184,113 @@ export const LOCATIONS: LocationDef[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Per-location opening hours
+// ---------------------------------------------------------------------------
+export interface LocationHoursDef {
+  weekday: string;
+  weekend: string;
+  holiday: string;
+}
+export interface ClockRange {
+  open: number;
+  close: number;
+}
+
+function clockMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return (Number(h) || 0) * 60 + (Number(m) || 0);
+}
+function clockRange(open: string, close: string): string {
+  return `${open}-${close}`;
+}
+function readClockRange(h: string): ClockRange | null {
+  if (!h || h === "closed") return null;
+  const [open, close] = h.split("-");
+  return { open: clockMinutes(open), close: clockMinutes(close) };
+}
+function clockLabel(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
+  // The player's home never locks them out.
+  "palm-heights": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "crown-district": { weekday: "08:00-18:00", weekend: "closed", holiday: "closed" },
+  "vault-quarter": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
+  "civic-square": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
+  "foundry-belt": { weekday: "07:00-18:00", weekend: "closed", holiday: "closed" },
+  "market-row": { weekday: "09:00-20:00", weekend: "10:00-17:00", holiday: "closed" },
+  "summit-centre": { weekday: "09:00-18:00", weekend: "10:00-16:00", holiday: "closed" },
+  "airport-hub": { weekday: "06:00-22:00", weekend: "06:00-22:00", holiday: "06:00-22:00" },
+};
+
+// Facilities carry their own hours. Copy them into the location map once.
+for (const park of PUBLIC_SPACES) {
+  LOCATION_HOURS[park.id] = { weekday: park.openingHours, weekend: park.weekendHours, holiday: park.weekendHours };
+}
+for (const school of SCHOOLS) {
+  const hours = clockRange(school.openingHours, school.closingHours);
+  LOCATION_HOURS[school.locationId] = { weekday: hours, weekend: "closed", holiday: "closed" };
+}
+for (const health of HEALTH_FACILITIES) {
+  const hours = health.emergency ? "00:00-24:00" : clockRange(health.openingHours, health.closingHours);
+  const rest = health.emergency ? hours : "closed";
+  LOCATION_HOURS[health.locationId] = { weekday: hours, weekend: rest, holiday: rest };
+}
+for (const place of RELIGIOUS_INSTITUTIONS) {
+  const hours = clockRange(place.openingHours, place.closingHours);
+  LOCATION_HOURS[place.locationId] = { weekday: hours, weekend: hours, holiday: hours };
+}
+for (const sport of SPORT_FACILITIES) {
+  const hours = clockRange(sport.openingHours, sport.closingHours);
+  LOCATION_HOURS[sport.locationId] = { weekday: hours, weekend: hours, holiday: hours };
+}
+for (const civic of CIVIC_INSTITUTIONS) {
+  const hours = civic.emergency ? "00:00-24:00" : clockRange(civic.openingHours, civic.closingHours);
+  const rest = civic.emergency ? hours : "closed";
+  LOCATION_HOURS[civic.locationId] = { weekday: hours, weekend: rest, holiday: rest };
+}
+for (const office of CORPORATE_LOCATIONS) {
+  const hours = clockRange(office.openingHours, office.closingHours);
+  LOCATION_HOURS[office.locationId] = { weekday: hours, weekend: "closed", holiday: "closed" };
+}
+
+// A shopping centre opens with its first shop and closes with its last.
+const centreRanges = new Map<string, ClockRange>();
+for (const biz of BUSINESSES) {
+  const range = readClockRange(biz.openingHours);
+  if (!range) continue;
+  const current = centreRanges.get(biz.centreId);
+  centreRanges.set(biz.centreId, {
+    open: current ? Math.min(current.open, range.open) : range.open,
+    close: current ? Math.max(current.close, range.close) : range.close,
+  });
+}
+for (const [centreId, range] of centreRanges) {
+  const hours = `${clockLabel(range.open)}-${clockLabel(range.close)}`;
+  LOCATION_HOURS[centreId] = { weekday: hours, weekend: hours, holiday: hours };
+}
+
+/** Opening range for one location at a moment. null means closed all day. */
+export function locationHoursAt(locationId: string, iso: string, holiday = false): ClockRange | null {
+  const def = LOCATION_HOURS[locationId];
+  if (!def) return { open: 8 * 60, close: 18 * 60 };
+  const day = new Date(iso).getUTCDay();
+  const weekend = day === 0 || day === 6;
+  return readClockRange(holiday ? def.holiday : weekend ? def.weekend : def.weekday);
+}
+
+/** True when the location is open at the given game time. */
+export function locationOpenAt(locationId: string, iso: string, holiday = false): boolean {
+  const hours = locationHoursAt(locationId, iso, holiday);
+  if (!hours) return false;
+  const mins = new Date(iso).getUTCHours() * 60 + new Date(iso).getUTCMinutes();
+  return mins >= hours.open && mins < hours.close;
+}
+
 export interface CompanySeed {
   id: string;
   name: string;

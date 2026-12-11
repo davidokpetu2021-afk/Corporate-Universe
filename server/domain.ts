@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
+import { storyBeat } from "./storyline.ts";
 import {
   buildInterviewQuestions,
   negotiationSucceeds,
@@ -39,6 +40,7 @@ import {
   START_TIME,
   VACANCIES,
   WORLD_ID,
+  locationOpenAt,
   pathById,
   type AttributeKey,
 } from "./world.ts";
@@ -124,7 +126,7 @@ function transportFare(fromId: unknown, toId: unknown): number {
 // NPC routine model (Population & Routines spec)
 // ---------------------------------------------------------------------------
 // Public holidays in Lekota (fictional calendar, kept minimal and stable).
-const PUBLIC_HOLIDAYS = new Set([
+export const PUBLIC_HOLIDAYS = new Set([
   "2026-01-01", "2026-03-06", "2026-05-01", "2026-05-29", "2026-06-12",
   "2026-10-01", "2026-12-25", "2026-12-26",
 ]);
@@ -140,135 +142,9 @@ function npcSeed(npcId: string): number {
   return h;
 }
 
-// Establishment opening hours by location id. When closed, routine visits stop.
+// Per-location opening hours. Each place uses its own schedule (see world.ts).
 function locationOpen(locationId: string, date: Date): boolean {
-  const day = date.getUTCDay();
-  const hour = date.getUTCHours();
-  const weekend = day === 0 || day === 6;
-  const holiday = PUBLIC_HOLIDAYS.has(date.toISOString().slice(0, 10));
-  switch (locationId) {
-    case "palm-heights":
-      return true;
-    case "crown-district": // offices
-      if (weekend || holiday) return false;
-      return hour >= 8 && hour < 18;
-    case "vault-quarter": // banks
-      if (weekend || holiday) return false;
-      return hour >= 8 && hour < 16;
-    case "civic-square": // government registry
-      if (weekend || holiday) return false;
-      return hour >= 8 && hour < 16;
-    case "foundry-belt": // industrial
-      if (weekend || holiday) return false;
-      return hour >= 7 && hour < 18;
-    case "market-row": // retail / market
-      return hour >= 9 && hour < 20;
-    case "summit-centre": // conference / events
-      if (weekend) return hour >= 10 && hour < 16;
-      if (holiday) return false;
-      return hour >= 9 && hour < 18;
-    case "airport-hub":
-      return hour >= 6 && hour < 22;
-    case "cedar-green-park":
-    case "palm-grove-family-park":
-    case "unity-community-park":
-    case "new-market-pocket-gardens":
-    case "railway-recreation-ground":
-    case "riverside-community-green":
-    case "city-recreation-grounds":
-      return hour >= 6 && hour < 20;
-    case "central-civic-gardens":
-      return hour >= 7 && hour < 19;
-    case "metropolitan-botanical-garden":
-      return hour >= 8 && hour < 18;
-    case "lagoonfront-promenade":
-      return hour >= 6 && hour < 22;
-    case "little-steps-nursery-primary":
-    case "unity-community-primary":
-      return hour >= 7 && hour < 15;
-    case "cedar-heights-academy":
-    case "metropolitan-secondary":
-    case "railway-community-secondary":
-      return hour >= 7 && hour < 16;
-    case "city-technical-vocational":
-    case "meridian-city-college":
-      return hour >= 8 && hour < 18;
-    case "meridian-general-hospital":
-      return true;
-    case "palm-grove-private-clinic":
-      return hour >= 8 && hour < 18;
-    case "unity-primary-healthcare-centre":
-    case "railway-maternity-clinic":
-    case "industrial-occupational-health":
-      return hour >= 7 && hour < 17;
-    case "central-pharmacy":
-      return hour >= 8 && hour < 21;
-    case "unity-pharmacy":
-      return hour >= 8 && hour < 20;
-    case "gracefield-community-church":
-    case "unity-christian-assembly":
-    case "cedar-heights-chapel":
-    case "railway-community-church":
-      return hour >= 7 && hour < 14;
-    case "metropolitan-central-church":
-      return hour >= 7 && hour < 16;
-    case "al-noor-central-mosque":
-      return hour >= 5 && hour < 21;
-    case "unity-neighbourhood-mosque":
-    case "railway-community-mosque":
-    case "riverside-community-mosque":
-      return hour >= 5 && hour < 20;
-    case "metropolitan-city-stadium":
-      return hour >= 7 && hour < 20;
-    case "unity-community-sports-ground":
-    case "railway-recreation-ground-sports":
-    case "riverside-fitness-recreation-park":
-      return hour >= 6 && hour < 20;
-    case "cedar-heights-sports-club":
-    case "meridian-fitness-club":
-      return hour >= 6 && hour < 22;
-    case "metropolitan-indoor-sports-centre":
-      return hour >= 7 && hour < 21;
-    case "metropolitan-city-hall":
-      return hour >= 8 && hour < 17;
-    case "metropolitan-police-station":
-    case "railway-police-outpost":
-    case "metropolitan-fire-rescue-station":
-    case "metropolitan-emergency-coordination-centre":
-      return true;
-    case "metropolitan-civil-registry":
-    case "metropolitan-licensing-business-office":
-      return hour >= 8 && hour < 16;
-    case "metropolitan-public-works-department":
-    case "metropolitan-environmental-services-centre":
-      return hour >= 8 && hour < 17;
-    case "meridian-business-tower":
-    case "corporate-square":
-      return hour >= 7 && hour < 19;
-    case "metropolitan-finance-house":
-      return hour >= 8 && hour < 18;
-    case "innovation-hub":
-      return hour >= 7 && hour < 20;
-    case "industrial-business-estate":
-      return hour >= 6 && hour < 18;
-    case "riverside-trade-centre":
-    case "city-professional-centre":
-      return hour >= 8 && hour < 18;
-    case "meridian-galleria":
-      return hour >= 10 && hour < 21;
-    case "palm-grove-plaza":
-    case "unity-shopping-arcade":
-      return hour >= 8 && hour < 21;
-    case "old-town-market":
-    case "railway-market-square":
-    case "riverside-market-square":
-      return hour >= 7 && hour < 18;
-    case "central-arcade":
-      if (weekend || holiday) return false;
-      return hour >= 8 && hour < 17;
-    default:
-      return true;
-  }
+  return locationOpenAt(locationId, date.toISOString(), PUBLIC_HOLIDAYS.has(date.toISOString().slice(0, 10)));
 }
 
 // Classify an NPC's routine kind from their role.
@@ -2031,10 +1907,15 @@ function calendarEventExists(playerId: string, title: string, startTime: string)
 function maybePostNews(playerId: string, now: string) {
   const last = one("SELECT created_at FROM posts WHERE player_id = ? ORDER BY created_at DESC LIMIT 1", playerId);
   if (last && Date.parse(now) - Date.parse(String(last.created_at)) < 3600000) return;
-  const pick = WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)];
+  // Post this year's storyline beat once, then keep the hourly news flowing.
+  const beat = storyBeat(now);
+  const beatPosted = one("SELECT id FROM posts WHERE player_id = ? AND body = ?", playerId, beat.body);
+  const pick = beatPosted
+    ? WORLD_EVENTS[Math.floor(Math.random() * WORLD_EVENTS.length)]
+    : { title: beat.headline, source: beat.source, body: beat.body };
   const eventId = recordEvent(playerId, "world.news", pick, "world_simulation");
   addPost(playerId, pick.source, "News account", pick.body, eventId, now);
-  if (Math.random() < 0.35) notify(playerId, "newswire", pick.title, pick.body, eventId);
+  if (!beatPosted || Math.random() < 0.35) notify(playerId, "newswire", pick.title, pick.body, eventId);
 }
 
 function processDay(playerId: string, now: string, i: number) {
@@ -2280,10 +2161,11 @@ export function visitLocation(playerId: string, locationId: unknown) {
   tickPlayerTime(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
-  const hour = new Date(save.now as string).getUTCHours();
-  const targetId = (hour < 8 || hour >= 18) && locationId !== "palm-heights" ? "palm-heights" : locationId;
-  const location = LOCATIONS.find((l) => l.id === targetId);
+  const location = LOCATIONS.find((l) => l.id === locationId);
   if (!location) throw new GameError("Unknown location.");
+  if (!locationOpen(location.id, new Date(save.now as string))) {
+    throw new GameError(`${location.name} is closed at this hour.`);
+  }
   const character = one("SELECT location_id, energy, hunger FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
   const fare = transportFare(fromId, location.id);

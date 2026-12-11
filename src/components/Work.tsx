@@ -12,6 +12,8 @@ const APPROACHES: { id: "careful" | "fast" | "delegate" | "escalate"; label: str
   { id: "escalate", label: "Escalate", hint: "Send your manager a short note with options." },
 ];
 
+const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
+
 /** Open work tasks for the player's current job. Completing one moves performance. */
 export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const state = useGameState();
@@ -19,12 +21,11 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const priorityRank: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
   const open = state.workTasks
     .filter((t) => t.status === "open")
     .sort(
       (a, b) =>
-        (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9) ||
+        (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9) ||
         Date.parse(a.due_at) - Date.parse(b.due_at),
     );
   const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 1 : 3);

@@ -47,10 +47,12 @@ import {
   CIVIC_INSTITUTIONS,
   CORPORATE_LOCATIONS,
   PUBLIC_SPACES,
+  LOCATION_HOURS,
   PERSONALITIES,
   START_PATHS,
   TRANSPORT_ROUTES,
 } from "./world.ts";
+import { PUBLIC_HOLIDAYS } from "./domain.ts";
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -89,6 +91,8 @@ app.get("/api/config", (_req, res) => {
     gateways: GATEWAYS,
     transportRoutes: TRANSPORT_ROUTES,
     projectTemplates: listProjectTemplates(),
+    locationHours: LOCATION_HOURS,
+    publicHolidays: [...PUBLIC_HOLIDAYS],
     aiAvailable: aiEnabled,
   });
 });
