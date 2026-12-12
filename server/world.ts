@@ -166,6 +166,14 @@ export interface DistrictDef {
   primaryDestinations: string[];
 }
 
+export interface CommunityDef {
+  id: string;
+  name: string;
+  districtId: string;
+  character: string;
+  residential: boolean;
+}
+
 export interface NeighbourhoodDef {
   id: string;
   name: string;
@@ -323,9 +331,14 @@ export interface LocationDef {
   name: string;
   district: string;
   districtId: string | null;
+  communityId?: string | null;
   blurb: string;
   actions: { id: string; name: string; detail: string }[];
 }
+
+/** The player's home building. Palm Heights is the community around it. */
+export const HOME_LOCATION = "ogene-villa";
+export const RESIDENTIAL_LOCATION_IDS = ["ogene-villa", "akinola-court", "bode-close", "eko-terraces"];
 
 export const DISTRICTS: DistrictDef[] = [
   { id: "cbd", name: "Central Business District", identity: "High-rise corporate and professional core.", primaryDestinations: ["Corporate headquarters", "offices", "banks", "business hotels", "restaurants", "plazas"] },
@@ -338,6 +351,128 @@ export const DISTRICTS: DistrictDef[] = [
   { id: "civic-institutional", name: "Civic & Institutional District", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
   { id: "waterfront-sports", name: "Waterfront, Sports & Hospitality District", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
 ];
+
+// CITY -> DISTRICT -> COMMUNITY -> FACILITY. A district opens its communities,
+// and a community opens its facilities. Palm Heights is a community, not a
+// building.
+export const COMMUNITIES: CommunityDef[] = [
+  { id: "crown-core", name: "Crown Business Core", districtId: "cbd", character: "Towers, boardrooms, banks and the offices that run the city's week.", residential: false },
+  { id: "vault-row", name: "Vault & Finance Row", districtId: "cbd", character: "Lenders, credit desks, pharmacies and quiet service arcades.", residential: false },
+  { id: "market-row-quarter", name: "Market Row Quarter", districtId: "old-town", character: "Traditional stalls, food vendors, repairs and busy trade streets.", residential: false },
+  { id: "old-town-lanes", name: "Old Town Lanes", districtId: "old-town", character: "Older shops, workshops and narrow mixed-use streets.", residential: true },
+  { id: "galleria-leisure", name: "Galleria Leisure Park", districtId: "retail-entertainment", character: "The regional mall, food court, cinema and fitness club.", residential: false },
+  { id: "innovation-crescent", name: "Innovation Crescent", districtId: "retail-entertainment", character: "Start-up offices, co-working space and creative businesses.", residential: false },
+  { id: "cedar-heights", name: "Cedar Heights", districtId: "high-income-residential", character: "Gated estates, detached houses, premium duplexes and private services.", residential: true },
+  { id: "palm-grove-estate", name: "Palm Grove Estate", districtId: "high-income-residential", character: "Planned family estate with terraces, semi-detached homes and apartment blocks.", residential: true },
+  { id: "palm-heights", name: "Palm Heights", districtId: "middle-income-residential", character: "Mixed family housing, local shops and walkable streets. Your community.", residential: true },
+  { id: "unity-park", name: "Unity Park", districtId: "middle-income-residential", character: "Older and newer apartment blocks, schools, clinics and a community park.", residential: true },
+  { id: "railway-quarters", name: "Railway Quarters", districtId: "high-density-residential", character: "Compact walk-up flats, shared compounds and room rentals near the line.", residential: true },
+  { id: "riverside-community", name: "Riverside Community", districtId: "high-density-residential", character: "Dense mixed housing, subdivided properties and low-cost rentals.", residential: true },
+  { id: "foundry-belt", name: "Foundry Belt", districtId: "industrial-logistics", character: "Factories, warehouses and heavy production lines.", residential: false },
+  { id: "logistics-park", name: "Logistics Park", districtId: "industrial-logistics", character: "Depots, freight yards, vocational training and public works.", residential: false },
+  { id: "civic-square", name: "Civic Square", districtId: "civic-institutional", character: "City hall, police, fire service, registry and public gardens.", residential: false },
+  { id: "institutional-hill", name: "Institutional Hill", districtId: "civic-institutional", character: "The general hospital, college and professional offices.", residential: false },
+  { id: "summit-waterfront", name: "Summit Waterfront", districtId: "waterfront-sports", character: "Conference centre, stadium, botanical garden and promenade.", residential: false },
+  { id: "lagoon-view", name: "Lagoon View", districtId: "waterfront-sports", character: "Waterfront hotels, leisure walkways and evening dining.", residential: false },
+];
+
+/** Every facility belongs to exactly one community. */
+const COMMUNITY_OF_LOCATION: Record<string, string | null> = {
+  "crown-district": "crown-core",
+  "central-arcade": "crown-core",
+  "meridian-business-tower": "crown-core",
+  "corporate-square": "crown-core",
+  "metropolitan-finance-house": "crown-core",
+  "metropolitan-licensing-business-office": "crown-core",
+  "meridian-grand-hotel": "crown-core",
+  "vault-quarter": "vault-row",
+  "central-pharmacy": "vault-row",
+  "market-row": "market-row-quarter",
+  "old-town-market": "old-town-lanes",
+  "meridian-galleria": "galleria-leisure",
+  "meridian-fitness-club": "galleria-leisure",
+  "innovation-hub": "innovation-crescent",
+  "cedar-green-park": "cedar-heights",
+  "cedar-heights-academy": "cedar-heights",
+  "cedar-heights-chapel": "cedar-heights",
+  "cedar-heights-sports-club": "cedar-heights",
+  "cedar-court-hotel": "cedar-heights",
+  "palm-grove-plaza": "palm-grove-estate",
+  "palm-grove-private-clinic": "palm-grove-estate",
+  "ogene-villa": "palm-heights",
+  "akinola-court": "palm-heights",
+  "bode-close": "palm-heights",
+  "eko-terraces": "palm-heights",
+  "little-steps-nursery-primary": "palm-heights",
+  "gracefield-community-church": "palm-heights",
+  "unity-shopping-arcade": "unity-park",
+  "unity-community-park": "unity-park",
+  "unity-community-primary": "unity-park",
+  "unity-primary-healthcare-centre": "unity-park",
+  "unity-pharmacy": "unity-park",
+  "unity-christian-assembly": "unity-park",
+  "unity-neighbourhood-mosque": "unity-park",
+  "unity-community-sports-ground": "unity-park",
+  "unity-park-suites": "unity-park",
+  "railway-market-square": "railway-quarters",
+  "railway-community-secondary": "railway-quarters",
+  "railway-maternity-clinic": "railway-quarters",
+  "railway-community-church": "railway-quarters",
+  "railway-community-mosque": "railway-quarters",
+  "railway-recreation-ground-sports": "railway-quarters",
+  "railway-police-outpost": "railway-quarters",
+  "riverside-market-square": "riverside-community",
+  "riverside-community-mosque": "riverside-community",
+  "riverside-fitness-recreation-park": "riverside-community",
+  "riverside-trade-centre": "riverside-community",
+  "foundry-belt": "foundry-belt",
+  "industrial-business-estate": "foundry-belt",
+  "city-technical-vocational": "logistics-park",
+  "industrial-occupational-health": "logistics-park",
+  "metropolitan-public-works-department": "logistics-park",
+  "metropolitan-environmental-services-centre": "logistics-park",
+  "civic-square": "civic-square",
+  "central-civic-gardens": "civic-square",
+  "metropolitan-city-hall": "civic-square",
+  "metropolitan-police-station": "civic-square",
+  "metropolitan-fire-rescue-station": "civic-square",
+  "metropolitan-civil-registry": "civic-square",
+  "metropolitan-emergency-coordination-centre": "civic-square",
+  "metropolitan-central-church": "civic-square",
+  "al-noor-central-mosque": "civic-square",
+  "meridian-general-hospital": "institutional-hill",
+  "metropolitan-secondary": "institutional-hill",
+  "meridian-city-college": "institutional-hill",
+  "metropolitan-indoor-sports-centre": "institutional-hill",
+  "city-professional-centre": "institutional-hill",
+  "summit-centre": "summit-waterfront",
+  "metropolitan-city-stadium": "summit-waterfront",
+  "metropolitan-botanical-garden": "summit-waterfront",
+  "lagoon-view-hotel": "lagoon-view",
+  "lagoonfront-promenade": "lagoon-view",
+  "airport-hub": null,
+};
+
+/** The community that holds a facility. */
+export function communityOf(locationId: string | null | undefined): string | null {
+  if (!locationId) return null;
+  return LOCATIONS.find((l) => l.id === locationId)?.communityId ?? null;
+}
+
+/** A move inside one community is a VISIT of 2 to 11 minutes. A trip between
+ * communities or districts keeps the district travel time. */
+export function visitMinutes(fromId: string | null | undefined, toId: string | null | undefined): number {
+  if (!fromId || !toId || fromId === toId) return 2;
+  const fromCommunity = communityOf(fromId);
+  if (fromCommunity && fromCommunity === communityOf(toId)) {
+    let hash = 0;
+    for (const ch of `${fromId}>${toId}`) hash = (hash * 31 + ch.charCodeAt(0)) % 10000;
+    return 2 + (hash % 10);
+  }
+  const from = LOCATIONS.find((l) => l.id === fromId)?.districtId ?? null;
+  const to = LOCATIONS.find((l) => l.id === toId)?.districtId ?? null;
+  return districtTravelMinutes(from, to);
+}
 
 // District travel times on the city plan. Tiles that share an edge border
 // each other; a diagonal or a far tile is a longer trip.
@@ -557,13 +692,13 @@ export const GATEWAYS: GatewayDef[] = [
   { id: "gw-bus-terminal", name: "Regional bus terminal", type: "bus_terminal", connectedLocationId: "market-row" },
   { id: "gw-freight", name: "Freight access", type: "freight", connectedLocationId: "foundry-belt" },
   { id: "gw-waterfront", name: "Waterfront / bridge approach", type: "waterfront", connectedLocationId: "summit-centre" },
-  { id: "gw-outer-residential", name: "Outer residential entrance", type: "residential", connectedLocationId: "palm-heights" },
+  { id: "gw-outer-residential", name: "Outer residential entrance", type: "residential", connectedLocationId: "ogene-villa" },
 ];
 
 export const TRANSPORT_ROUTES: TransportRouteDef[] = [
   { id: "rt-cbd-market", name: "CBD to Market Quarter", stops: ["crown-district", "market-row"], serviceType: "bus", operatingHours: "06:00-22:00" },
   { id: "rt-cbd-industrial", name: "CBD to Industrial District", stops: ["crown-district", "foundry-belt"], serviceType: "bus", operatingHours: "06:00-20:00" },
-  { id: "rt-residential-cbd", name: "Residential to CBD", stops: ["palm-heights", "crown-district"], serviceType: "bus", operatingHours: "05:30-22:30" },
+  { id: "rt-residential-cbd", name: "Residential to CBD", stops: ["ogene-villa", "crown-district"], serviceType: "bus", operatingHours: "05:30-22:30" },
   { id: "rt-cbd-civic", name: "CBD to Civic District", stops: ["crown-district", "civic-square"], serviceType: "bus", operatingHours: "06:00-21:00" },
   { id: "rt-cbd-waterfront", name: "CBD to Waterfront & Sports", stops: ["crown-district", "summit-centre"], serviceType: "bus", operatingHours: "06:00-22:00" },
   { id: "rt-market-retail", name: "Market to Retail District", stops: ["market-row", "crown-district"], serviceType: "bus", operatingHours: "07:00-21:00" },
@@ -614,16 +749,41 @@ export const LOCATIONS: LocationDef[] = [
       { id: "supplier", name: "Meet a supplier", detail: "Price your inputs." },
     ],
   },
+  // Palm Heights residential facilities. Ogene Villa is the player's building.
   {
-    id: "palm-heights",
-    name: "Palm Heights",
+    id: "ogene-villa",
+    name: "Ogene Villa",
     district: "Residential",
     districtId: "middle-income-residential",
-    blurb: "Your flat, your neighbours, your rent.",
+    blurb: "Your rented flat, your neighbours, your rent. Home is here.",
     actions: [
       { id: "rest", name: "Rest at home", detail: "Recover energy and discipline." },
       { id: "neighbours", name: "See the neighbours", detail: "Keep the peace." },
     ],
+  },
+  {
+    id: "akinola-court",
+    name: "Akinola Court",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "A low-rise block of family flats around a shared courtyard.",
+    actions: [{ id: "neighbours", name: "See the neighbours", detail: "Meet the residents." }],
+  },
+  {
+    id: "bode-close",
+    name: "Bode Thomas Close",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "A quiet close of terraced houses and small apartment buildings.",
+    actions: [{ id: "neighbours", name: "See the neighbours", detail: "Meet the residents." }],
+  },
+  {
+    id: "eko-terraces",
+    name: "Eko Terraces",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Newer terraces with a gate, a small park and a Residents' Association.",
+    actions: [{ id: "neighbours", name: "See the neighbours", detail: "Meet the residents." }],
   },
   {
     id: "civic-square",
@@ -891,6 +1051,28 @@ export const LOCATIONS: LocationDef[] = [
     district: "Waterfront",
     districtId: "waterfront-sports",
     blurb: "Waterfront hotel with a restaurant and late room service.",
+    actions: [
+      { id: "stay", name: "Book a room", detail: "Sleep in a hotel bed." },
+      { id: "dine", name: "Dine", detail: "Order from the hotel menu." },
+    ],
+  },
+  {
+    id: "cedar-court-hotel",
+    name: "Cedar Court Hotel",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Quiet estate hotel with a garden restaurant and 24-hour reception.",
+    actions: [
+      { id: "stay", name: "Book a room", detail: "Sleep in a hotel bed." },
+      { id: "dine", name: "Dine", detail: "Order from the hotel menu." },
+    ],
+  },
+  {
+    id: "unity-park-suites",
+    name: "Unity Park Suites",
+    district: "Residential",
+    districtId: "middle-income-residential",
+    blurb: "Modest serviced suites near Unity Park, with a small dining room.",
     actions: [
       { id: "stay", name: "Book a room", detail: "Sleep in a hotel bed." },
       { id: "dine", name: "Dine", detail: "Order from the hotel menu." },
@@ -1233,6 +1415,17 @@ export const LOCATIONS: LocationDef[] = [
   },
 ];
 
+// Attach every facility to its community once, at load time.
+for (const place of LOCATIONS) {
+  if (!(place.id in COMMUNITY_OF_LOCATION)) {
+    throw new Error(`Location ${place.id} has no community. Add it to COMMUNITY_OF_LOCATION.`);
+  }
+  place.communityId = COMMUNITY_OF_LOCATION[place.id];
+  if (place.communityId && !COMMUNITIES.some((c) => c.id === place.communityId)) {
+    throw new Error(`Location ${place.id} points at unknown community ${place.communityId}.`);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Per-location opening hours
 // ---------------------------------------------------------------------------
@@ -1265,10 +1458,15 @@ function clockLabel(minutes: number): string {
 }
 
 export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
-  // The player's home never locks them out.
-  "palm-heights": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  // Homes never lock the player out. Residential facilities are not timed.
+  "ogene-villa": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "akinola-court": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "bode-close": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "eko-terraces": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "meridian-grand-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "lagoon-view-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "cedar-court-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "unity-park-suites": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "crown-district": { weekday: "08:00-18:00", weekend: "closed", holiday: "closed" },
   "vault-quarter": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
   "civic-square": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
@@ -1724,8 +1922,8 @@ export const NPCS: NpcSeed[] = [
     companyId: null,
     age: 29,
     personality: "Steady, warm, notices when you are pretending to be fine.",
-    bio: "Shares your home in Palm Heights. Has seen every job rejection and every small win up close.",
-    locationId: "palm-heights",
+    bio: "Shares your home in Ogene Villa, Palm Heights. Has seen every job rejection and every small win up close.",
+    locationId: "ogene-villa",
     neighbourhoodId: "unity-park",
     schoolId: "sch-unity-community",
     educationLevel: null,
@@ -2751,5 +2949,5 @@ export const HOME_RECIPES: MealDef[] = [
   { id: "home-rice-beans", name: "Rice and beans", price: 0, ingredients: [{ category: "food staples", quantity: 2 }] },
 ];
 
-export const HOTEL_IDS = ["meridian-grand-hotel", "lagoon-view-hotel"];
+export const HOTEL_IDS = ["meridian-grand-hotel", "lagoon-view-hotel", "cedar-court-hotel", "unity-park-suites"];
 export const HOTEL_FEE = 15000;

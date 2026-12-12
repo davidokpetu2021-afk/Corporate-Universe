@@ -124,9 +124,14 @@ export default function LocationScreen() {
   const [hrTopic, setHrTopic] = useState<string>("salary");
 
   const location = config?.locations.find((l) => l.id === locationId);
+  const HOMES = ["ogene-villa", "akinola-court", "bode-close", "eko-terraces"];
+  const community = config?.communities?.find((c) => c.id === location?.communityId);
+  const sameCommunity =
+    community && community.id === config?.locations.find((l) => l.id === state.character.location_id)?.communityId;
+  const moveLabel = sameCommunity ? "Visit" : "Travel here";
 
   useEffect(() => {
-    if (!location || !config || location.id === "palm-heights") return;
+    if (!location || !config || HOMES.includes(location.id)) return;
     if (!isOpenNow(config.locationHours?.[location.id], state.save.now, config.publicHolidays ?? [])) {
       navigate("/world", { replace: true });
     }
@@ -164,7 +169,10 @@ export default function LocationScreen() {
   return (
     <div className="page">
       <BackLink to="/world">World</BackLink>
-      <PageHead title={location.name} sub={`${location.district} district`} />
+      <PageHead
+        title={location.name}
+        sub={community ? `${community.name} · ${location.district} district` : `${location.district} district`}
+      />
       <p className="small muted">Open {hoursText(config?.locationHours?.[location.id])}</p>
 
       {summary ? <div className="banner good">{summary}</div> : null}
@@ -182,12 +190,12 @@ export default function LocationScreen() {
                 setSummary(result);
               }}
             >
-              Travel here
+              {moveLabel}
             </button>
           ) : null}
         </div>
         {state.character.location_id !== location.id ? (
-          <span className="small muted">Travel here to use these actions.</span>
+          <span className="small muted">{moveLabel} to use these actions.</span>
         ) : (
           location.actions.map((action) => (
             <div key={action.id} className="row between" style={{ gap: 10 }}>

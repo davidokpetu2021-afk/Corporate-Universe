@@ -39,7 +39,7 @@ export default function HomeScreen() {
           <Link className="btn btn-accent grow" to="/phone">
             Phone
           </Link>
-          <Link className="btn grow" to="/world/palm-heights">
+          <Link className="btn grow" to="/world/ogene-villa">
             Go home
           </Link>
         </div>

@@ -31,6 +31,9 @@ import {
   COMPANIES,
   DISTRICTS,
   districtTravelMinutes,
+  communityOf,
+  visitMinutes,
+  HOME_LOCATION,
   HOME_RECIPES,
   HOTEL_FEE,
   HOTEL_IDS,
@@ -277,6 +280,8 @@ function weatherFactor(iso?: string): number {
 
 function transportFare(fromId: unknown, toId: unknown, iso?: string): number {
   if (!fromId || fromId === toId) return 0;
+  // A visit on foot inside one community costs no fare.
+  if (communityOf(String(fromId)) && communityOf(String(fromId)) === communityOf(String(toId))) return 0;
   const fromDistrict = districtOf(fromId);
   const toDistrict = districtOf(toId);
   const base = !fromDistrict || !toDistrict || fromDistrict === toDistrict
@@ -369,7 +374,7 @@ function npcRoutineKind(npc: Row): NpcRoutineKind {
 }
 
 // Home location for every resident (residential district).
-const HOME_LOCATION = "palm-heights";
+// HOME_LOCATION comes from the world: Ogene Villa in Palm Heights.
 
 function parseHours(h: string): { open: number; close: number } {
   const [o, c] = h.split("-");
@@ -474,7 +479,7 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
   // Home-bound (unemployed / retired): errands, social, rest.
   if (kind === "home") {
     if (hour >= 9 && hour < 11) return { location: "market-row", activity: "errands" };
-    if (hour >= 11 && hour < 13) return { location: "palm-heights", activity: "at home" };
+    if (hour >= 11 && hour < 13) return { location: HOME_LOCATION, activity: "at home" };
     if (hour >= 14 && hour < 16) return { location: "summit-centre", activity: "community activity" };
     return { location: HOME_LOCATION, activity: "at home" };
   }
@@ -1766,7 +1771,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   run(
     `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire,
       intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, home_neighbourhood, xp, birth_year)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'palm-heights', 'new-market-gardens', 0, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ogene-villa', 'new-market-gardens', 0, ?)`,
     characterId,
     playerId,
     firstName,
@@ -3907,9 +3912,9 @@ export function visitLocation(playerId: string, locationId: unknown) {
       timestamp: save.now as string,
     });
   }
-  // The trip takes real game minutes: same district under 20, a border
-  // neighbour 40 minutes, and a district across the city 70 minutes.
-  const travel = districtTravelMinutes(districtOf(fromId), location.districtId ?? null);
+  // A move inside one community is a VISIT of 2 to 11 minutes. A trip between
+  // communities or districts uses the district travel time.
+  const travel = visitMinutes(String(fromId), location.id);
   const now = addMinutes(save.now as string, travel + 30);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   const rainExtra = weatherFor(String(save.now)).current.rain >= 70 ? 3 : 0;
@@ -3926,13 +3931,19 @@ export function visitLocation(playerId: string, locationId: unknown) {
     "market-row": "You walk the rows. Prices are up, foot traffic is thin, and two shop owners complain about supplier terms.",
     "vault-quarter": "The queue at the counter is long. You hear a credit officer refuse a small business loan.",
     "foundry-belt": "Forklifts, diesel fumes and a shift supervisor who says capacity is at 70%.",
-    "palm-heights": "You go home, cook, and sleep properly for the first time this week.",
+    "ogene-villa": "You go home to Ogene Villa, cook, and sleep properly for the first time this week.",
     "civic-square": "Forty minutes of queue, then a clerk tells you the registry system is slow today.",
     "summit-centre": "A panel on capital in African cities. Half the room is looking for deal flow.",
     "airport-hub": "Departures board flickers. Regional travel is possible but expensive.",
   };
   const collapseMessage = collapseFromExhaustion(playerId, now);
-  const summary = collapseMessage ?? tone[location.id] ?? "You spend two hours at the location.";
+  const sameCommunity = communityOf(String(fromId)) && communityOf(String(fromId)) === communityOf(location.id);
+  const summary =
+    collapseMessage ??
+    tone[location.id] ??
+    (sameCommunity
+      ? `You visit ${location.name}. The walk took ${travel} minutes.`
+      : `You travel to ${location.name} and look around.`);
   const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
   notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
   maybePostNews(playerId, now);
@@ -4145,8 +4156,8 @@ export function sleepRest(playerId: string, rawHours: unknown) {
     });
   }
   const gain = hours * (place === "hotel" ? 16 : 13);
-  const ceiling = place === "hotel" ? 100 : 65;
-  // Sleep only adds energy. Home sleep stops at 65, hotel sleep at 100.
+  // A full night restores the player at home or in a hotel.
+  const ceiling = 100;
   const energy = Math.max(
     Number(character.energy ?? 100),
     Math.min(ceiling, Number(character.energy ?? 100) + gain),

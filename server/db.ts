@@ -372,6 +372,10 @@ ensureColumn("npcs", "civic_institution_id", "TEXT");
 ensureColumn("npcs", "corporate_location_id", "TEXT");
 // Each person carries their own routine and sleep window on their row.
 ensureColumn("npcs", "routine_kind", "TEXT");
+// Palm Heights is now a community. The old single home location becomes
+// Ogene Villa, the residential facility where the player's flat is.
+db.prepare("UPDATE characters SET location_id = 'ogene-villa' WHERE location_id = 'palm-heights'").run();
+db.prepare("UPDATE npcs SET location_id = 'ogene-villa' WHERE location_id = 'palm-heights'").run();
 ensureColumn("npcs", "shift_start", "INTEGER");
 ensureColumn("npcs", "shift_end", "INTEGER");
 ensureColumn("npcs", "sleep_start", "INTEGER");

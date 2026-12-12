@@ -219,11 +219,20 @@ export interface LocationHoursDef {
   holiday: string;
 }
 
+export interface CommunityDef {
+  id: string;
+  name: string;
+  districtId: string;
+  character: string;
+  residential: boolean;
+}
+
 export interface LocationDef {
   id: string;
   name: string;
   district: string;
   districtId: string | null;
+  communityId?: string | null;
   blurb: string;
   actions: LocationAction[];
 }
@@ -274,6 +283,7 @@ export interface GameConfig {
   startPaths: PathDef[];
   locations: LocationDef[];
   districts?: DistrictDef[];
+  communities?: CommunityDef[];
   neighbourhoods?: NeighbourhoodDef[];
   schools?: SchoolDef[];
   healthFacilities?: HealthFacilityDef[];

@@ -27,21 +27,27 @@ export default function WorldScreen() {
   const state = useGameState();
   const { config } = useGame();
   const locations = config?.locations ?? [];
+  const communities = config?.communities ?? [];
   const holidays = config?.publicHolidays ?? [];
   const now = state.save.now;
   const current = state.character.location_id;
+  const currentPlace = locations.find((l) => l.id === current);
   const [openDistrict, setOpenDistrict] = useState<string | null>(
-    locations.find((l) => l.id === current)?.districtId ?? "cbd",
+    currentPlace?.districtId ?? "cbd",
   );
+  const [openCommunity, setOpenCommunity] = useState<string | null>(currentPlace?.communityId ?? null);
 
-  const places = useMemo(
-    () => locations.filter((l) => l.districtId === openDistrict),
-    [locations, openDistrict],
-  );
   const isOpen = (id: string) => isOpenNow(config?.locationHours?.[id], now, holidays);
-  const currentName = locations.find((l) => l.id === current)?.name ?? "Home";
+  const currentName = currentPlace?.name ?? "Home";
   const districtLabel = MAP.flat().find((d) => d.id === openDistrict)?.label ?? "City";
   const outside = locations.filter((l) => !MAP.flat().some((d) => d.id === l.districtId));
+
+  const districtCommunities = useMemo(
+    () => communities.filter((c) => c.districtId === openDistrict),
+    [communities, openDistrict],
+  );
+  const placesIn = (communityId: string) => locations.filter((l) => l.communityId === communityId);
+  const openPlaces = districtCommunities.flatMap((c) => placesIn(c.id)).filter((l) => isOpen(l.id));
 
   return (
     <div className="page">
@@ -54,7 +60,6 @@ export default function WorldScreen() {
             <span className="pill">{state.story.effect.cost.toFixed(2)}× cost</span>
           </div>
           <span style={{ fontWeight: 650, fontSize: 13.5 }}>{state.story.headline}</span>
-
         </Card>
       ) : null}
 
@@ -76,7 +81,10 @@ export default function WorldScreen() {
                       key={d.id}
                       className={`map-tile ${active ? "active" : ""}`}
                       style={{ background: d.color }}
-                      onClick={() => setOpenDistrict(active ? null : d.id)}
+                      onClick={() => {
+                        setOpenDistrict(active ? null : d.id);
+                        setOpenCommunity(null);
+                      }}
                       aria-pressed={active}
                     >
                       <span className="map-tile-name">{d.label}</span>
@@ -95,44 +103,78 @@ export default function WorldScreen() {
         <div className="map-legend">
           <span><i className="map-dot open" /> Open now</span>
           <span><i className="map-dot shut" /> Closed</span>
-          <span className="map-hint">Tap a district</span>
+          <span className="map-hint">District → community → place</span>
         </div>
       </div>
 
       <Card className="map-drop">
         <div className="row between">
-          <span className="section-label">{districtLabel}</span>
-          <span className="small muted">{places.filter((l) => isOpen(l.id)).length} open now</span>
+          <span className="section-label">{districtLabel} communities</span>
+          <span className="small muted">{openPlaces.length} open now</span>
         </div>
         <div className="list">
-          {places.map((l) => {
-            const open = isOpen(l.id);
-            const body = (
-              <>
-                <div className="grow col">
-                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
-                  <span className="small muted">{hoursText(config?.locationHours?.[l.id])}</span>
-                </div>
-                {l.id === current ? (
-                  <span className="pill accent">You are here</span>
-                ) : open ? (
-                  <span className="pill good">Open</span>
-                ) : (
-                  <span className="pill">Closed</span>
-                )}
-              </>
-            );
-            return open ? (
-              <Link key={l.id} to={`/world/${l.id}`} className="list-item">
-                {body}
-              </Link>
-            ) : (
-              <div key={l.id} className="list-item closed-card" aria-disabled="true">
-                {body}
+          {districtCommunities.map((c) => {
+            const group = placesIn(c.id);
+            const active = openCommunity === c.id;
+            const openCount = group.filter((l) => isOpen(l.id)).length;
+            return (
+              <div key={c.id} className="col" style={{ gap: 6 }}>
+                <button
+                  className="list-item"
+                  aria-expanded={active}
+                  onClick={() => setOpenCommunity(active ? null : c.id)}
+                >
+                  <div className="grow col">
+                    <span style={{ fontWeight: 600, fontSize: 13.5 }}>
+                      {c.name}
+                      {c.residential ? <span className="pill" style={{ marginLeft: 6 }}>Residential</span> : null}
+                    </span>
+                    <span className="small muted">{c.character}</span>
+                    <span className="small muted">
+                      {group.length} place{group.length === 1 ? "" : "s"} · {openCount} open
+                    </span>
+                  </div>
+                  <span className={`pill ${active ? "accent" : ""}`}>{active ? "Hide" : "Open"}</span>
+                </button>
+
+                {active ? (
+                  <div className="list" style={{ marginLeft: 10 }}>
+                    {group.map((l) => {
+                      const open = isOpen(l.id);
+                      const body = (
+                        <>
+                          <div className="grow col">
+                            <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
+                            <span className="small muted">{hoursText(config?.locationHours?.[l.id])}</span>
+                          </div>
+                          {l.id === current ? (
+                            <span className="pill accent">You are here</span>
+                          ) : open ? (
+                            <span className="pill good">Open</span>
+                          ) : (
+                            <span className="pill">Closed</span>
+                          )}
+                        </>
+                      );
+                      return open ? (
+                        <Link key={l.id} to={`/world/${l.id}`} className="list-item">
+                          {body}
+                        </Link>
+                      ) : (
+                        <div key={l.id} className="list-item closed-card" aria-disabled="true">
+                          {body}
+                        </div>
+                      );
+                    })}
+                    {group.length === 0 ? <p className="card-text">No facilities here yet.</p> : null}
+                  </div>
+                ) : null}
               </div>
             );
           })}
-          {places.length === 0 ? <p className="card-text">No places in this district yet.</p> : null}
+          {districtCommunities.length === 0 ? (
+            <p className="card-text">No communities in this district yet.</p>
+          ) : null}
         </div>
       </Card>
 
@@ -165,7 +207,13 @@ export default function WorldScreen() {
 
       <Card className="flat">
         <span className="section-label">Your position</span>
-        <p className="card-text">{currentName} · day {state.save.day} in the city</p>
+        <p className="card-text">
+          {currentName}
+          {currentPlace?.communityId
+            ? ` · ${communities.find((c) => c.id === currentPlace.communityId)?.name ?? ""}`
+            : ""}
+          {` · day ${state.save.day} in the city`}
+        </p>
       </Card>
     </div>
   );
