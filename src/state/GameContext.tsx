@@ -60,6 +60,15 @@ interface GameContextValue {
   boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
   pursueDeal: (dealId: string) => Promise<string | null>;
   startTraining: (programId: string) => Promise<string | null>;
+  gymJoin: (gymId: string, plan: string, programme: string) => Promise<string | null>;
+  gymPay: () => Promise<string | null>;
+  gymCancel: () => Promise<string | null>;
+  gymTrain: () => Promise<string | null>;
+  rentHome: (householdId: string, mode: "rent" | "lease") => Promise<string | null>;
+  buyHome: (householdId: string, mode: "buy" | "mortgage") => Promise<string | null>;
+  payHospitalBill: (billId: string) => Promise<string | null>;
+  nameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) => Promise<string | null>;
+  registerBirth: (visitId: string) => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
 
@@ -648,6 +657,48 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // Gym, housing, hospital and naming all answer with a line and a new save.
+  const act = useCallback(
+    async (label: string, fn: () => Promise<{ message: string; state: GameState }>) => {
+      setBusy(label);
+      setError(null);
+      try {
+        const result = await fn();
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "That action did not complete.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  const gymJoin = useCallback(
+    (gymId: string, plan: string, programme: string) => act("gym", () => api.gymJoin(gymId, plan, programme)),
+    [act],
+  );
+  const gymPay = useCallback(() => act("gym", () => api.gymPay()), [act]);
+  const gymCancel = useCallback(() => act("gym", () => api.gymCancel()), [act]);
+  const gymTrain = useCallback(() => act("gym", () => api.gymTrain()), [act]);
+  const rentHome = useCallback(
+    (householdId: string, mode: "rent" | "lease") => act("housing", () => api.housingRent(householdId, mode)),
+    [act],
+  );
+  const buyHome = useCallback(
+    (householdId: string, mode: "buy" | "mortgage") => act("housing", () => api.housingBuy(householdId, mode)),
+    [act],
+  );
+  const payHospitalBill = useCallback((billId: string) => act("hospital", () => api.hospitalPayBill(billId)), [act]);
+  const nameChild = useCallback(
+    (pregnancyId: string, firstName: string, surname: string, delegate: boolean) =>
+      act("family", () => api.familyNameChild(pregnancyId, firstName, surname, delegate)),
+    [act],
+  );
+  const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
+
   const startNewGame = useCallback(async () => {
     resetPlayerKey();
     setState(null);
@@ -701,6 +752,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
       boardVote,
       pursueDeal,
       startTraining,
+      gymJoin,
+      gymPay,
+      gymCancel,
+      gymTrain,
+      rentHome,
+      buyHome,
+      payHospitalBill,
+      nameChild,
+      registerBirth,
       startNewGame,
     }),
     [
@@ -746,6 +806,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
       boardVote,
       pursueDeal,
       startTraining,
+      act,
+      gymJoin,
+      gymPay,
+      gymCancel,
+      gymTrain,
+      rentHome,
+      buyHome,
+      payHospitalBill,
+      nameChild,
+      registerBirth,
       startNewGame,
     ],
   );

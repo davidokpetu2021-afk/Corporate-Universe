@@ -12,6 +12,7 @@ import TalkScreen from "./screens/TalkScreen";
 import FinanceScreen from "./screens/FinanceScreen";
 import BusinessScreen from "./screens/BusinessScreen";
 import ProfileScreen from "./screens/ProfileScreen";
+import LifeScreen from "./screens/LifeScreen";
 import AboutScreen from "./screens/AboutScreen";
 import PhoneScreen from "./screens/phone/PhoneScreen";
 import { GameProvider, useGame } from "./state/GameContext";
@@ -50,6 +51,7 @@ function Root() {
         <Route path="world" element={<WorldScreen />} />
         <Route path="world/:locationId" element={<LocationScreen />} />
         <Route path="career" element={<CareerScreen />} />
+        <Route path="life" element={<LifeScreen />} />
         <Route path="more" element={<MoreScreen />} />
         <Route path="notifications" element={<NotificationsScreen />} />
         <Route path="people" element={<PeopleScreen />} />

@@ -2923,30 +2923,34 @@ export interface MealDef {
   id: string;
   name: string;
   price: number;
+  /** Food bar points restored by the meal, 0-100 scale. */
+  nutrition: number;
+  /** Water bar points restored by the meal. */
+  hydration: number;
   ingredients: { category: string; quantity: number }[];
 }
 
 export const RESTAURANT_MEALS: MealDef[] = [
-  { id: "jollof-chicken", name: "Jollof rice and chicken", price: 6500, ingredients: [] },
-  { id: "beans-plantain", name: "Beans and plantain", price: 3500, ingredients: [] },
-  { id: "fried-rice-fish", name: "Fried rice and fish", price: 7200, ingredients: [] },
-  { id: "pepper-soup", name: "Pepper soup and bread", price: 4500, ingredients: [] },
-  { id: "chicken-chips", name: "Grilled chicken and chips", price: 8500, ingredients: [] },
+  { id: "jollof-chicken", name: "Jollof rice and chicken", price: 6500, nutrition: 34, hydration: 10, ingredients: [] },
+  { id: "beans-plantain", name: "Beans and plantain", price: 3500, nutrition: 30, hydration: 8, ingredients: [] },
+  { id: "fried-rice-fish", name: "Fried rice and fish", price: 7200, nutrition: 36, hydration: 10, ingredients: [] },
+  { id: "pepper-soup", name: "Pepper soup and bread", price: 4500, nutrition: 26, hydration: 20, ingredients: [] },
+  { id: "chicken-chips", name: "Grilled chicken and chips", price: 8500, nutrition: 30, hydration: 6, ingredients: [] },
 ];
 
 export const HOTEL_MEALS: MealDef[] = [
-  { id: "hotel-breakfast", name: "Continental breakfast", price: 5000, ingredients: [] },
-  { id: "club-sandwich", name: "Club sandwich", price: 6500, ingredients: [] },
-  { id: "steak-dinner", name: "Steak dinner", price: 12500, ingredients: [] },
-  { id: "room-platter", name: "Room service platter", price: 9500, ingredients: [] },
+  { id: "hotel-breakfast", name: "Continental breakfast", price: 5000, nutrition: 30, hydration: 20, ingredients: [] },
+  { id: "club-sandwich", name: "Club sandwich", price: 6500, nutrition: 28, hydration: 8, ingredients: [] },
+  { id: "steak-dinner", name: "Steak dinner", price: 12500, nutrition: 40, hydration: 8, ingredients: [] },
+  { id: "room-platter", name: "Room service platter", price: 9500, nutrition: 35, hydration: 12, ingredients: [] },
 ];
 
 export const HOME_RECIPES: MealDef[] = [
-  { id: "home-rice-stew", name: "Rice and stew", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
-  { id: "home-beans-plantain", name: "Beans and plantain", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }] },
-  { id: "home-noodles-egg", name: "Noodles and egg", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "drinks", quantity: 1 }] },
-  { id: "home-yam-egg", name: "Yam and egg sauce", price: 0, ingredients: [{ category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
-  { id: "home-rice-beans", name: "Rice and beans", price: 0, ingredients: [{ category: "food staples", quantity: 2 }] },
+  { id: "home-rice-stew", name: "Rice and stew", price: 0, nutrition: 36, hydration: 6, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
+  { id: "home-beans-plantain", name: "Beans and plantain", price: 0, nutrition: 32, hydration: 6, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }] },
+  { id: "home-noodles-egg", name: "Noodles and egg", price: 0, nutrition: 24, hydration: 6, ingredients: [{ category: "food staples", quantity: 1 }, { category: "drinks", quantity: 1 }] },
+  { id: "home-yam-egg", name: "Yam and egg sauce", price: 0, nutrition: 30, hydration: 6, ingredients: [{ category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
+  { id: "home-rice-beans", name: "Rice and beans", price: 0, nutrition: 30, hydration: 6, ingredients: [{ category: "food staples", quantity: 2 }] },
 ];
 
 export const HOTEL_IDS = ["meridian-grand-hotel", "lagoon-view-hotel", "cedar-court-hotel", "unity-park-suites"];

@@ -440,6 +440,195 @@ ensureColumn("messages", "deliver_at", "TEXT");
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "jail_until", "TEXT");
 ensureColumn("characters", "jail_reason", "TEXT");
+// The body also carries water. A dry player tires faster.
+ensureColumn("characters", "hydration", "INTEGER NOT NULL DEFAULT 100");
+
+// NPC life cycle: date of birth, life stage, parents, spouse and household.
+ensureColumn("npcs", "birth_date", "TEXT");
+ensureColumn("npcs", "gender", "TEXT");
+ensureColumn("npcs", "life_stage", "TEXT NOT NULL DEFAULT 'adult'");
+ensureColumn("npcs", "mother_id", "TEXT");
+ensureColumn("npcs", "father_id", "TEXT");
+ensureColumn("npcs", "spouse_id", "TEXT");
+ensureColumn("npcs", "household_id", "TEXT");
+ensureColumn("npcs", "death_date", "TEXT");
+ensureColumn("npcs", "stamina", "INTEGER NOT NULL DEFAULT 100");
+ensureColumn("characters", "household_id", "TEXT");
+ensureColumn("characters", "marital_status", "TEXT NOT NULL DEFAULT 'Married'");
+// Gym training raises fitness. Fitness cuts energy drain up to 30%.
+ensureColumn("characters", "fitness", "REAL NOT NULL DEFAULT 0");
+ensureColumn("characters", "fitness_updated_at", "TEXT");
+ensureColumn("characters", "married_at", "TEXT");
+ensureColumn("employments", "maternity_until", "TEXT");
+ensureColumn("employments", "leave_reason", "TEXT");
+
+// Homes, gyms, pregnancies and hospital care the player keeps between sessions.
+db.exec(`
+CREATE TABLE IF NOT EXISTS home_listings (
+  id TEXT PRIMARY KEY,
+  location_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  category TEXT NOT NULL,
+  bedrooms INTEGER NOT NULL DEFAULT 1,
+  monthly_rent REAL NOT NULL,
+  annual_rent REAL NOT NULL,
+  deposit REAL NOT NULL,
+  agency_fee REAL NOT NULL,
+  legal_fee REAL NOT NULL,
+  agreement_fee REAL NOT NULL,
+  service_charge REAL NOT NULL DEFAULT 0,
+  landlord TEXT NOT NULL,
+  monthly_payment INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'available',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS tenancies (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  household_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  monthly_rent REAL NOT NULL DEFAULT 0,
+  annual_rent REAL NOT NULL DEFAULT 0,
+  deposit REAL NOT NULL DEFAULT 0,
+  service_charge REAL NOT NULL DEFAULT 0,
+  landlord TEXT,
+  monthly_payment INTEGER NOT NULL DEFAULT 0,
+  started_at TEXT NOT NULL,
+  ends_at TEXT,
+  status TEXT NOT NULL DEFAULT 'active',
+  note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gym_memberships (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  gym_id TEXT NOT NULL,
+  plan TEXT NOT NULL,
+  programme TEXT NOT NULL,
+  monthly_fee REAL NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  started_at TEXT NOT NULL,
+  next_due_at TEXT NOT NULL,
+  overdue_since TEXT,
+  suspended_at TEXT,
+  sessions_total INTEGER NOT NULL DEFAULT 0,
+  last_session_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS gym_sessions (
+  id TEXT PRIMARY KEY,
+  membership_id TEXT NOT NULL,
+  player_id TEXT NOT NULL,
+  gym_id TEXT NOT NULL,
+  programme TEXT NOT NULL,
+  minutes INTEGER NOT NULL,
+  gain REAL NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS family_pregnancies (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  mother_id TEXT NOT NULL,
+  father_id TEXT NOT NULL,
+  household_id TEXT,
+  stage TEXT NOT NULL,
+  conceived_at TEXT,
+  due_at TEXT,
+  labour_at TEXT,
+  delivered_at TEXT,
+  hospital_id TEXT,
+  child_id TEXT,
+  number INTEGER NOT NULL DEFAULT 1,
+  plan_at TEXT,
+  babies INTEGER NOT NULL DEFAULT 1,
+  naming_pending INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hospital_visits (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  patient_id TEXT NOT NULL,
+  patient_name TEXT NOT NULL,
+  relationship TEXT NOT NULL,
+  hospital_id TEXT NOT NULL,
+  department TEXT NOT NULL,
+  type TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  scheduled_at TEXT NOT NULL,
+  admitted_at TEXT,
+  attended_at TEXT,
+  clinician TEXT NOT NULL,
+  findings TEXT,
+  instructions TEXT,
+  follow_up_at TEXT,
+  pregnancy_id TEXT,
+  bill_id TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS medical_bills (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  visit_id TEXT,
+  patient_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  hospital_id TEXT NOT NULL,
+  items TEXT NOT NULL,
+  amount REAL NOT NULL,
+  player_share REAL NOT NULL DEFAULT 0,
+  employer_share REAL NOT NULL DEFAULT 0,
+  issued_at TEXT NOT NULL,
+  deadline_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'unpaid',
+  paid_at TEXT,
+  note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS kemi_accounts (
+  player_id TEXT PRIMARY KEY,
+  balance REAL NOT NULL DEFAULT 0,
+  monthly_income REAL NOT NULL DEFAULT 0,
+  last_paid_period TEXT,
+  created_at TEXT NOT NULL
+);
+`);
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS households (
+  id TEXT PRIMARY KEY,
+  location_id TEXT NOT NULL,
+  label TEXT NOT NULL,
+  block TEXT NOT NULL,
+  flat INTEGER NOT NULL,
+  capacity INTEGER NOT NULL DEFAULT 7,
+  kind TEXT NOT NULL DEFAULT 'resident',
+  tenancy TEXT,
+  monthly_rent REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS npc_pregnancies (
+  id TEXT PRIMARY KEY,
+  mother_id TEXT NOT NULL,
+  father_id TEXT,
+  household_id TEXT NOT NULL,
+  conceived_at TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'expecting',
+  child_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS npc_life_events (
+  id TEXT PRIMARY KEY,
+  npc_id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  detail TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+`);
 
 // Bills, skills and share trades the phone apps read and write.
 db.exec(`

@@ -1,6 +1,7 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { npcHistory, npcLife, populationSummary } from "./lifecycle.ts";
 import {
   GameError,
   addContactByNumber,
@@ -49,8 +50,18 @@ import {
   conveneBoardMeeting,
   recordBoardVote,
   pursueDeal,
+  gymJoin,
+  gymPay,
+  gymCancel,
+  gymSession,
+  housingRent,
+  housingPurchase,
+  hospitalPayBill,
+  familyNameChild,
+  familyRegisterBirth,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
+import { RuleError } from "./hooks.ts";
 import { one, run } from "./domain.ts";
 import {
   ALLOCATION_POINTS,
@@ -120,7 +131,10 @@ app.get("/api/config", (_req, res) => {
     transportRoutes: TRANSPORT_ROUTES,
     businessCategories: BUSINESS_CATEGORIES,
     timeScale: SIM.timeScale,
+    realHoursPerGameDay: SIM.realHoursPerGameDay,
     paydayDay: SIM.paydayDay,
+    energyStates: SIM.energyStates,
+    lifeStages: SIM.lifeStages,
     projectTemplates: listProjectTemplates(),
     properties: PROPERTY_CATALOGUE,
     locationHours: LOCATION_HOURS,
@@ -143,6 +157,19 @@ app.post("/api/character", (req, res) => {
   const { playerKey, ...input } = req.body ?? {};
   const playerId = createCharacter(playerKey, input);
   res.status(201).json(getState(playerId));
+});
+
+app.get("/api/people/:id/life", (req, res) => {
+  requirePlayer(req.query.key);
+  const life = npcLife(req.params.id);
+  if (!life) return res.status(404).json({ error: "Person not found." });
+  res.json({ life, history: npcHistory(req.params.id) });
+});
+
+app.get("/api/population", (req, res) => {
+  requirePlayer(req.query.key);
+  const save = req.query.at;
+  res.json(populationSummary(typeof save === "string" ? save : new Date().toISOString()));
 });
 
 app.post("/api/time", (req, res) => {
@@ -288,6 +315,51 @@ app.post("/api/deals/pursue", (req, res) => {
   res.json(pursueDeal(player.id as string, req.body?.dealId));
 });
 
+app.post("/api/gym/join", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(gymJoin(player.id as string, req.body?.gymId, req.body?.plan, req.body?.programme));
+});
+
+app.post("/api/gym/pay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(gymPay(player.id as string));
+});
+
+app.post("/api/gym/cancel", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(gymCancel(player.id as string));
+});
+
+app.post("/api/gym/train", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(gymSession(player.id as string));
+});
+
+app.post("/api/housing/rent", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(housingRent(player.id as string, req.body?.householdId, req.body?.mode));
+});
+
+app.post("/api/housing/buy", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(housingPurchase(player.id as string, req.body?.householdId, req.body?.mode));
+});
+
+app.post("/api/hospital/bills/:id/pay", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(hospitalPayBill(player.id as string, req.params.id));
+});
+
+app.post("/api/family/name", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(familyNameChild(player.id as string, req.body?.pregnancyId, req.body?.firstName, req.body?.surname, req.body?.delegate));
+});
+
+app.post("/api/family/register-birth", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(familyRegisterBirth(player.id as string, req.body?.visitId));
+});
+
 app.get("/api/training", (req, res) => {
   const key = req.query.key;
   if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
@@ -419,6 +491,7 @@ if (existsSync(dist)) {
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err instanceof GameError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof RuleError) return res.status(400).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: "Something went wrong. Try again." });
 });

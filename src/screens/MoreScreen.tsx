@@ -5,6 +5,7 @@ import { PageHead } from "../components/Bits";
 export default function MoreScreen() {
   const state = useGameState();
   const links = [
+    { to: "/life", title: "Life", meta: "Family, home, gym" },
     { to: "/people", title: "People", meta: `${state.relationships.length}` },
     { to: "/finance", title: "Finance", meta: `${state.accounts.length} accounts` },
     { to: "/business", title: "Business", meta: state.companies.find((c) => c.player_owned)?.name ?? "None" },

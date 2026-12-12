@@ -23,7 +23,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     title: "Sleep",
     lines: [
       "Sleep only works at home or in a hotel. Go into the building to use it.",
-      "Home sleep is free. Set one to five hours. Home sleep brings energy up to 65% at most.",
+      "Home sleep is free. Set one to five hours. It restores energy and water, and uses a little food.",
       "A hotel room costs ₦15,000. Hotel sleep runs up to eight hours and can fill the energy bar to 100%.",
       "Sleep also uses a little food. Eat after a long sleep.",
     ],

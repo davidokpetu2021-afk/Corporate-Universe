@@ -295,7 +295,10 @@ export interface GameConfig {
   businesses?: BusinessDef[];
   businessCategories?: BusinessCategoryDef[];
   timeScale?: number;
+  realHoursPerGameDay?: number;
   paydayDay?: number;
+  energyStates?: { min: number; label: string }[];
+  lifeStages?: { id: string; label: string; minAge: number }[];
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
@@ -348,7 +351,9 @@ export interface Character {
   xp: number;
   energy?: number;
   food?: number;
+  hydration?: number;
   hunger?: number;
+  household_id?: string | null;
   hospital_until?: string | null;
   jail_until?: string | null;
   jail_reason?: string | null;
@@ -505,6 +510,13 @@ export interface Relationship {
   last_npc_message_at?: string | null;
   rank: number;
   age?: number;
+  birth_date?: string | null;
+  life_stage?: string;
+  life_stage_label?: string;
+  gender?: string | null;
+  stamina?: number;
+  household_label?: string | null;
+  deceased?: boolean;
   phone: string | null;
   account_number?: string;
   is_contact: boolean;
@@ -780,8 +792,167 @@ export interface PayrollInfo {
   role: string;
 }
 
+export interface GymMembershipInfo {
+  id: string;
+  gym_id: string;
+  plan: string;
+  programme: string;
+  plan_label: string;
+  programme_label: string;
+  monthly_fee: number;
+  status: "active" | "overdue" | "suspended" | "cancelled" | string;
+  next_due_at: string;
+  overdue_since: string | null;
+  sessionsThisWeek: number;
+  weeklySessions: number;
+  maxGain: number;
+  suspended: boolean;
+}
+
+export interface GymInfo {
+  now: string;
+  fitness: number;
+  maxFitness: number;
+  enrolmentFee: number;
+  sessionMinutes: number;
+  plans: { id: string; label: string; sessions: number; monthlyFee: number }[];
+  programmes: { id: string; label: string; maxGain: number }[];
+  membership: GymMembershipInfo | null;
+  attendance: { gym_id: string; programme: string; minutes: number; gain: number; at: string }[];
+  gyms: {
+    id: string;
+    name: string;
+    locationId: string;
+    district: string;
+    address: string;
+    openingHours: string;
+    closingHours: string;
+    trainers: string[];
+    equipment: string[];
+    staff: { id: string; name: string; role: string }[];
+  }[];
+}
+
+export interface HousingListing {
+  id: string;
+  label: string;
+  location_id: string;
+  building: string;
+  neighbourhood: string;
+  band: string;
+  category: string;
+  bedrooms: number;
+  monthly_rent: number;
+  annual_rent: number;
+  deposit: number;
+  agency_fee: number;
+  legal_fee: number;
+  agreement_fee: number;
+  service_charge: number;
+  landlord: string;
+  monthly_payment: number;
+  purchase_price: number;
+  mortgage: { down: number; principal: number; years: number; rate: number; monthly: number; total: number };
+  lease: { months: number; advance_months: number; advance: number; penalty_pct: number };
+}
+
+export interface HousingInfo {
+  now: string;
+  home: {
+    id: string;
+    label: string;
+    location_id: string;
+    building: string;
+    kind: string;
+    tenancy: string | null;
+    monthly_rent: number;
+  } | null;
+  tenancy: {
+    id: string;
+    mode: string;
+    monthly_rent: number;
+    annual_rent: number;
+    deposit: number;
+    service_charge: number;
+    landlord: string | null;
+    monthly_payment: boolean;
+    started_at: string;
+    ends_at: string | null;
+    months_left: number | null;
+    note: string | null;
+  } | null;
+  members: { id: string; name: string; age: number; role: string; relation: string }[];
+  monthlyCharges: { service: number; security: number; waste: number; maintenance: number };
+  listings: HousingListing[];
+  chargesNote: string;
+}
+
+export interface FamilyInfo {
+  now: string;
+  married: boolean;
+  kemi: { name: string; role: string; onLeave: boolean; balance: number; monthlyIncome: number };
+  pregnancy: {
+    id: string;
+    stage: string;
+    number: number;
+    weeks: number | null;
+    babies: number;
+    dueAt: string | null;
+    hospitalId: string | null;
+    childId: string | null;
+    namingPending: boolean;
+    planAt: string | null;
+  } | null;
+  children: { id: string; name: string; gender: string; birth_date: string; life_stage: string; health_status: string }[];
+  medicalBills: { id: string; title: string; amount: number; status: string; deadline_at: string; hoursLeft: number; note: string | null }[];
+  upcoming: { id: string; type: string; hospital_id: string; scheduled_at: string }[];
+}
+
+export interface HospitalVisitInfo {
+  id: string;
+  patient_name: string;
+  relationship: string;
+  department: string;
+  type: string;
+  status: string;
+  scheduled_at: string;
+  attended_at: string | null;
+  clinician: string;
+  findings: string | null;
+  instructions: string | null;
+  follow_up_at: string | null;
+  bill_id: string | null;
+  bill: { id: string; title: string; amount: number; status: string; deadline_at: string } | null;
+}
+
+export interface MedicalBillInfo {
+  id: string;
+  title: string;
+  amount: number;
+  status: string;
+  deadline_at: string;
+  issued_at: string;
+  items: string[];
+  overdue: boolean;
+  hoursLeft: number;
+  note: string | null;
+}
+
+export interface HospitalInfo {
+  atHospital: boolean;
+  hospitalId: string | null;
+  hospitalName: string | null;
+  patients: HospitalVisitInfo[];
+  bills: MedicalBillInfo[];
+  note: string;
+}
+
 export interface GameState {
   payroll?: PayrollInfo | null;
+  gym?: GymInfo;
+  housing?: HousingInfo;
+  family?: FamilyInfo;
+  hospital?: HospitalInfo;
   player: Player;
   save: SaveInfo;
   character: Character;
@@ -813,7 +984,17 @@ export interface GameState {
   portfolioValue: number;
   skills: PlayerSkill[];
   jail: JailInfo;
+  population?: PopulationSummary;
   story?: StoryInfo;
+}
+
+export interface PopulationSummary {
+  total: number;
+  byStage: { id: string; label: string; count: number }[];
+  byHealth: { label: string; count: number }[];
+  households: number;
+  birthsThisYear: number;
+  deathsThisYear: number;
 }
 
 export interface StoryInfo {

@@ -27,7 +27,7 @@ export default function Onboarding() {
   const [skinTone, setSkinTone] = useState(SKIN_TONES[2].id);
   const [hair, setHair] = useState(HAIR[0]);
   const [attire, setAttire] = useState(ATTIRE[0]);
-  const [household, setHousehold] = useState("single");
+  const household = "married";
   const [background, setBackground] = useState<string | null>(null);
   const [personality, setPersonality] = useState<string | null>(null);
   const [path, setPath] = useState<string | null>(null);
@@ -254,24 +254,9 @@ export default function Onboarding() {
           </div>
           <div className="field">
             <span className="field-label">Home life</span>
-            <div className="chip-row">
-              {[
-                { id: "single", label: "Single" },
-                { id: "partner", label: "Partner" },
-                { id: "married", label: "Spouse" },
-              ].map((h) => (
-                <button
-                  key={h.id}
-                  className={`chip ${household === h.id ? "selected" : ""}`}
-                  onClick={() => setHousehold(h.id)}
-                >
-                  {h.label}
-                </button>
-              ))}
-            </div>
-            <span className="small muted">
-              A close friend always joins your contacts. Partner or spouse adds a second personal contact.
-            </span>
+            <p className="small muted">
+              You are married. Kemi is your wife and she shares your home from the first day.
+            </p>
           </div>
           <div className="field">
             <span className="field-label">Clothing style</span>

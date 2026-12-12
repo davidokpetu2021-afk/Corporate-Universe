@@ -61,6 +61,20 @@ export default function PeopleScreen() {
                 ) : (
                   <>
                     <p className="card-text">{p.bio}</p>
+                    {p.deceased ? <span className="pill bad">Deceased</span> : null}
+                    <div className="row between small">
+                      <span className="muted">Age</span>
+                      <span>
+                        {p.age ?? "-"}
+                        {p.life_stage_label ? ` · ${p.life_stage_label}` : ""}
+                      </span>
+                    </div>
+                    {p.household_label ? (
+                      <div className="row between small">
+                        <span className="muted">Home</span>
+                        <span>{p.household_label}</span>
+                      </div>
+                    ) : null}
                     <div className="row between small">
                       <span className="muted">Status</span>
                       <span className={`pill ${p.online ? (p.busy ? "" : "good") : ""}`}>

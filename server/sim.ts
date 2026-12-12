@@ -6,10 +6,13 @@
 
 export const SIM = {
   /**
-   * Game minutes that pass per real minute. At 240, one game day takes six
-   * real minutes and one game month about three real hours.
+   * Game minutes that pass per real minute. The standard is 3 real hours for
+   * one game day: 1440 game minutes / 180 real minutes = 8. One game month
+   * takes about 3.75 real days. Do not change this rate.
    */
-  timeScale: 240,
+  timeScale: 8,
+  /** Real hours of play that make one game day. The standard length. */
+  realHoursPerGameDay: 3,
   /** Most real minutes of progress granted after a long absence. */
   offlineCapMinutes: 60,
   /** Day of the month when a salary is paid. */
@@ -38,6 +41,52 @@ export const SIM = {
   collapseDays: 1,
   collapseBill: 120000,
   collapseEnergyAfter: 40,
+  /** Percent of the hospital bill that an employer covers as welfare. */
+  collapseEmployerShare: 0.5,
+  /** Hydration lost per hour of ordinary activity, in percentage points. */
+  hydrationPerHour: 2.2,
+  /** Hydration restored per hour of rest at home or in a hotel. */
+  hydrationRestPerHour: 6,
+  /** Extra energy drain below this hydration level. */
+  lowHydration: 40,
+  hydrationPenalty: 1.25,
+
+  /** Life stages by age in years. [minAge, id, label]. */
+  lifeStages: [
+    { id: "infant", label: "Infant", minAge: 0 },
+    { id: "child", label: "Child", minAge: 2 },
+    { id: "adolescent", label: "Adolescent", minAge: 13 },
+    { id: "adult", label: "Adult", minAge: 18 },
+    { id: "middle-age", label: "Middle age", minAge: 50 },
+    { id: "old-age", label: "Old age", minAge: 65 },
+  ],
+  /** Age at which an NPC retires from paid work. */
+  retirementAge: 65,
+  /** Age when compulsory school starts and ends. */
+  schoolStartAge: 6,
+  schoolEndAge: 18,
+  /** Daily chance of death by age band for NPCs. Young and healthy is zero. */
+  mortalityDaily: {
+    infant: 0.00003,
+    child: 0.000004,
+    adult: 0,
+    middleAge: 0.0001,
+    senior: 0.0004,
+    veryOld: 0.0015,
+  },
+  /** A long illness multiplies the daily death chance. */
+  illnessMortalityFactor: 3,
+  /** Daily chance that a married couple conceives. */
+  fertilityDaily: 0.0022,
+  /** Ages between which an NPC can conceive or father a child. */
+  motherAgeRange: [20, 40],
+  fatherAgeMax: 55,
+  /** Adults needed before migration stops. */
+  adultPopulationTarget: 70,
+  /** Population ceiling, so the city never fills up without limit. */
+  populationCeiling: 180,
+  /** Daily chance that one adult moves into the city while below target. */
+  migrationDaily: 0.05,
 
   /** Movement inside one community, in minutes. */
   visitMinutes: { near: [2, 4], middle: [5, 7], far: [8, 11] },
@@ -78,7 +127,23 @@ export const SIM = {
     legalPct: 0.05,
     agreementFee: 20000,
     depositMonths: 1,
+    /** Days of notice to leave a rental without a penalty. */
+    noticeDays: 30,
+    /** Share of one month rent kept when a tenant leaves early. */
+    earlyExitPenaltyPct: 0.5,
+    /** A lease runs this many months and is paid in advance. */
+    leaseMonths: 24,
+    /** A lease taken by the tenant directly, with no agency fee. */
+    leaseAdvanceMonths: 6,
   },
+  /** A purchased home costs this many times its yearly rent. */
+  purchaseYears: 12,
+  /** Registration and legal costs of a purchase, as a share of the price. */
+  purchaseFees: { registrationPct: 0.03, legalPct: 0.015 },
+  /** Mortgage terms when the player does not pay cash. */
+  mortgage: { downPct: 0.3, annualRate: 0.18, years: 10 },
+  /** Monthly charges that come with a home, in naira. */
+  homeCharges: { service: 15000, security: 5000, waste: 3000, maintenance: 8000 },
 
   /** Gym plans: sessions per week. */
   gymPlans: [
@@ -87,6 +152,18 @@ export const SIM = {
     { id: "thrice", label: "Thrice weekly", sessions: 3 },
   ],
   gymSessionMinutes: 80,
+  gymOpeningHours: "06:00-20:00",
+  /** Joining fee and monthly price per plan, in naira. */
+  gymFees: {
+    enrolment: 5000,
+    once: 12000,
+    twice: 18000,
+    thrice: 24000,
+  },
+  /** Membership gains expire after this many days without a session. */
+  gymInactivityDays: 10,
+  /** Gain lost per inactive day, in percent. */
+  gymDecayPerDay: 0.2,
   /** Maximum stamina gain per programme, in percent. */
   gymProgrammes: [
     { id: "general", label: "General fitness", maxGain: 15 },
@@ -103,10 +180,35 @@ export const SIM = {
   secondConceptionMonthsAfterBirth: [24, 42],
   gestationWeeks: 40,
   lifetimePregnancies: 2,
+  postpartumWeeks: 6,
+  /** Kemi's share of a shared household cost can never pass this. */
+  kemiContributionCap: 0.4,
+  /** Medical service prices in naira. Game values, not official tariffs. */
+  medicalFees: {
+    consultation: 25000,
+    scan: 35000,
+    antenatal: 15000,
+    delivery: 250000,
+    postnatal: 20000,
+  },
+  /** Hours the player has to pay and read a hospital bill. */
+  medicalBillHours: 48,
+  /** Days to wait after the bill deadline before the court acts. */
+  medicalEnforcementDays: 3,
+  /** Custodial days for an unpaid medical bill after enforcement. */
+  medicalSentenceDays: [7, 14],
+  /** Monthly cost of one child, in naira, before the parents split it. */
+  childMonthlyCost: 60000,
+  /** Fixed monthly income for Kemi, in naira. */
+  kemiMonthlyIncome: 180000,
+  /** The three hospitals that may deliver a child. */
+  maternityHospitals: ["meridian-general-hospital", "palm-grove-private-clinic", "railway-maternity-clinic"],
 
   /** Population rules. */
   householdMin: 1,
   householdMax: 7,
+  /** Apartments in each residential building. */
+  flatsPerBlock: 6,
 } as const;
 
 export interface BusinessCategory {

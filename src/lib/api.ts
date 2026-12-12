@@ -186,6 +186,32 @@ export const api = {
       playerKey: getPlayerKey(),
       assetId,
     }),
+  gymJoin: (gymId: string, plan: string, programme: string) =>
+    request<{ message: string; state: GameState }>("/api/gym/join", { playerKey: getPlayerKey(), gymId, plan, programme }),
+  gymPay: () => request<{ message: string; state: GameState }>("/api/gym/pay", { playerKey: getPlayerKey() }),
+  gymCancel: () => request<{ message: string; state: GameState }>("/api/gym/cancel", { playerKey: getPlayerKey() }),
+  gymTrain: () => request<{ message: string; state: GameState }>("/api/gym/train", { playerKey: getPlayerKey() }),
+  housingRent: (householdId: string, mode: "rent" | "lease") =>
+    request<{ message: string; state: GameState }>("/api/housing/rent", { playerKey: getPlayerKey(), householdId, mode }),
+  housingBuy: (householdId: string, mode: "buy" | "mortgage") =>
+    request<{ message: string; state: GameState }>("/api/housing/buy", { playerKey: getPlayerKey(), householdId, mode }),
+  hospitalPayBill: (billId: string) =>
+    request<{ message: string; state: GameState }>(`/api/hospital/bills/${encodeURIComponent(billId)}/pay`, {
+      playerKey: getPlayerKey(),
+    }),
+  familyNameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) =>
+    request<{ message: string; state: GameState }>("/api/family/name", {
+      playerKey: getPlayerKey(),
+      pregnancyId,
+      firstName,
+      surname,
+      delegate,
+    }),
+  familyRegisterBirth: (visitId: string) =>
+    request<{ message: string; state: GameState }>("/api/family/register-birth", {
+      playerKey: getPlayerKey(),
+      visitId,
+    }),
   upgradeProperty: (assetId: string) =>
     request<{ message: string; state: GameState }>("/api/property/upgrade", {
       playerKey: getPlayerKey(),

@@ -63,6 +63,33 @@ import {
   type AttributeKey,
 } from "./world.ts";
 import { SIM, businessCategory } from "./sim.ts";
+import { setGameHooks } from "./hooks.ts";
+import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
+import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
+import {
+  advanceFamily,
+  ensureMarriage,
+  familyOverview,
+  hospitalOverview,
+  kemiRoutine,
+  nameChild,
+  completeBirthRegistration,
+  payMedicalBill,
+  settleMedicalBills,
+  childBills,
+} from "./family.ts";
+import {
+  advanceLifeCycle,
+  assignHouseholds,
+  backfillBirthDates,
+  ensureHouseholds,
+  ensurePlayerHome,
+  lifeStageFor,
+  npcHistory,
+  npcLife,
+  populationSummary,
+  yearsBetween,
+} from "./lifecycle.ts";
 
 const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
 
@@ -426,6 +453,11 @@ function routineKindOf(npc: Row): string {
 }
 
 function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
+  // Kemi keeps a home routine while she is expecting or recovering.
+  if (npcKey(npc) === "npc-kemi") {
+    const special = kemiRoutine(iso);
+    if (special) return special;
+  }
   const date = new Date(iso);
   const hour = date.getUTCHours();
   const minute = date.getUTCMinutes();
@@ -830,7 +862,8 @@ export function transaction<T>(fn: () => T): T {
   }
 }
 
-// World time runs 6x real time. Advance the game clock by elapsed real time.
+// The world clock runs at SIM.timeScale: 3 real hours make one game day.
+// Advance the game clock by the elapsed real time.
 export function tickPlayerTime(playerId: string): void {
   transaction(() => {
     const save = one("SELECT now, day, last_seen_at FROM saves WHERE player_id = ?", playerId);
@@ -1682,6 +1715,17 @@ function seedStaticWorld() {
   }
 }
 seedStaticWorld();
+// Homes, dates of birth and family links for every resident.
+ensureHouseholds();
+backfillBirthDates();
+assignHouseholds();
+ensureListings();
+// Every existing character lives alone with Kemi in a free Ogene Villa flat.
+for (const row of many("SELECT player_id FROM characters")) {
+  const key = String(row.player_id);
+  ensurePlayerHome(key);
+  ensureMarriage(key);
+}
 
 // Backfill relationship stages for rows created before the stage column existed.
 run(`UPDATE relationships SET stage = CASE
@@ -1801,6 +1845,10 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     attributes.professionalism,
     new Date(startTime).getUTCFullYear() - input.age,
   );
+  // The player and Kemi move into a free flat in Ogene Villa.
+  ensurePlayerHome(playerId);
+  // The marriage is fixed. Kemi is the wife from the first day.
+  ensureMarriage(playerId);
 
   // Ledger accounts: personal wallet always exists.
   const personalAccount = randomUUID();
@@ -1822,10 +1870,11 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   });
 
   // Personal circle: a close friend always, plus a partner or spouse when chosen.
-  const household = input.household === "partner" || input.household === "married" ? input.household : "single";
-  const personalCircle: { id: string; kind: string }[] = [{ id: "npc-bisi", kind: "friend" }];
-  if (household === "partner") personalCircle.push({ id: "npc-kemi", kind: "partner" });
-  if (household === "married") personalCircle.push({ id: "npc-kemi", kind: "spouse" });
+  // The marriage is fixed. There is no single or partner start.
+  const personalCircle: { id: string; kind: string }[] = [
+    { id: "npc-bisi", kind: "friend" },
+    { id: "npc-kemi", kind: "spouse" },
+  ];
   const personalIds = new Set(personalCircle.map((p) => p.id));
 
   // Relationships: background network skill widens the first impression.
@@ -2430,12 +2479,32 @@ function seedMonthlyBills(playerId: string, now: string): number {
     );
     inserted += 1;
   }
+  // Rent, mortgage, estate charges and child costs belong to this home only.
+  const extra = [...homeBills(playerId, period), ...childBills(playerId, period, now)];
+  for (const b of extra) {
+    if (b.amount <= 0) continue;
+    const exists = one("SELECT id FROM player_bills WHERE player_id = ? AND kind = ? AND period = ?", playerId, b.kind, period);
+    if (exists) continue;
+    run(
+      `INSERT INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', NULL)`,
+      randomUUID(),
+      playerId,
+      b.kind,
+      b.title,
+      b.provider,
+      Math.round(b.amount * storyEffect(now).cost),
+      period,
+      b.dueAt,
+    );
+    inserted += 1;
+  }
   if (inserted > 0) {
     notify(
       playerId,
       "bills",
       `Bills for ${period}`,
-      "Electricity, water, internet and the transport pass are due this month. Pay them in the Bills app.",
+      "Rent, utilities, estate charges and child costs are due this month. Pay them in the Bills app.",
       null,
     );
   }
@@ -2663,8 +2732,11 @@ export function settleSalary(playerId: string, nowText: string): number {
  * restores energy. Energy only reaches zero when the player really never rests.
  */
 function drainEnergy(playerId: string, fromMs: number, toMs: number) {
-  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId);
+  const character = one("SELECT location_id, energy, food, hydration, age FROM characters WHERE player_id = ?", playerId);
   if (!character) return;
+  // Older bodies tire sooner.
+  const ageOfPlayer = Number(character.age ?? 30);
+  const ageFactor = ageOfPlayer > 45 ? 1 + (ageOfPlayer - 45) * 0.01 : 1;
   const hours = (toMs - fromMs) / 3600000;
   if (!Number.isFinite(hours) || hours <= 0) return;
   const employment = activeEmployment(playerId);
@@ -2675,7 +2747,11 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
   const restPlace = RESIDENTIAL_LOCATION_IDS.includes(locationId) || HOTEL_IDS.includes(locationId);
   let energy = Number(character.energy ?? 100);
   let food = Number(character.food ?? 100);
+  let hydration = Number(character.hydration ?? 100);
   const foodFactor = food <= 5 ? 1.6 : food < 20 ? 1.3 : food < 50 ? 1.1 : 1;
+  // Training makes a body use less energy, up to 30%.
+  const fitness = Number(one("SELECT fitness FROM characters WHERE player_id = ?", playerId)?.fitness ?? 0);
+  const fitnessFactor = 1 - Math.min(30, Math.max(0, fitness)) / 100;
   const stepMs = 3600000;
   let cursor = fromMs;
   for (let guard = 0; guard < 2000 && cursor < toMs; guard += 1) {
@@ -2686,19 +2762,24 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
     if (restPlace && night) {
       energy = Math.min(100, energy + 13 * span);
       food = Math.max(0, food - span);
+      hydration = Math.min(100, hydration + SIM.hydrationRestPerHour * span);
     } else {
       let rate: number = SIM.energyPerHour.walking;
       if (restPlace) rate = SIM.energyPerHour.chores;
       else if (workplace && locationId === workplace && hour >= 8 && hour < 18) rate = SIM.energyPerHour.office;
-      energy = Math.max(0, energy - rate * span * foodFactor);
+      // A dry body tires faster than a fed one.
+      const waterFactor = hydration < 10 ? 1.4 : hydration < SIM.lowHydration ? SIM.hydrationPenalty : 1;
+      energy = Math.max(0, energy - rate * span * foodFactor * waterFactor * ageFactor * fitnessFactor);
       food = Math.max(0, food - 1.5 * span);
+      hydration = Math.max(0, hydration - SIM.hydrationPerHour * span);
     }
     cursor = next;
   }
   run(
-    "UPDATE characters SET energy = ?, food = ? WHERE player_id = ?",
+    "UPDATE characters SET energy = ?, food = ?, hydration = ? WHERE player_id = ?",
     Math.round(energy),
     Math.round(food),
+    Math.round(hydration),
     playerId,
   );
 }
@@ -2709,6 +2790,10 @@ export function getState(playerId: string) {
   const player = one("SELECT * FROM players WHERE id = ?", playerId)!;
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  // An older save may still share a flat. Move the couple to a free one.
+  const home = ensurePlayerHome(playerId);
+  if (home) character.household_id = home;
+  ensureStarterTenancy(playerId, String(save.now));
   settlePendingLoans(playerId, save.now as string);
   serviceLoans(playerId, save.now as string);
   maybeJailForDebt(playerId, save.now as string);
@@ -2724,16 +2809,26 @@ export function getState(playerId: string) {
      WHERE e.person_id = ? AND e.person_kind = 'player' ORDER BY e.start_date DESC LIMIT 1`,
     playerId,
   );
+  // Only companies this player founded or works for.
   const companies = many(
-    "SELECT * FROM companies WHERE player_owned = 1 OR id IN (SELECT company_id FROM employments WHERE person_id = ?)",
+    `SELECT * FROM companies WHERE id IN (
+       SELECT company_id FROM shareholdings WHERE shareholder_id = ?
+     ) OR id IN (
+       SELECT company_id FROM employments WHERE person_id = ? AND person_kind = 'player'
+     )`,
+    playerId,
     playerId,
   );
   const myRank = playerRank(playerId);
   const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
   const relationships = many(
-    `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, n.extra,
-       n.routine_kind, n.shift_start, n.shift_end, n.sleep_start, n.sleep_end, c.name AS company_name
-     FROM relationships r JOIN npcs n ON n.id = r.npc_id LEFT JOIN companies c ON c.id = n.company_id
+         `SELECT r.*, n.name, n.role, n.age, n.personality, n.bio, n.location_id, n.neighbourhood_id, n.knowledge_scope, n.company_id, n.extra,
+       n.routine_kind, n.shift_start, n.shift_end, n.sleep_start, n.sleep_end, n.birth_date, n.life_stage, n.gender,
+       n.stamina, n.household_id, n.death_date, n.health_status, h.label AS household_label,
+       c.name AS company_name
+     FROM relationships r JOIN npcs n ON n.id = r.npc_id
+     LEFT JOIN companies c ON c.id = n.company_id
+     LEFT JOIN households h ON h.id = n.household_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
   ).map((r: any) => ({
@@ -2760,6 +2855,13 @@ export function getState(playerId: string) {
     sport_interest: (r.sport_interest as string) ?? null,
     civic_institution_id: (r.civic_institution_id as string) ?? null,
     corporate_location_id: (r.corporate_location_id as string) ?? null,
+    birth_date: (r.birth_date as string) ?? null,
+    life_stage: (r.life_stage as string) ?? lifeStageFor(Number(r.age ?? 30)).id,
+    life_stage_label: lifeStageFor(Number(r.age ?? 30)).label,
+    gender: (r.gender as string) ?? null,
+    stamina: Number(r.stamina ?? 100),
+    household_label: (r.household_label as string) ?? null,
+    deceased: Boolean(r.death_date),
     stage: (r.stage as string) ?? "stranger",
     last_npc_message_at: (r.last_npc_message_at as string) ?? null,
     extra: Number(r.extra ?? 0) === 1,
@@ -2941,6 +3043,11 @@ export function getState(playerId: string) {
     portfolioValue,
     skills,
     jail,
+    population: populationSummary(save.now as string),
+    gym: gymOverview(playerId),
+    housing: housingOverview(playerId),
+    family: familyOverview(playerId),
+    hospital: hospitalOverview(playerId),
     story: {
       year: storyYear(save.now as string),
       ...storyBeat(save.now as string),
@@ -3185,12 +3292,15 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
   const difficulty = Number(task.difficulty);
   const late = Date.parse(String(task.due_at)) < Date.parse(nowText);
-  const lowEnergy = Number(character.energy ?? 100) < 30;
+  // Tired work is slower and weaker. Critical fatigue hits hardest.
+  const energyNow = Number(character.energy ?? 100);
+  const lowEnergy = energyNow < 30;
+  const fatiguePenalty = energyNow < 20 ? -14 : lowEnergy ? -8 : 0;
   // The result is the skill you bring times the way you handle the task. Fast
   // work is quicker and a little sharper. Careful work trades speed for calm.
   const speed = approachKey === "fast" ? 1.1 : approachKey === "careful" ? 0.98 : 1.04;
   const score = clamp(
-    24 + skillBefore * 0.44 * speed + approach.quality * 2.4 + (needed - 50) * 0.22 - difficulty * 3.5 + (lowEnergy ? -8 : 0) + Math.random() * 8,
+    24 + skillBefore * 0.44 * speed + approach.quality * 2.4 + (needed - 50) * 0.22 - difficulty * 3.5 + fatiguePenalty + Math.random() * 8,
     5,
     99,
   );
@@ -3438,7 +3548,14 @@ export function registerBusiness(
       `Initial capital must be at least \u20a6${category.minCapital.toLocaleString("en-NG")}.`,
     );
   }
-  if (one("SELECT id FROM companies WHERE player_owned = 1")) {
+  // One business per player: check this player's own shareholding, not the
+  // first player-owned company in the database.
+  if (
+    one(
+      "SELECT id FROM shareholdings WHERE shareholder_id = ? AND company_id IN (SELECT id FROM companies WHERE player_owned = 1)",
+      playerId,
+    )
+  ) {
     throw new GameError("You already own a registered business.");
   }
   const fees = category.registrationFee + category.licenceFee;
@@ -3801,6 +3918,13 @@ function maybePostNews(playerId: string, now: string) {
 }
 
 function processDay(playerId: string, now: string, i: number) {
+  // The city ages, has children and buries its old, with or without the player.
+  advanceLifeCycle(now);
+  // Gym billing, rent changes and the family storyline move with it.
+  advanceFitness(playerId, now);
+  advanceHousing(playerId, now);
+  advanceFamily(playerId, now);
+  settleMedicalBills(playerId, now);
   // Loan reviews and due reminders land while the player is away too.
   settlePendingLoans(playerId, now);
   serviceLoans(playerId, now);
@@ -4275,12 +4399,14 @@ function menuFor(place: MealPlace, now: string) {
       const shoppingList = shoppingListFor(meal.ingredients, now);
       const cost = shoppingList.reduce((sum, line) => sum + line.price, 0);
       const available = shoppingList.every((line) => line.shopId !== "");
-      return { id: meal.id, name: meal.name, price: cost, available, shoppingList };
+      return { id: meal.id, name: meal.name, price: cost, nutrition: meal.nutrition, hydration: meal.hydration, available, shoppingList };
     }
     return {
       id: meal.id,
       name: meal.name,
       price: Math.round(meal.price * storyEffect(now).cost),
+      nutrition: meal.nutrition,
+      hydration: meal.hydration,
       available: true,
       shoppingList: [] as ShoppingLine[],
     };
@@ -4302,7 +4428,7 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
   assertFree(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
-  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
   const place = mealPlaceFor(String(character.location_id));
   if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
   const meals = menuFor(place, save.now as string);
@@ -4340,14 +4466,21 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
   const minutes = place === "home" ? 45 : 60;
   const now = addMinutes(save.now as string, minutes);
   const energy = Math.min(100, Number(character.energy ?? 100) + (place === "home" ? 4 : 6));
-  const food = Math.min(100, Number(character.food ?? 100) + (place === "home" ? 30 : 36));
-  run("UPDATE characters SET energy = ?, food = ? WHERE player_id = ?", energy, food, playerId);
+  const food = Math.min(100, Number(character.food ?? 100) + meal.nutrition);
+  const hydrate = Math.min(100, Number(character.hydration ?? 100) + meal.hydration);
+  run(
+    "UPDATE characters SET energy = ?, food = ?, hydration = ? WHERE player_id = ?",
+    energy,
+    food,
+    hydrate,
+    playerId,
+  );
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   const eventId = recordEvent(playerId, "life.ate", { mealId: meal.id, place, cost: meal.price }, "player_action");
-  notify(playerId, "world", "Meal", `You had ${meal.name}. Food +${place === "home" ? 30 : 36}.`, eventId);
+  notify(playerId, "world", "Meal", `You had ${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}.`, eventId);
   const collapsed = collapseFromExhaustion(playerId, now);
   return {
-    message: collapsed ?? `${meal.name}. Food +${place === "home" ? 30 : 36}, energy +${place === "home" ? 4 : 6}.`,
+    message: collapsed ?? `${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}, energy +${place === "home" ? 4 : 6}.`,
     state: getState(playerId),
   };
 }
@@ -4358,7 +4491,7 @@ export function sleepRest(playerId: string, rawHours: unknown) {
   assertFree(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
-  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
   const locationId = String(character.location_id);
   const place: MealPlace | null = locationId === HOME_LOCATION ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
   if (!place) throw new GameError("You can only sleep at home or in a hotel.");
@@ -4388,8 +4521,15 @@ export function sleepRest(playerId: string, rawHours: unknown) {
     Math.min(ceiling, Number(character.energy ?? 100) + gain),
   );
   const food = Math.max(0, Number(character.food ?? 100) - hours * 2);
+  const hydration = Math.min(100, Number(character.hydration ?? 100) + hours * SIM.hydrationRestPerHour);
   const now = addMinutes(save.now as string, hours * 60);
-  run("UPDATE characters SET energy = ?, food = ? WHERE player_id = ?", energy, food, playerId);
+  run(
+    "UPDATE characters SET energy = ?, food = ?, hydration = ? WHERE player_id = ?",
+    energy,
+    food,
+    hydration,
+    playerId,
+  );
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   const where = place === "hotel" ? "the hotel" : "home";
   const eventId = recordEvent(playerId, "life.slept", { place, hours, fee }, "player_action");
@@ -4405,8 +4545,8 @@ function collapseFromExhaustion(playerId: string, when: string): string | null {
   const character = one("SELECT energy FROM characters WHERE player_id = ?", playerId);
   if (!character || Number(character.energy ?? 100) > 0) return null;
   const employment = activeEmployment(playerId);
-  const bill = 120000;
-  const relief = employment ? Math.round(bill / 2) : 0;
+  const bill = SIM.collapseBill;
+  const relief = employment ? Math.round(bill * SIM.collapseEmployerShare) : 0;
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (account && relief > 0) {
     postTransaction({
@@ -4460,10 +4600,11 @@ function collapseFromExhaustion(playerId: string, when: string): string | null {
   if (employment) {
     run("UPDATE employments SET leave_until = ? WHERE id = ?", leaveUntil, employment.id);
   }
-  const next = addDays(when, 1);
+  const next = addDays(when, SIM.collapseDays);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", next, dayOf(next), playerId);
   run(
-    "UPDATE characters SET location_id = 'meridian-general-hospital', energy = 40, food = 50, hospital_until = ? WHERE player_id = ?",
+    "UPDATE characters SET location_id = 'meridian-general-hospital', energy = ?, food = 50, hydration = 60, hospital_until = ? WHERE player_id = ?",
+    SIM.collapseEnergyAfter,
     next,
     playerId,
   );
@@ -6324,3 +6465,121 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
     }
   })();
 }
+
+// ---------------------------------------------------------------------------
+// Gym, housing and family actions
+//
+// Each action advances the clock first, then runs the rule, then returns the
+// fresh save so every screen shows the same numbers.
+// ---------------------------------------------------------------------------
+
+export function gymJoin(playerId: string, gymId: unknown, plan: unknown, programme: unknown) {
+  tickPlayerTime(playerId);
+  const result = joinGym(playerId, gymId, plan, programme);
+  return { ...result, state: getState(playerId) };
+}
+
+export function gymPay(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = payMembership(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function gymCancel(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = cancelMembership(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function gymSession(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = gymTrain(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function housingRent(playerId: string, householdId: unknown, mode: unknown) {
+  tickPlayerTime(playerId);
+  const result = rentHome(playerId, householdId, mode);
+  return { ...result, state: getState(playerId) };
+}
+
+export function housingPurchase(playerId: string, householdId: unknown, mode: unknown) {
+  tickPlayerTime(playerId);
+  const result = buyHome(playerId, householdId, mode);
+  return { ...result, state: getState(playerId) };
+}
+
+export function hospitalPayBill(playerId: string, billId: unknown) {
+  tickPlayerTime(playerId);
+  const result = payMedicalBill(playerId, billId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function familyNameChild(playerId: string, pregnancyId: unknown, firstName: unknown, surname: unknown, delegate: unknown) {
+  tickPlayerTime(playerId);
+  const result = nameChild(playerId, pregnancyId, firstName, surname, delegate);
+  return { ...result, state: getState(playerId) };
+}
+
+export function familyRegisterBirth(playerId: string, visitId: unknown) {
+  tickPlayerTime(playerId);
+  const result = completeBirthRegistration(playerId, visitId);
+  return { ...result, state: getState(playerId) };
+}
+
+// The new simulation files take these few services from this file, so that
+// they never import domain.ts back.
+setGameHooks({
+  notify: (playerId, app, title, body, eventId) => {
+    notify(playerId, app, title, body, eventId ?? null);
+  },
+  charge: (playerId, amount, type, description, timestamp) => {
+    const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+    if (!account) return false;
+    if (ledgerBalance(playerId, account.id as string) < amount) return false;
+    try {
+      postTransaction({
+        playerId,
+        accountId: account.id as string,
+        amount: -amount,
+        type,
+        description,
+        reference: `${type}-${randomUUID().slice(0, 8)}`,
+        timestamp,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  credit: (playerId, amount, type, description, timestamp) => {
+    const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+    if (!account) return;
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount,
+      type,
+      description,
+      reference: `${type}-${randomUUID().slice(0, 8)}`,
+      timestamp,
+    });
+  },
+  recordEvent: (playerId, type, payload, source) => String(recordEvent(playerId, type, payload as Record<string, unknown>, source)),
+  advanceMinutes: (playerId, minutes) => {
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+    const fromMs = save ? Date.parse(String(save.now)) : Date.now();
+    const toMs = fromMs + Math.max(0, minutes) * 60000;
+    const days = Math.floor((toMs - fromMs) / 86400000);
+    let cursor = fromMs;
+    for (let k = 0; k < days; k += 1) {
+      cursor += 86400000;
+      processDay(playerId, new Date(cursor).toISOString(), k);
+    }
+    const now = new Date(toMs).toISOString();
+    run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+    drainEnergy(playerId, fromMs, toMs);
+    return now;
+  },
+  getNow: (playerId) => String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso()),
+});

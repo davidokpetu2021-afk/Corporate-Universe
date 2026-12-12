@@ -8,7 +8,10 @@ const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Go
 
 export default function HomeScreen() {
   const state = useGameState();
-  const { liveNow } = useGame();
+  const { liveNow, config } = useGame();
+  const energyValue = state.character.energy ?? 100;
+  const energyLabel =
+    [...(config?.energyStates ?? [])].sort((a, b) => b.min - a.min).find((s) => energyValue >= s.min)?.label ?? "Energy";
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
   const nextEvents = state.calendar
@@ -33,14 +36,22 @@ export default function HomeScreen() {
           <span className="pill">{clock(liveNow)}</span>
         </div>
         <p style={{ fontWeight: 600, fontSize: 15.5 }}>{state.save.objective}</p>
-        <Meter label="Energy" value={state.character.energy ?? 100} />
+        <Meter
+          label={energyValue <= 39 ? `Energy · ${energyLabel}` : "Energy"}
+          value={energyValue}
+          tone={energyValue <= 19 ? "bad" : undefined}
+        />
         <Meter label="Food" value={state.character.food ?? 100} tone="food" />
+        <Meter label="Water" value={state.character.hydration ?? 100} />
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-accent grow" to="/phone">
             Phone
           </Link>
           <Link className="btn grow" to="/world/ogene-villa">
             Go home
+          </Link>
+          <Link className="btn grow" to="/life">
+            Life
           </Link>
         </div>
       </Card>
