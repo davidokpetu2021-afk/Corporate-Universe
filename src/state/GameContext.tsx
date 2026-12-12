@@ -15,8 +15,7 @@ interface GameContextValue {
   createCharacter: (input: Record<string, unknown>) => Promise<void>;
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
-  eat: () => Promise<string | null>;
-  sleep: (place: "home" | "hotel", hours: number) => Promise<string | null>;
+  sleep: (hours: number) => Promise<string | null>;
   purchase: (businessId: string, category: string, quantity?: number) => Promise<void>;
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
   transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
@@ -177,26 +176,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const eat = useCallback(async () => {
-    setBusy("eat");
-    setError(null);
-    try {
-      const result = await api.eat();
-      setState(result.state);
-      return result.message;
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "The meal did not go through.");
-      return null;
-    } finally {
-      setBusy(null);
-    }
-  }, []);
-
-  const sleep = useCallback(async (place: "home" | "hotel", hours: number) => {
+  const sleep = useCallback(async (hours: number) => {
     setBusy("sleep");
     setError(null);
     try {
-      const result = await api.sleep(place, hours);
+      const result = await api.sleep(hours);
       setState(result.state);
       return result.message;
     } catch (e) {
@@ -658,7 +642,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
-      eat,
       sleep,
       purchase,
       transfer,
@@ -705,7 +688,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
-      eat,
       sleep,
       purchase,
       transfer,

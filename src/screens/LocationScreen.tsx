@@ -5,6 +5,115 @@ import { BackLink, Card, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
 import { clock, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
+import { api } from "../lib/api";
+import type { MealOption } from "../types";
+
+/** Food and sleep actions that only appear inside the right building. */
+function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (line: string) => void }) {
+  const { sleep, busy, refresh } = useGame();
+  const [meals, setMeals] = useState<{ place: string; meals: MealOption[] } | null>(null);
+  const [mealId, setMealId] = useState("");
+  const [hours, setHours] = useState(4);
+
+  const load = async () => {
+    try {
+      const data = await api.meals();
+      setMeals(data);
+      setMealId((current) => current || data.meals.find((m) => m.available)?.id || data.meals[0]?.id || "");
+    } catch {
+      setMeals(null);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, [locationId]);
+
+  const selected = meals?.meals.find((m) => m.id === mealId);
+  const place = meals?.place;
+
+  const order = async () => {
+    if (!mealId) return;
+    try {
+      const result = await api.orderMeal(mealId);
+      onNotice(result.message);
+      await load();
+      await refresh();
+    } catch (e) {
+      onNotice(e instanceof Error ? e.message : "The meal did not go through.");
+    }
+  };
+
+  const doSleep = async () => {
+    const message = await sleep(hours);
+    if (message) onNotice(message);
+  };
+
+  if (!meals) return null;
+
+  return (
+    <>
+      <Card>
+        <span className="section-label">Eat</span>
+        <div className="row" style={{ gap: 8 }}>
+          <select className="input grow" value={mealId} onChange={(e) => setMealId(e.target.value)} aria-label="Choose a meal">
+            {meals.meals.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-accent" disabled={busy !== null || !selected?.available} onClick={() => void order()}>
+            {busy !== null ? "…" : place === "home" ? "Cook" : "Order"}
+          </button>
+        </div>
+        {selected ? (
+          <>
+            <div className="row between small">
+              <span className="muted">{place === "home" ? "Shopping list" : "Price"}</span>
+              <span className="mono">{naira(selected.price)}</span>
+            </div>
+            {place === "home"
+              ? selected.shoppingList.map((line) => (
+                  <div key={line.item} className="row between small">
+                    <span className="muted">
+                      {line.item} ×{line.quantity} · {line.shop}
+                    </span>
+                    <span className={line.shopId ? "mono" : "small bad"}>
+                      {line.shopId ? `${naira(line.price)} · ${line.stock} in stock` : "out of stock"}
+                    </span>
+                  </div>
+                ))
+              : null}
+          </>
+        ) : null}
+      </Card>
+
+      {place === "home" || place === "hotel" ? (
+        <Card>
+          <span className="section-label">Sleep</span>
+          <div className="row" style={{ gap: 8 }}>
+            <select
+              className="input grow"
+              value={hours}
+              onChange={(e) => setHours(Number(e.target.value))}
+              aria-label="Hours of sleep"
+            >
+              {(place === "hotel" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5]).map((h) => (
+                <option key={h} value={h}>
+                  {h} hour{h === 1 ? "" : "s"}
+                </option>
+              ))}
+            </select>
+            <button className="btn btn-accent" disabled={busy !== null} onClick={() => void doSleep()}>
+              {busy === "sleep" ? "Sleeping…" : place === "home" ? "Sleep" : `Book · ${naira(15000)}`}
+            </button>
+          </div>
+        </Card>
+      ) : null}
+    </>
+  );
+}
 
 export default function LocationScreen() {
   const { locationId } = useParams();
@@ -403,6 +512,10 @@ export default function LocationScreen() {
             <span className="small muted">Facilities: {corporate.facilities.join(", ")}</span>
           </div>
         </Card>
+      ) : null}
+
+      {state.character.location_id === location.id ? (
+        <EatAndSleep locationId={location.id} onNotice={(line) => setSummary(line)} />
       ) : null}
 
       <Card className="flat">

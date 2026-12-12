@@ -336,6 +336,7 @@ export interface Character {
   energy?: number;
   food?: number;
   hunger?: number;
+  hospital_until?: string | null;
   jail_until?: string | null;
   jail_reason?: string | null;
 }
@@ -445,6 +446,8 @@ export interface Employment {
   last_review_at: string | null;
   access_card: number;
   onboarding_completed_at: string | null;
+  leave_until?: string | null;
+  salary_deduction?: number;
   company_name: string;
   industry: string;
   company_reputation: number;
@@ -726,6 +729,23 @@ export interface CompanyProject {
   ends_at: string;
   completed_at: string | null;
   result: string | null;
+}
+
+export interface ShoppingLine {
+  item: string;
+  quantity: number;
+  shop: string;
+  shopId: string;
+  price: number;
+  stock: number;
+}
+
+export interface MealOption {
+  id: string;
+  name: string;
+  price: number;
+  available: boolean;
+  shoppingList: ShoppingLine[];
 }
 
 export interface GameState {

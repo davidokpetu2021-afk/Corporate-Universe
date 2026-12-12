@@ -11,7 +11,8 @@ import {
   sellProperty,
   upgradeProperty,
   completeWorkTask,
-  eatMeal,
+  listMeals,
+  orderMeal,
   sleepRest,
   listBusinesses,
   purchaseFromBusiness,
@@ -149,15 +150,20 @@ app.post("/api/visit", (req, res) => {
   res.json({ ...result, state: getState(player.id as string) });
 });
 
-app.post("/api/eat", (req, res) => {
+app.get("/api/meals", (req, res) => {
+  const player = requirePlayer(req.query.key);
+  res.json(listMeals(player.id as string));
+});
+
+app.post("/api/meals", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = eatMeal(player.id as string);
+  const result = orderMeal(player.id as string, req.body?.mealId);
   res.json(result);
 });
 
 app.post("/api/sleep", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = sleepRest(player.id as string, req.body?.place, req.body?.hours);
+  const result = sleepRest(player.id as string, req.body?.hours);
   res.json(result);
 });
 

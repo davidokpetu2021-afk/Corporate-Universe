@@ -31,6 +31,12 @@ import {
   COMPANIES,
   DISTRICTS,
   districtTravelMinutes,
+  HOME_RECIPES,
+  HOTEL_FEE,
+  HOTEL_IDS,
+  HOTEL_MEALS,
+  RESTAURANT_MEALS,
+  type MealDef,
   LOCATIONS,
   NEIGHBOURHOODS,
   NPCS,
@@ -920,6 +926,8 @@ export function postTransaction(input: {
   reference: string;
   timestamp: string;
   idempotencyKey?: string | null;
+  /** A forced debt, such as a hospital bill, may pass the credit limit. */
+  allowDebt?: boolean;
 }) {
   if (!Number.isFinite(input.amount) || input.amount === 0) {
     throw new GameError("Transaction amount must be a non-zero number.");
@@ -934,7 +942,7 @@ export function postTransaction(input: {
 
   const nextBalance = ledgerBalance(input.playerId, input.accountId) + input.amount;
   const limit = Number(account.credit_limit);
-  if (nextBalance < -limit) {
+  if (!input.allowDebt && nextBalance < -limit) {
     throw new GameError("Insufficient funds. The account cannot go below its credit limit.");
   }
 
@@ -3023,6 +3031,9 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const attrs = attributesOf(character);
   const saveRow = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const nowText = String(saveRow.now);
+  if (employment.leave_until && Date.parse(String(employment.leave_until)) > Date.parse(nowText)) {
+    throw new GameError(`You are on sick leave until ${String(employment.leave_until).slice(0, 10)}.`);
+  }
   const skillKey = skillKeyFor(String(task.department), String(task.title));
   const skillBefore = skillLevel(playerId, skillKey, nowText);
   const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
@@ -3066,6 +3077,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     Math.max(0, Number(character.food ?? 100) - 6),
     playerId,
   );
+
+  collapseFromExhaustion(playerId, stamp);
 
   let bonus = 0;
   if (success && score >= 85) {
@@ -3543,17 +3556,31 @@ function processDay(playerId: string, now: string, i: number) {
   markLateBills(playerId, now);
 
   if (employment && personalAccount && dayOfMonth === 25) {
+    // A hospital shortfall comes out of this salary before it reaches the wallet.
+    const deduction = Math.min(Number(employment.salary), Number(employment.salary_deduction ?? 0));
+    const netSalary = Number(employment.salary) - deduction;
     postTransaction({
       playerId,
       accountId: personalAccount.id as string,
-      amount: Number(employment.salary),
+      amount: netSalary,
       type: "salary",
       description: `Salary - ${employment.role}`,
       reference: `sal-${now.slice(0, 10)}`,
       timestamp: now,
       idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
     });
-    notify(playerId, "bank", "Salary received", `₦${Number(employment.salary).toLocaleString("en-NG")} from your employer.`, null);
+    if (deduction > 0) {
+      run("UPDATE employments SET salary_deduction = 0 WHERE id = ?", employment.id);
+      notify(
+        playerId,
+        "bank",
+        "Salary received",
+        `₦${netSalary.toLocaleString("en-NG")} after a ₦${deduction.toLocaleString("en-NG")} hospital deduction.`,
+        null,
+      );
+    } else {
+      notify(playerId, "bank", "Salary received", `₦${netSalary.toLocaleString("en-NG")} from your employer.`, null);
+    }
     // Schedule the next salary day so it shows in the calendar, if not already scheduled.
     const nextSalaryDate = nextMonthSameDay(now, 25);
     const salaryTitle = `Salary day - ${employment.role}`;
@@ -3904,7 +3931,8 @@ export function visitLocation(playerId: string, locationId: unknown) {
     "summit-centre": "A panel on capital in African cities. Half the room is looking for deal flow.",
     "airport-hub": "Departures board flickers. Regional travel is possible but expensive.",
   };
-  const summary = tone[location.id] ?? "You spend two hours at the location.";
+  const collapseMessage = collapseFromExhaustion(playerId, now);
+  const summary = collapseMessage ?? tone[location.id] ?? "You spend two hours at the location.";
   const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
   notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
   maybePostNews(playerId, now);
@@ -3947,16 +3975,160 @@ export function eatMeal(playerId: string) {
 
 // Sleep at home (free, up to 5 hours, energy up to 65) or at a hotel (a fee
 // per night, up to 8 hours, energy up to 100).
-export function sleepRest(playerId: string, rawPlace: unknown, rawHours: unknown) {
+// Where the player stands decides what they can do. Meals and sleep only work
+// inside the right building: home, a restaurant or a hotel.
+type MealPlace = "home" | "restaurant" | "hotel";
+
+function mealPlaceFor(locationId: string): MealPlace | null {
+  if (locationId === HOME_LOCATION) return "home";
+  if (HOTEL_IDS.includes(locationId)) return "hotel";
+  const shop = many("SELECT * FROM businesses WHERE centre_id = ? AND status = 'active'", locationId).find(
+    (b) => b.type === "restaurant" || b.type === "food vendor",
+  );
+  return shop ? "restaurant" : null;
+}
+
+interface ShoppingLine {
+  item: string;
+  quantity: number;
+  shop: string;
+  shopId: string;
+  price: number;
+  stock: number;
+}
+
+function shoppingListFor(ingredients: { category: string; quantity: number }[], now: string): ShoppingLine[] {
+  const rows = many("SELECT * FROM businesses WHERE status = 'active'");
+  return ingredients.map((need) => {
+    let best: ShoppingLine | null = null;
+    for (const row of rows) {
+      const inventory = JSON.parse((row.inventory as string) || "[]") as any[];
+      for (const item of inventory) {
+        if (item.category !== need.category) continue;
+        if (Number(item.quantity) < need.quantity) continue;
+        const price = Math.round(Number(item.price) * storyEffect(now).cost);
+        if (!best || price < best.price) {
+          best = {
+            item: need.category,
+            quantity: need.quantity,
+            shop: String(row.name),
+            shopId: String(row.id),
+            price,
+            stock: Number(item.quantity),
+          };
+        }
+      }
+    }
+    return (
+      best ?? {
+        item: need.category,
+        quantity: need.quantity,
+        shop: "No shop has it in stock",
+        shopId: "",
+        price: 0,
+        stock: 0,
+      }
+    );
+  });
+}
+
+function menuFor(place: MealPlace, now: string) {
+  const meals: MealDef[] = place === "home" ? HOME_RECIPES : place === "hotel" ? HOTEL_MEALS : RESTAURANT_MEALS;
+  return meals.map((meal) => {
+    if (place === "home") {
+      const shoppingList = shoppingListFor(meal.ingredients, now);
+      const cost = shoppingList.reduce((sum, line) => sum + line.price, 0);
+      const available = shoppingList.every((line) => line.shopId !== "");
+      return { id: meal.id, name: meal.name, price: cost, available, shoppingList };
+    }
+    return {
+      id: meal.id,
+      name: meal.name,
+      price: Math.round(meal.price * storyEffect(now).cost),
+      available: true,
+      shoppingList: [] as ShoppingLine[],
+    };
+  });
+}
+
+/** Meals the player can order where they stand. */
+export function listMeals(playerId: string) {
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
+  const place = mealPlaceFor(String(character?.location_id ?? ""));
+  if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
+  return { place, meals: menuFor(place, String(save.now)) };
+}
+
+export function orderMeal(playerId: string, rawMealId: unknown) {
   tickPlayerTime(playerId);
   assertFree(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
-  const place = rawPlace === "hotel" ? "hotel" : "home";
+  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const place = mealPlaceFor(String(character.location_id));
+  if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
+  const meals = menuFor(place, save.now as string);
+  const meal = meals.find((m) => m.id === rawMealId);
+  if (!meal) throw new GameError("That meal is not on the menu here.");
+  if (!meal.available) throw new GameError("A shop is out of an ingredient for this meal.");
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!account) throw new GameError("No personal wallet.");
+  if (ledgerBalance(playerId, account.id as string) < meal.price) {
+    throw new GameError("You cannot afford this meal.");
+  }
+  if (meal.price > 0) {
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -meal.price,
+      type: "food",
+      description: `${meal.name}${place === "home" ? " (groceries)" : ""}`,
+      reference: `meal-${randomUUID().slice(0, 8)}`,
+      timestamp: save.now as string,
+    });
+  }
+  // Home cooking takes the ingredients from the shops that hold them.
+  if (place === "home") {
+    for (const line of meal.shoppingList) {
+      const row = one("SELECT * FROM businesses WHERE id = ?", line.shopId);
+      if (!row) continue;
+      const inventory = JSON.parse((row.inventory as string) || "[]") as any[];
+      const item = inventory.find((i) => i.category === line.item);
+      if (!item) continue;
+      item.quantity = Math.max(0, Number(item.quantity) - line.quantity);
+      run("UPDATE businesses SET inventory = ? WHERE id = ?", JSON.stringify(inventory), row.id);
+    }
+  }
+  const minutes = place === "home" ? 45 : 60;
+  const now = addMinutes(save.now as string, minutes);
+  const energy = Math.min(100, Number(character.energy ?? 100) + (place === "home" ? 4 : 6));
+  const food = Math.min(100, Number(character.food ?? 100) + (place === "home" ? 30 : 36));
+  run("UPDATE characters SET energy = ?, food = ? WHERE player_id = ?", energy, food, playerId);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  const eventId = recordEvent(playerId, "life.ate", { mealId: meal.id, place, cost: meal.price }, "player_action");
+  notify(playerId, "world", "Meal", `You had ${meal.name}. Food +${place === "home" ? 30 : 36}.`, eventId);
+  const collapsed = collapseFromExhaustion(playerId, now);
+  return {
+    message: collapsed ?? `${meal.name}. Food +${place === "home" ? 30 : 36}, energy +${place === "home" ? 4 : 6}.`,
+    state: getState(playerId),
+  };
+}
+
+// A hotel bed or the bed at home. The player must stand in that building.
+export function sleepRest(playerId: string, rawHours: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId)!;
+  const locationId = String(character.location_id);
+  const place: MealPlace | null = locationId === HOME_LOCATION ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
+  if (!place) throw new GameError("You can only sleep at home or in a hotel.");
   const cap = place === "hotel" ? 8 : 5;
   const hours = Math.max(1, Math.min(cap, Math.floor(Number(rawHours) || 1)));
-  const character = one("SELECT energy, food FROM characters WHERE player_id = ?", playerId)!;
-  const fee = place === "hotel" ? 12000 : 0;
+  const fee = place === "hotel" ? HOTEL_FEE : 0;
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (fee > 0) {
     if (!account || ledgerBalance(playerId, account.id as string) < fee) {
@@ -3967,7 +4139,7 @@ export function sleepRest(playerId: string, rawPlace: unknown, rawHours: unknown
       accountId: account.id as string,
       amount: -fee,
       type: "lodging",
-      description: "Hotel sleep",
+      description: "Hotel room",
       reference: `sleep-${randomUUID().slice(0, 8)}`,
       timestamp: save.now as string,
     });
@@ -3983,13 +4155,92 @@ export function sleepRest(playerId: string, rawPlace: unknown, rawHours: unknown
   const now = addMinutes(save.now as string, hours * 60);
   run("UPDATE characters SET energy = ?, food = ? WHERE player_id = ?", energy, food, playerId);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
-  const where = place === "hotel" ? "a hotel" : "home";
+  const where = place === "hotel" ? "the hotel" : "home";
   const eventId = recordEvent(playerId, "life.slept", { place, hours, fee }, "player_action");
   notify(playerId, "world", "Sleep", `You slept ${hours}h at ${where}.`, eventId);
   return {
     message: `Slept ${hours}h at ${where}. Energy ${Math.round(energy)}%.${fee ? ` Fee ${fee.toLocaleString("en-NG")}.` : ""}`,
     state: getState(playerId),
   };
+}
+
+/** Energy at zero means a collapse: one day in hospital, a bill and time off work. */
+function collapseFromExhaustion(playerId: string, when: string): string | null {
+  const character = one("SELECT energy FROM characters WHERE player_id = ?", playerId);
+  if (!character || Number(character.energy ?? 100) > 0) return null;
+  const employment = activeEmployment(playerId);
+  const bill = 120000;
+  const relief = employment ? Math.round(bill / 2) : 0;
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (account && relief > 0) {
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: relief,
+      type: "welfare",
+      description: "Employer welfare and relief",
+      reference: `welfare-${randomUUID().slice(0, 8)}`,
+      timestamp: when,
+    });
+  }
+  const playerShare = bill - relief;
+  const balance = account ? ledgerBalance(playerId, account.id as string) : 0;
+  const paid = Math.min(balance, playerShare);
+  if (account && paid > 0) {
+    postTransaction({
+      playerId,
+      accountId: account.id as string,
+      amount: -paid,
+      type: "hospital",
+      description: "Hospital bill after collapse",
+      reference: `hospital-${randomUUID().slice(0, 8)}`,
+      timestamp: when,
+    });
+  }
+  const shortfall = playerShare - paid;
+  if (shortfall > 0) {
+    if (employment) {
+      // The rest comes out of the next salary.
+      run(
+        "UPDATE employments SET salary_deduction = salary_deduction + ? WHERE id = ?",
+        shortfall,
+        employment.id,
+      );
+    } else if (account) {
+      postTransaction({
+        playerId,
+        accountId: account.id as string,
+        amount: -shortfall,
+        type: "hospital_debt",
+        description: "Hospital debt",
+        reference: `debt-${randomUUID().slice(0, 8)}`,
+        timestamp: when,
+        allowDebt: true,
+      });
+    }
+  }
+  const leaveDays = 2 + (npcSeed(playerId) % 3);
+  const leaveUntil = addDays(when, leaveDays);
+  if (employment) {
+    run("UPDATE employments SET leave_until = ? WHERE id = ?", leaveUntil, employment.id);
+  }
+  const next = addDays(when, 1);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", next, dayOf(next), playerId);
+  run(
+    "UPDATE characters SET location_id = 'meridian-general-hospital', energy = 40, food = 50, hospital_until = ? WHERE player_id = ?",
+    next,
+    playerId,
+  );
+  const eventId = recordEvent(playerId, "life.collapsed", { bill, relief, shortfall }, "world_simulation");
+  notify(
+    playerId,
+    "bills",
+    "Collapse",
+    `You collapsed. One day passed. Hospital bill ₦${bill.toLocaleString("en-NG")}; employer relief ₦${relief.toLocaleString("en-NG")}.`,
+    eventId,
+  );
+  const leaveLine = employment ? `, and ${leaveDays} days off work` : "";
+  return `You collapsed from empty energy. You wake in Meridian General Hospital one day later. Bill ₦${bill.toLocaleString("en-NG")}, relief ₦${relief.toLocaleString("en-NG")}${leaveLine}.`;
 }
 
 // ---------------------------------------------------------------------------

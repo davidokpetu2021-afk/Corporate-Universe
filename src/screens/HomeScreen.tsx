@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Collapse, Empty, Meter, PageHead } from "../components/Bits";
@@ -9,9 +8,7 @@ const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Go
 
 export default function HomeScreen() {
   const state = useGameState();
-  const { eat, sleep, busy, liveNow } = useGame();
-  const [hours, setHours] = useState(4);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { liveNow } = useGame();
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
   const nextEvents = state.calendar
@@ -22,18 +19,6 @@ export default function HomeScreen() {
   const news = state.posts.slice(0, 3);
   const hour = new Date(liveNow).getUTCHours();
   const firstName = state.character.preferred_name || state.character.first_name;
-
-  const doEat = async () => {
-    setNotice(null);
-    const message = await eat();
-    if (message) setNotice(message);
-  };
-
-  const doSleep = async (place: "home" | "hotel") => {
-    setNotice(null);
-    const message = await sleep(place, place === "home" ? hours : Math.max(hours, 8));
-    if (message) setNotice(message);
-  };
 
   return (
     <div className="page">
@@ -50,41 +35,15 @@ export default function HomeScreen() {
         <p style={{ fontWeight: 600, fontSize: 15.5 }}>{state.save.objective}</p>
         <Meter label="Energy" value={state.character.energy ?? 100} />
         <Meter label="Food" value={state.character.food ?? 100} tone="food" />
-        {notice ? <div className="banner good">{notice}</div> : null}
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-accent grow" to="/phone">
             Phone
           </Link>
-          <button className="btn grow" disabled={busy !== null} onClick={() => void doEat()}>
-            {busy === "eat" ? "Eating…" : "Eat (₦3,000)"}
-          </button>
+          <Link className="btn grow" to="/world/palm-heights">
+            Go home
+          </Link>
         </div>
       </Card>
-
-      <Collapse title="Sleep" summary={`Energy ${Math.round(state.character.energy ?? 100)}%`}>
-        <div className="col" style={{ gap: 8 }}>
-          <div className="row" style={{ gap: 8 }}>
-            <select
-              className="input"
-              value={hours}
-              onChange={(e) => setHours(Number(e.target.value))}
-              aria-label="Hours of sleep"
-            >
-              {[1, 2, 3, 4, 5].map((h) => (
-                <option key={h} value={h}>
-                  {h} hour{h === 1 ? "" : "s"}
-                </option>
-              ))}
-            </select>
-            <button className="btn grow" disabled={busy !== null} onClick={() => void doSleep("home")}>
-              {busy === "sleep" ? "Sleeping…" : "Sleep at home"}
-            </button>
-          </div>
-          <button className="btn btn-block" disabled={busy !== null} onClick={() => void doSleep("hotel")}>
-            {busy === "sleep" ? "Sleeping…" : "Sleep at a hotel (₦12,000)"}
-          </button>
-        </div>
-      </Collapse>
 
       <div className="stat-grid">
         <div className="stat">

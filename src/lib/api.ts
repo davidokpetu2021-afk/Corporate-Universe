@@ -1,4 +1,4 @@
-import type { GameConfig, GameState } from "../types";
+import type { GameConfig, GameState, MealOption } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -44,9 +44,11 @@ export const api = {
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
-  eat: () => request<{ message: string; state: GameState }>("/api/eat", { playerKey: getPlayerKey() }),
-  sleep: (place: "home" | "hotel", hours: number) =>
-    request<{ message: string; state: GameState }>("/api/sleep", { playerKey: getPlayerKey(), place, hours }),
+  meals: () => request<{ place: "home" | "restaurant" | "hotel"; meals: MealOption[] }>(`/api/meals?key=${encodeURIComponent(getPlayerKey())}`),
+  orderMeal: (mealId: string) =>
+    request<{ message: string; state: GameState }>("/api/meals", { playerKey: getPlayerKey(), mealId }),
+  sleep: (hours: number) =>
+    request<{ message: string; state: GameState }>("/api/sleep", { playerKey: getPlayerKey(), hours }),
   purchase: (businessId: string, category: string, quantity: number) =>
     request<{ message: string; state: GameState }>("/api/purchase", { playerKey: getPlayerKey(), businessId, category, quantity }),
   sendMessage: (npcId: string, body: string, channel: "phone" | "face_to_face" = "phone") =>

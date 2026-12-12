@@ -873,6 +873,29 @@ export const LOCATIONS: LocationDef[] = [
       { id: "library", name: "Library", detail: "Use the library." },
     ],
   },
+  // Hotels
+  {
+    id: "meridian-grand-hotel",
+    name: "Meridian Grand Hotel",
+    district: "Corporate",
+    districtId: "cbd",
+    blurb: "Business hotel with rooms, a restaurant and room service.",
+    actions: [
+      { id: "stay", name: "Book a room", detail: "Sleep in a hotel bed." },
+      { id: "dine", name: "Dine", detail: "Order from the hotel menu." },
+    ],
+  },
+  {
+    id: "lagoon-view-hotel",
+    name: "Lagoon View Hotel",
+    district: "Waterfront",
+    districtId: "waterfront-sports",
+    blurb: "Waterfront hotel with a restaurant and late room service.",
+    actions: [
+      { id: "stay", name: "Book a room", detail: "Sleep in a hotel bed." },
+      { id: "dine", name: "Dine", detail: "Order from the hotel menu." },
+    ],
+  },
   // Healthcare
   {
     id: "meridian-general-hospital",
@@ -1244,6 +1267,8 @@ function clockLabel(minutes: number): string {
 export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
   // The player's home never locks them out.
   "palm-heights": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "meridian-grand-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "lagoon-view-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "crown-district": { weekday: "08:00-18:00", weekend: "closed", holiday: "closed" },
   "vault-quarter": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
   "civic-square": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
@@ -2693,3 +2718,38 @@ export const EXTRA_NPCS: NpcSeed[] = EXTRA_SPECS.map((s) => ({
 for (const s of EXTRA_SPECS) {
   NPC_ROUTINES[s.id] = { kind: s.kind };
 }
+
+// Meals. Restaurants and hotels sell a fixed menu. Home cooking needs the
+// ingredients, and the shop stock decides what the shopping list can offer.
+export interface MealDef {
+  id: string;
+  name: string;
+  price: number;
+  ingredients: { category: string; quantity: number }[];
+}
+
+export const RESTAURANT_MEALS: MealDef[] = [
+  { id: "jollof-chicken", name: "Jollof rice and chicken", price: 6500, ingredients: [] },
+  { id: "beans-plantain", name: "Beans and plantain", price: 3500, ingredients: [] },
+  { id: "fried-rice-fish", name: "Fried rice and fish", price: 7200, ingredients: [] },
+  { id: "pepper-soup", name: "Pepper soup and bread", price: 4500, ingredients: [] },
+  { id: "chicken-chips", name: "Grilled chicken and chips", price: 8500, ingredients: [] },
+];
+
+export const HOTEL_MEALS: MealDef[] = [
+  { id: "hotel-breakfast", name: "Continental breakfast", price: 5000, ingredients: [] },
+  { id: "club-sandwich", name: "Club sandwich", price: 6500, ingredients: [] },
+  { id: "steak-dinner", name: "Steak dinner", price: 12500, ingredients: [] },
+  { id: "room-platter", name: "Room service platter", price: 9500, ingredients: [] },
+];
+
+export const HOME_RECIPES: MealDef[] = [
+  { id: "home-rice-stew", name: "Rice and stew", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
+  { id: "home-beans-plantain", name: "Beans and plantain", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "fresh produce", quantity: 1 }] },
+  { id: "home-noodles-egg", name: "Noodles and egg", price: 0, ingredients: [{ category: "food staples", quantity: 1 }, { category: "drinks", quantity: 1 }] },
+  { id: "home-yam-egg", name: "Yam and egg sauce", price: 0, ingredients: [{ category: "fresh produce", quantity: 1 }, { category: "meat and fish", quantity: 1 }] },
+  { id: "home-rice-beans", name: "Rice and beans", price: 0, ingredients: [{ category: "food staples", quantity: 2 }] },
+];
+
+export const HOTEL_IDS = ["meridian-grand-hotel", "lagoon-view-hotel"];
+export const HOTEL_FEE = 15000;

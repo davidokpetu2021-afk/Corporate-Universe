@@ -13,16 +13,29 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     title: "Energy and food",
     lines: [
       "Energy and food are the two body bars. Energy falls with work and travel. Food falls with time, work and travel.",
-      "Sleep brings energy back. Food adds a small amount of energy, about 5%, and fills the food bar by 25%.",
-      "A meal costs ₦3,000. If the food bar is empty or energy is low, work tasks score worse.",
+      "You can eat only at home, at a restaurant or in a hotel. Open the place to see the menu or the kitchen.",
+      "At home you cook from shop ingredients. The shopping list shows the shop, the price and the stock for the meal you pick.",
+      "A restaurant or a hotel sells meals from a menu with fixed prices.",
+      "Food adds a small amount of energy, about 4 to 6%. If the food bar is empty or energy is low, work tasks score worse.",
     ],
   },
   {
     title: "Sleep",
     lines: [
-      "Sleep at home is free. Set one to five hours. Home sleep brings energy up to 65% at most.",
-      "Sleep at a hotel for a flat ₦12,000. The hotel sleep runs up to eight hours and can fill the energy bar to 100%.",
+      "Sleep only works at home or in a hotel. Go into the building to use it.",
+      "Home sleep is free. Set one to five hours. Home sleep brings energy up to 65% at most.",
+      "A hotel room costs ₦15,000. Hotel sleep runs up to eight hours and can fill the energy bar to 100%.",
       "Sleep also uses a little food. Eat after a long sleep.",
+    ],
+  },
+  {
+    title: "Collapse",
+    lines: [
+      "If the energy bar reaches zero, the player collapses.",
+      "One day passes and the player wakes in Meridian General Hospital. The hospital bill is ₦120,000.",
+      "The employer pays half as welfare and relief. The other half comes from the wallet now, or from the next salary if the wallet cannot cover it.",
+      "No employer means no relief, and the unpaid part becomes a hospital debt.",
+      "The workplace gives two to four days of sick leave. Work tasks wait until the player returns.",
     ],
   },
   {
