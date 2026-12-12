@@ -5,6 +5,15 @@
 // government figures.
 
 export const SIM = {
+  /**
+   * Game minutes that pass per real minute. At 240, one game day takes six
+   * real minutes and one game month about three real hours.
+   */
+  timeScale: 240,
+  /** Most real minutes of progress granted after a long absence. */
+  offlineCapMinutes: 60,
+  /** Day of the month when a salary is paid. */
+  paydayDay: 25,
   /** Energy lost per hour of activity, in percentage points. */
   energyPerHour: {
     resting: 0.4,
@@ -99,6 +108,155 @@ export const SIM = {
   householdMin: 1,
   householdMax: 7,
 } as const;
+
+export interface BusinessCategory {
+  id: string;
+  label: string;
+  industry: string;
+  /** Simulated game fees in naira. These are not official government fees. */
+  registrationFee: number;
+  licenceFee: number;
+  minCapital: number;
+  documents: string[];
+}
+
+/**
+ * Business categories and their starting documents and simulated fees.
+ * The fees are game balance values, not official CAC or state charges.
+ */
+export const BUSINESS_CATEGORIES: BusinessCategory[] = [
+  {
+    id: "logistics",
+    label: "Logistics",
+    industry: "Logistics",
+    registrationFee: 75000,
+    licenceFee: 90000,
+    minCapital: 400000,
+    documents: ["CAC business name registration", "Tax Identification Number", "State haulage permit", "Goods-in-transit insurance"],
+  },
+  {
+    id: "transportation",
+    label: "Transportation",
+    industry: "Transportation",
+    registrationFee: 75000,
+    licenceFee: 120000,
+    minCapital: 500000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Vehicle registration", "State transport licence"],
+  },
+  {
+    id: "retail",
+    label: "Retail",
+    industry: "Retail",
+    registrationFee: 55000,
+    licenceFee: 25000,
+    minCapital: 150000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Local government trading permit", "Shop premises agreement"],
+  },
+  {
+    id: "food",
+    label: "Food and hospitality",
+    industry: "Hospitality",
+    registrationFee: 55000,
+    licenceFee: 60000,
+    minCapital: 250000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Food handling permit", "Premises health inspection certificate"],
+  },
+  {
+    id: "manufacturing",
+    label: "Manufacturing",
+    industry: "Manufacturing",
+    registrationFee: 100000,
+    licenceFee: 180000,
+    minCapital: 900000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Environmental impact approval", "Factory premises permit"],
+  },
+  {
+    id: "construction",
+    label: "Construction",
+    industry: "Construction",
+    registrationFee: 100000,
+    licenceFee: 200000,
+    minCapital: 1000000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Contractor registration", "Site safety certificate"],
+  },
+  {
+    id: "real-estate",
+    label: "Real estate",
+    industry: "Real estate",
+    registrationFee: 100000,
+    licenceFee: 150000,
+    minCapital: 1200000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Estate agent registration", "Title verification record"],
+  },
+  {
+    id: "technology",
+    label: "Technology",
+    industry: "Technology",
+    registrationFee: 75000,
+    licenceFee: 40000,
+    minCapital: 300000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Data protection registration"],
+  },
+  {
+    id: "agriculture",
+    label: "Agriculture",
+    industry: "Agriculture",
+    registrationFee: 55000,
+    licenceFee: 45000,
+    minCapital: 350000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Land use agreement", "State agriculture permit"],
+  },
+  {
+    id: "mining",
+    label: "Mining",
+    industry: "Mining",
+    registrationFee: 100000,
+    licenceFee: 400000,
+    minCapital: 2000000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Mineral title application", "Environmental impact approval", "Community consent record"],
+  },
+  {
+    id: "professional-services",
+    label: "Professional services",
+    industry: "Professional services",
+    registrationFee: 75000,
+    licenceFee: 55000,
+    minCapital: 250000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Professional body certificate"],
+  },
+  {
+    id: "trading",
+    label: "Trading",
+    industry: "Trading",
+    registrationFee: 55000,
+    licenceFee: 30000,
+    minCapital: 200000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Market association registration"],
+  },
+  {
+    id: "healthcare",
+    label: "Healthcare-related services",
+    industry: "Healthcare",
+    registrationFee: 100000,
+    licenceFee: 250000,
+    minCapital: 800000,
+    documents: ["CAC company incorporation", "Tax Identification Number", "Health facility registration", "Professional accreditation"],
+  },
+  {
+    id: "other",
+    label: "Other legal business",
+    industry: "Services",
+    registrationFee: 75000,
+    licenceFee: 50000,
+    minCapital: 250000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Local government trading permit"],
+  },
+];
+
+/** One business category by id, or undefined. */
+export function businessCategory(id: string): BusinessCategory | undefined {
+  return BUSINESS_CATEGORIES.find((category) => category.id === id);
+}
 
 export type EnergyState = (typeof SIM.energyStates)[number];
 

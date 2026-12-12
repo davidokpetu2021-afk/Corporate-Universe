@@ -42,6 +42,13 @@ interface GameContextValue {
   ) => Promise<string | null>;
   hireStaff: (department: string) => Promise<string | null>;
   startProject: (templateId: string) => Promise<string | null>;
+  registerBusiness: (input: {
+    categoryId: string;
+    name: string;
+    structure: string;
+    capital: number;
+    locationId: string;
+  }) => Promise<string | null>;
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
@@ -88,12 +95,13 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Keep one live 6x clock for the whole app. Single interval, single source.
   useEffect(() => {
     if (!state) return;
+    const scale = config?.timeScale ?? 6;
     const update = () =>
-      setLiveNow(new Date(Date.parse(state.save.now) + 6 * (Date.now() - syncedAt)).toISOString());
+      setLiveNow(new Date(Date.parse(state.save.now) + scale * (Date.now() - syncedAt)).toISOString());
     update();
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [state, syncedAt]);
+  }, [state, syncedAt, config?.timeScale]);
 
   // Periodically sync with the server so the clock and world events advance
   // even while the player is not actively doing something.
@@ -622,6 +630,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const registerBusiness = useCallback(
+    async (input: { categoryId: string; name: string; structure: string; capital: number; locationId: string }) => {
+      setBusy("business");
+      setError(null);
+      try {
+        const result = await api.registerBusiness(input);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The registration did not go through.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
   const startNewGame = useCallback(async () => {
     resetPlayerKey();
     setState(null);
@@ -663,6 +689,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeTask,
       hireStaff,
       startProject,
+      registerBusiness,
       createPost,
       toggleLike,
       markRead,
@@ -709,6 +736,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeTask,
       hireStaff,
       startProject,
+      registerBusiness,
       createPost,
       toggleLike,
       markRead,

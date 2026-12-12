@@ -1,10 +1,29 @@
-import { useGameState } from "../state/GameContext";
+import { useState } from "react";
+import { useGame, useGameState } from "../state/GameContext";
 import { Card, Collapse, Empty, PageHead } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
 
 export default function FinanceScreen() {
   const state = useGameState();
+  const { transfer, busy, error } = useGame();
   const total = state.accounts.reduce((sum, a) => sum + a.balance, 0);
+  const personal = state.accounts.find((a) => a.kind === "personal");
+  const business = state.accounts.find((a) => a.kind === "company");
+  const [fromId, setFromId] = useState(personal?.id ?? "");
+  const [toId, setToId] = useState(business?.id ?? "");
+  const [amount, setAmount] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const move = async () => {
+    const value = Number(amount);
+    if (!value || busy) return;
+    setNotice(null);
+    const message = await transfer(fromId, toId, value);
+    if (message) {
+      setNotice(message);
+      setAmount("");
+    }
+  };
 
   return (
     <div className="page">
@@ -33,6 +52,38 @@ export default function FinanceScreen() {
         </div>
       </Collapse>
 
+      {state.payroll ? (
+        <Collapse
+          title="Payroll"
+          summary={`${naira(state.payroll.net)} on ${shortDate(state.payroll.payday)}`}
+          defaultOpen
+        >
+          <div className="row between small">
+            <span className="muted">Job</span>
+            <span>
+              {state.payroll.role}
+              {state.payroll.company ? ` · ${state.payroll.company}` : ""}
+            </span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Next payday</span>
+            <span className="mono">{shortDate(state.payroll.payday)}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Gross salary</span>
+            <span className="mono">{naira(state.payroll.gross)}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Deductions</span>
+            <span className="mono amount-neg">{naira(state.payroll.deduction)}</span>
+          </div>
+          <div className="row between small">
+            <span className="muted">Net to wallet</span>
+            <span className="mono">{naira(state.payroll.net)}</span>
+          </div>
+        </Collapse>
+      ) : null}
+
       <Collapse title="Accounts" summary={`${state.accounts.length}`}>
         {state.accounts.map((a) => (
           <Card key={a.id} className="flat">
@@ -49,6 +100,37 @@ export default function FinanceScreen() {
             </div>
           </Card>
         ))}
+      </Collapse>
+
+      <Collapse title="Move money" summary="Wallet to business account">
+        {state.accounts.length < 2 ? (
+          <Empty>Register a business to get a business account.</Empty>
+        ) : (
+          <div className="col" style={{ gap: 8 }}>
+            <select className="input" value={fromId} onChange={(e) => setFromId(e.target.value)}>
+              {state.accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+            <select className="input" value={toId} onChange={(e) => setToId(e.target.value)}>
+              {state.accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+            <input
+              className="input"
+              type="number"
+              placeholder="Amount"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+            {error ? <div className="banner bad">{error}</div> : null}
+            {notice ? <div className="banner good">{notice}</div> : null}
+            <button className="btn btn-accent btn-block" disabled={busy !== null || !amount} onClick={() => void move()}>
+              {busy === "transfer" ? "Moving…" : "Transfer"}
+            </button>
+          </div>
+        )}
       </Collapse>
 
       <Collapse title="Statement" summary={`${state.transactions.length} entries`}>

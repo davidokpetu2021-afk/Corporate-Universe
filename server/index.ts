@@ -20,6 +20,7 @@ import {
   createPlayerPost,
   getState,
   hireCompanyStaff,
+  registerBusiness,
   listProjectTemplates,
   requirePlayer,
   respondToOffer,
@@ -78,6 +79,7 @@ import {
   PROPERTY_CATALOGUE,
 } from "./world.ts";
 import { PUBLIC_HOLIDAYS } from "./domain.ts";
+import { BUSINESS_CATEGORIES, SIM } from "./sim.ts";
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -116,6 +118,9 @@ app.get("/api/config", (_req, res) => {
     businesses: BUSINESSES,
     gateways: GATEWAYS,
     transportRoutes: TRANSPORT_ROUTES,
+    businessCategories: BUSINESS_CATEGORIES,
+    timeScale: SIM.timeScale,
+    paydayDay: SIM.paydayDay,
     projectTemplates: listProjectTemplates(),
     properties: PROPERTY_CATALOGUE,
     locationHours: LOCATION_HOURS,
@@ -354,6 +359,18 @@ app.post("/api/tasks/:id/complete", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = completeWorkTask(player.id as string, req.params.id, req.body?.approach);
   res.json(result);
+});
+
+app.post("/api/company/register", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = registerBusiness(player.id as string, {
+    categoryId: req.body?.categoryId,
+    name: req.body?.name,
+    structure: req.body?.structure,
+    capital: req.body?.capital,
+    locationId: req.body?.locationId,
+  });
+  res.status(201).json(result);
 });
 
 app.post("/api/company/hire", (req, res) => {

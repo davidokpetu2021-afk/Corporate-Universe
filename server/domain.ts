@@ -38,6 +38,7 @@ import {
   HOTEL_FEE,
   HOTEL_IDS,
   HOTEL_MEALS,
+  RESIDENTIAL_LOCATION_IDS,
   RESTAURANT_MEALS,
   type MealDef,
   LOCATIONS,
@@ -61,6 +62,7 @@ import {
   pathById,
   type AttributeKey,
 } from "./world.ts";
+import { SIM, businessCategory } from "./sim.ts";
 
 const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
 
@@ -845,9 +847,9 @@ export function tickPlayerTime(playerId: string): void {
     run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
     return;
   }
-  // Cap to 4 real hours to avoid huge jumps after inactivity.
-  const capped = Math.min(realElapsed, 4 * 3600 * 1000);
-  const gameElapsed = capped * 6;
+  // Cap the gap after a long absence, then run the clock at the set rate.
+  const capped = Math.min(realElapsed, SIM.offlineCapMinutes * 60 * 1000);
+  const gameElapsed = capped * SIM.timeScale;
   const oldNowMs = Date.parse(String(save.now));
   const newNowMs = oldNowMs + gameElapsed;
 
@@ -882,7 +884,11 @@ export function tickPlayerTime(playerId: string): void {
   if (employment && hour >= 8 && hour < 18 && openTaskCount(playerId) < 5 && Math.random() < 0.45) {
     createWorkTask(playerId, employment, finalIso, 1);
   }
+
+  // Energy and food move with the same clock.
+  drainEnergy(playerId, oldNowMs, newNowMs);
   });
+  collapseFromExhaustion(playerId, String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso()));
   // NPC-initiated messages (fire and forget; only close/familiar contacts).
   const save2 = one("SELECT now FROM saves WHERE player_id = ?", playerId);
   if (save2) {
@@ -2577,6 +2583,126 @@ function releaseIfServed(playerId: string, now: string): void {
   );
 }
 
+/** Milliseconds of the next payday at or after the given moment. */
+function nextPaydayMs(fromMs: number): number {
+  const d = new Date(fromMs);
+  let y = d.getUTCFullYear();
+  let m = d.getUTCMonth();
+  if (d.getUTCDate() > SIM.paydayDay) m += 1;
+  const pay = Date.UTC(y, m, SIM.paydayDay, 9, 0, 0);
+  if (pay > fromMs) return pay;
+  return Date.UTC(y, m + 1, SIM.paydayDay, 9, 0, 0);
+}
+
+/** Pay one monthly salary, once per month. Returns the net amount paid. */
+function paySalaryPeriod(playerId: string, employment: Row, period: string): number {
+  const reference = `sal-${period}`;
+  const existing = one("SELECT id FROM transactions WHERE player_id = ? AND reference = ?", playerId, reference);
+  if (existing) return 0;
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personal) return 0;
+  const gross = Number(employment.salary);
+  const deduction = Math.max(0, Math.min(gross, Number(employment.salary_deduction ?? 0)));
+  const net = gross - deduction;
+  const when = `${period}-${String(SIM.paydayDay).padStart(2, "0")}T09:00:00.000Z`;
+  postTransaction({
+    playerId,
+    accountId: personal.id as string,
+    amount: net,
+    type: "salary",
+    description: `Salary - ${String(employment.role)} (${period})`,
+    reference,
+    timestamp: when,
+    idempotencyKey: `salary-${playerId}-${period}`,
+  });
+  if (deduction > 0) {
+    run("UPDATE employments SET salary_deduction = 0 WHERE id = ?", employment.id);
+    notify(
+      playerId,
+      "bank",
+      "Salary received",
+      `₦${net.toLocaleString("en-NG")} after a ₦${deduction.toLocaleString("en-NG")} hospital deduction.`,
+      null,
+    );
+  } else {
+    notify(playerId, "bank", "Salary received", `₦${net.toLocaleString("en-NG")} from your employer.`, null);
+  }
+  return net;
+}
+
+/**
+ * Pay every payday that has passed since the job started and is still unpaid.
+ * The wallet receives the salary even if the clock skipped the payday itself.
+ */
+export function settleSalary(playerId: string, nowText: string): number {
+  const employment = activeEmployment(playerId);
+  if (!employment) return 0;
+  const nowMs = Date.parse(nowText);
+  const startMs = Date.parse(String(employment.start_date));
+  if (!Number.isFinite(nowMs) || !Number.isFinite(startMs)) return 0;
+  const startDate = new Date(startMs);
+  let y = startDate.getUTCFullYear();
+  let m = startDate.getUTCMonth();
+  if (startDate.getUTCDate() > SIM.paydayDay) m += 1;
+  let paid = 0;
+  for (let guard = 0; guard < 600; guard += 1) {
+    const payMs = Date.UTC(y, m, SIM.paydayDay, 9, 0, 0);
+    if (payMs > nowMs) break;
+    if (payMs >= startMs) paid += paySalaryPeriod(playerId, employment, new Date(payMs).toISOString().slice(0, 7));
+    m += 1;
+    if (m > 11) {
+      m = 0;
+      y += 1;
+    }
+  }
+  return paid;
+}
+
+/**
+ * Energy and food change with the shared clock. A night at home or in a hotel
+ * restores energy. Energy only reaches zero when the player really never rests.
+ */
+function drainEnergy(playerId: string, fromMs: number, toMs: number) {
+  const character = one("SELECT location_id, energy, food FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  const hours = (toMs - fromMs) / 3600000;
+  if (!Number.isFinite(hours) || hours <= 0) return;
+  const employment = activeEmployment(playerId);
+  const workplace = employment
+    ? (one("SELECT headquarters FROM companies WHERE id = ?", employment.company_id)?.headquarters as string | undefined)
+    : undefined;
+  const locationId = String(character.location_id ?? "");
+  const restPlace = RESIDENTIAL_LOCATION_IDS.includes(locationId) || HOTEL_IDS.includes(locationId);
+  let energy = Number(character.energy ?? 100);
+  let food = Number(character.food ?? 100);
+  const foodFactor = food <= 5 ? 1.6 : food < 20 ? 1.3 : food < 50 ? 1.1 : 1;
+  const stepMs = 3600000;
+  let cursor = fromMs;
+  for (let guard = 0; guard < 2000 && cursor < toMs; guard += 1) {
+    const next = Math.min(toMs, cursor + stepMs);
+    const span = (next - cursor) / stepMs;
+    const hour = new Date(cursor).getUTCHours();
+    const night = hour >= 23 || hour < 6;
+    if (restPlace && night) {
+      energy = Math.min(100, energy + 13 * span);
+      food = Math.max(0, food - span);
+    } else {
+      let rate: number = SIM.energyPerHour.walking;
+      if (restPlace) rate = SIM.energyPerHour.chores;
+      else if (workplace && locationId === workplace && hour >= 8 && hour < 18) rate = SIM.energyPerHour.office;
+      energy = Math.max(0, energy - rate * span * foodFactor);
+      food = Math.max(0, food - 1.5 * span);
+    }
+    cursor = next;
+  }
+  run(
+    "UPDATE characters SET energy = ?, food = ? WHERE player_id = ?",
+    Math.round(energy),
+    Math.round(food),
+    playerId,
+  );
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
@@ -2760,6 +2886,20 @@ export function getState(playerId: string) {
   // Jail may have started in this very call, so read the row again.
   const jailRow = one("SELECT jail_until, jail_reason FROM characters WHERE player_id = ?", playerId) ?? character;
   const jail = jailStatus(jailRow, nowText);
+  const payroll = (() => {
+    const status = String(employment?.status ?? "");
+    if (!employment || (status !== "active" && status !== "probation")) return null;
+    const gross = Number(employment.salary);
+    const deduction = Math.max(0, Math.min(gross, Number(employment.salary_deduction ?? 0)));
+    return {
+      payday: new Date(nextPaydayMs(Date.parse(nowText))).toISOString(),
+      gross,
+      deduction,
+      net: gross - deduction,
+      company: (employment.company_name as string) ?? null,
+      role: String(employment.role ?? ""),
+    };
+  })();
 
   return {
     player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
@@ -2774,6 +2914,7 @@ export function getState(playerId: string) {
     character: { ...character, rank: myRank, age: characterAge(character, save.now as string) },
     accounts,
     employment,
+    payroll,
     companies,
     relationships,
     transactions,
@@ -3269,6 +3410,125 @@ function syncCompanyCash(playerId: string, companyId: string, accountId: string)
   run("UPDATE companies SET cash = ? WHERE id = ?", ledgerBalance(playerId, accountId), companyId);
 }
 
+/**
+ * Register a business. The player pays simulated registration and licence fees
+ * plus the opening capital. This creates the company and its own account so the
+ * player can fund it from the wallet, and pays its staff from that account.
+ */
+export function registerBusiness(
+  playerId: string,
+  input: { categoryId?: unknown; name?: unknown; structure?: unknown; capital?: unknown; locationId?: unknown },
+) {
+  tickPlayerTime(playerId);
+  const category = businessCategory(typeof input.categoryId === "string" ? input.categoryId : "");
+  if (!category) throw new GameError("Choose a business category.");
+  const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g, " ") : "";
+  if (name.length < 3 || name.length > 40) throw new GameError("Enter a business name of 3 to 40 characters.");
+  const structure = typeof input.structure === "string" ? input.structure : "limited_company";
+  if (structure !== "business_name" && structure !== "limited_company") {
+    throw new GameError("Choose a business structure.");
+  }
+  const locationId = typeof input.locationId === "string" ? input.locationId : "market-row";
+  if (!LOCATIONS.some((l) => l.id === locationId)) {
+    throw new GameError("Choose a registered address from the city map.");
+  }
+  const capital = Math.round(Number(input.capital));
+  if (!Number.isFinite(capital) || capital < category.minCapital) {
+    throw new GameError(
+      `Initial capital must be at least \u20a6${category.minCapital.toLocaleString("en-NG")}.`,
+    );
+  }
+  if (one("SELECT id FROM companies WHERE player_owned = 1")) {
+    throw new GameError("You already own a registered business.");
+  }
+  const fees = category.registrationFee + category.licenceFee;
+  const total = fees + capital;
+  const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!wallet) throw new GameError("No personal wallet.", 500);
+  const balance = ledgerBalance(playerId, wallet.id as string);
+  if (balance < total) {
+    throw new GameError(
+      `You need \u20a6${total.toLocaleString("en-NG")} for fees and capital. Your wallet has \u20a6${Math.round(balance).toLocaleString("en-NG")}.`,
+    );
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const companyId = `co-player-${playerId.slice(0, 8)}`;
+  run(
+    `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned)
+     VALUES (?, ?, ?, 'active', ?, ?, 0, 40, ?, ?, 1, 1)`,
+    companyId,
+    name,
+    category.industry,
+    capital,
+    capital,
+    locationId,
+    new Date(now).getUTCFullYear(),
+  );
+  seedCompanyDepartments(companyId, 1);
+  const accountId = randomUUID();
+  run(
+    `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
+     VALUES (?, ?, ?, 'company', 'NGN', 0, ?)`,
+    accountId,
+    playerId,
+    `${name} - operating account`,
+    accountNumberFor(accountId),
+  );
+  const feeRef = `biz-fee-${randomUUID().slice(0, 8)}`;
+  postTransaction({
+    playerId,
+    accountId: wallet.id as string,
+    amount: -fees,
+    type: "business_registration",
+    description: `Registration and licence fees - ${name}`,
+    reference: feeRef,
+    timestamp: now,
+  });
+  postTransaction({
+    playerId,
+    accountId: wallet.id as string,
+    amount: -capital,
+    type: "capital_contribution",
+    description: `Capital contribution - ${name}`,
+    reference: `${feeRef}-cap`,
+    timestamp: now,
+  });
+  postTransaction({
+    playerId,
+    accountId,
+    amount: capital,
+    type: "capital_contribution",
+    description: "Founder capital contribution",
+    reference: `${feeRef}-cap-in`,
+    timestamp: now,
+  });
+  run(
+    `INSERT INTO shareholdings (id, company_id, shareholder_id, share_class, quantity, pct, voting_rights)
+     VALUES (?, ?, ?, 'ordinary', 1000, 100, 100)`,
+    randomUUID(),
+    companyId,
+    playerId,
+  );
+  const eventId = recordEvent(
+    playerId,
+    "company.registered",
+    { companyId, category: category.id, fees, capital },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "business",
+    `${name} registered`,
+    `Category: ${category.label}. Fees \u20a6${fees.toLocaleString("en-NG")} (simulated). Capital \u20a6${capital.toLocaleString("en-NG")} in the business account. Documents: ${category.documents.join("; ")}.`,
+    eventId,
+  );
+  return {
+    message: `${name} is registered. \u20a6${capital.toLocaleString("en-NG")} is in the business account. Fees paid: \u20a6${fees.toLocaleString("en-NG")}.`,
+    state: getState(playerId),
+  };
+}
+
 const PROJECT_TEMPLATES: Record<string, { name: string; department: string; cost: number; days: number; payout: number }> = {
   "local-delivery": { name: "Local delivery contract", department: "Operations", cost: 120000, days: 7, payout: 210000 },
   "retail-pilot": { name: "Retail supply pilot", department: "Sales", cost: 250000, days: 14, payout: 470000 },
@@ -3560,47 +3820,9 @@ function processDay(playerId: string, now: string, i: number) {
   if (dayOfMonth === 1) seedMonthlyBills(playerId, now);
   markLateBills(playerId, now);
 
-  if (employment && personalAccount && dayOfMonth === 25) {
-    // A hospital shortfall comes out of this salary before it reaches the wallet.
-    const deduction = Math.min(Number(employment.salary), Number(employment.salary_deduction ?? 0));
-    const netSalary = Number(employment.salary) - deduction;
-    postTransaction({
-      playerId,
-      accountId: personalAccount.id as string,
-      amount: netSalary,
-      type: "salary",
-      description: `Salary - ${employment.role}`,
-      reference: `sal-${now.slice(0, 10)}`,
-      timestamp: now,
-      idempotencyKey: `salary-${playerId}-${now.slice(0, 7)}`,
-    });
-    if (deduction > 0) {
-      run("UPDATE employments SET salary_deduction = 0 WHERE id = ?", employment.id);
-      notify(
-        playerId,
-        "bank",
-        "Salary received",
-        `₦${netSalary.toLocaleString("en-NG")} after a ₦${deduction.toLocaleString("en-NG")} hospital deduction.`,
-        null,
-      );
-    } else {
-      notify(playerId, "bank", "Salary received", `₦${netSalary.toLocaleString("en-NG")} from your employer.`, null);
-    }
-    // Schedule the next salary day so it shows in the calendar, if not already scheduled.
-    const nextSalaryDate = nextMonthSameDay(now, 25);
-    const salaryTitle = `Salary day - ${employment.role}`;
-    if (!calendarEventExists(playerId, salaryTitle, nextSalaryDate)) {
-      run(
-        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
-         VALUES (?, ?, 'payment', ?, ?, ?, ?, NULL, 'scheduled')`,
-        randomUUID(),
-        playerId,
-        salaryTitle,
-        `Monthly salary of ₦${Number(employment.salary).toLocaleString("en-NG")} is paid on the 25th.`,
-        nextSalaryDate,
-        nextSalaryDate,
-      );
-    }
+  if (employment && personalAccount) {
+    // Pay every payday that has passed, including any day the wall clock skipped.
+    settleSalary(playerId, now);
   }
 
   seedMonthlyBills(playerId, now);
@@ -3843,8 +4065,11 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
 
   let now = save.now as string;
   for (let i = 0; i < requested; i++) {
+    const before = Date.parse(now);
     now = addDays(now, 1);
     processDay(playerId, now, i);
+    // A skipped day still costs energy and food.
+    drainEnergy(playerId, before, Date.parse(now));
   }
 
   markMissedTasks(playerId, now);

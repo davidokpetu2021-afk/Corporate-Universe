@@ -293,6 +293,9 @@ export interface GameConfig {
   corporateLocations?: CorporateLocationDef[];
   parks?: PublicSpaceDef[];
   businesses?: BusinessDef[];
+  businessCategories?: BusinessCategoryDef[];
+  timeScale?: number;
+  paydayDay?: number;
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
   projectTemplates?: ProjectTemplate[];
@@ -758,7 +761,27 @@ export interface MealOption {
   shoppingList: ShoppingLine[];
 }
 
+export interface BusinessCategoryDef {
+  id: string;
+  label: string;
+  industry: string;
+  registrationFee: number;
+  licenceFee: number;
+  minCapital: number;
+  documents: string[];
+}
+
+export interface PayrollInfo {
+  payday: string;
+  gross: number;
+  deduction: number;
+  net: number;
+  company: string | null;
+  role: string;
+}
+
 export interface GameState {
+  payroll?: PayrollInfo | null;
   player: Player;
   save: SaveInfo;
   character: Character;

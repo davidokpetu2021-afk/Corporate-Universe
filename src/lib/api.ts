@@ -97,6 +97,17 @@ export const api = {
       playerKey: getPlayerKey(),
       department,
     }),
+  registerBusiness: (input: {
+    categoryId: string;
+    name: string;
+    structure: string;
+    capital: number;
+    locationId: string;
+  }) =>
+    request<{ message: string; state: GameState }>("/api/company/register", {
+      playerKey: getPlayerKey(),
+      ...input,
+    }),
   startProject: (templateId: string) =>
     request<{ message: string; state: GameState }>("/api/company/projects", {
       playerKey: getPlayerKey(),
