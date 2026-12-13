@@ -63,11 +63,13 @@ import {
   type AttributeKey,
 } from "./world.ts";
 import { SIM, businessCategory } from "./sim.ts";
-import { setGameHooks } from "./hooks.ts";
+import { setGameHooks, type NotificationExtra } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
 import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
+import { businessOverview, runBusinessCycle, startBusiness } from "./business.ts";
+import { boardroomOverview, ensureBoardMeetings } from "./boardroom.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
   advanceFamily,
@@ -80,6 +82,7 @@ import {
   payMedicalBill,
   settleMedicalBills,
   childBills,
+  schoolBills,
 } from "./family.ts";
 import {
   advanceLifeCycle,
@@ -1017,17 +1020,29 @@ export function postTransaction(input: {
   return id;
 }
 
-export function notify(playerId: string, app: string, title: string, body: string, eventId: string | null = null) {
+export function notify(
+  playerId: string,
+  app: string,
+  title: string,
+  body: string,
+  eventId: string | null = null,
+  extra?: NotificationExtra,
+) {
   const id = randomUUID();
   run(
-    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
     id,
     playerId,
     app,
     title,
     body,
     eventId,
+    nowIso(),
+    extra?.sender ?? null,
+    extra?.attachment ? JSON.stringify(extra.attachment) : null,
+    extra?.action ?? null,
+    extra?.priority ?? "normal",
     nowIso(),
   );
   return id;
@@ -2500,7 +2515,7 @@ function seedMonthlyBills(playerId: string, now: string): number {
     inserted += 1;
   }
   // Rent, mortgage, estate charges and child costs belong to this home only.
-  const extra = [...homeBills(playerId, period), ...childBills(playerId, period, now)];
+  const extra = [...homeBills(playerId, period), ...childBills(playerId, period, now), ...schoolBills(playerId, period, now)];
   for (const b of extra) {
     if (b.amount <= 0) continue;
     const exists = one("SELECT id FROM player_bills WHERE player_id = ? AND kind = ? AND period = ?", playerId, b.kind, period);
@@ -2526,6 +2541,7 @@ function seedMonthlyBills(playerId: string, now: string): number {
       `Bills for ${period}`,
       "Rent, utilities, estate charges and child costs are due this month. Pay them in the Bills app.",
       null,
+      { sender: "Billing", action: "/phone/bills", priority: "high" },
     );
   }
   return inserted;
@@ -2551,6 +2567,7 @@ function markLateBills(playerId: string, now: string): void {
       `${bill.title} is late`,
       `${bill.provider} added a 5% late fee. You now owe ${loanMoney(amount)}.`,
       null,
+      { sender: String(bill.provider), action: "/phone/bills", priority: "high" },
     );
   }
 }
@@ -2581,7 +2598,10 @@ export function payBill(playerId: string, billId: unknown) {
     idempotencyKey: `bill-${bill.id}`,
   });
   run("UPDATE player_bills SET status = 'paid', paid_at = ? WHERE id = ?", now, billId);
-  notify(playerId, "bills", `${bill.title} paid`, `${loanMoney(amount)} paid to ${bill.provider}.`, null);
+  notify(playerId, "bills", `${bill.title} paid`, `${loanMoney(amount)} paid to ${bill.provider}.`, null, {
+    sender: String(bill.provider),
+    action: "/phone/bills",
+  });
   return { message: `${bill.title} paid. ${loanMoney(amount)} left your wallet.`, state: getState(playerId) };
 }
 
@@ -2712,9 +2732,14 @@ function paySalaryPeriod(playerId: string, employment: Row, period: string): num
       "Salary received",
       `₦${net.toLocaleString("en-NG")} after a ₦${deduction.toLocaleString("en-NG")} hospital deduction.`,
       null,
+      { sender: "Payroll", action: "/phone/bank", priority: "high" },
     );
   } else {
-    notify(playerId, "bank", "Salary received", `₦${net.toLocaleString("en-NG")} from your employer.`, null);
+    notify(playerId, "bank", "Salary received", `₦${net.toLocaleString("en-NG")} from your employer.`, null, {
+      sender: "Payroll",
+      action: "/phone/bank",
+      priority: "high",
+    });
   }
   return net;
 }
@@ -2802,6 +2827,32 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
     Math.round(hydration),
     playerId,
   );
+}
+
+function defaultNotificationAction(app: string): string {
+  switch (app) {
+    case "mail":
+      return "/phone/mail";
+    case "linkedwork":
+      return "/phone/linkedwork";
+    case "business":
+      return "/business";
+    case "calendar":
+      return "/career";
+    case "bank":
+      return "/phone/bank";
+    case "bills":
+      return "/phone/bills";
+    case "newswire":
+      return "/phone/newswire";
+    case "hospital":
+    case "family":
+      return "/life";
+    case "world":
+      return "/world";
+    default:
+      return "/notifications";
+  }
 }
 
 export function getState(playerId: string) {
@@ -2958,6 +3009,10 @@ export function getState(playerId: string) {
   );
   // Work that waited on a manager settles as soon as its decision time passes.
   resolveWorkSubmissions(playerId, String(save.now));
+  // Trading months close, and a business reaches the market when its premises
+  // and licences are ready. Both run on the one game clock.
+  runBusinessCycle(playerId, String(save.now));
+  ensureBoardMeetings(playerId);
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
      ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'submitted' THEN 1 ELSE 2 END, due_at ASC LIMIT 30`,
@@ -3067,7 +3122,21 @@ export function getState(playerId: string) {
     relationships,
     transactions,
     calendar: events,
-    notifications,
+    notifications: notifications.map((row) => {
+      let attachment: { label: string; kind: string; ref: string } | null = null;
+      if (row.attachment) {
+        try {
+          attachment = JSON.parse(String(row.attachment));
+        } catch {
+          attachment = null;
+        }
+      }
+      return {
+        ...row,
+        attachment,
+        action: (row.action as string) ?? defaultNotificationAction(String(row.app)),
+      };
+    }),
     posts,
     vacancies,
     applications,
@@ -3090,6 +3159,8 @@ export function getState(playerId: string) {
     portfolioValue,
     skills,
     jail,
+    business: businessOverview(playerId),
+    boardroom: boardroomOverview(playerId),
     population: populationSummary(save.now as string),
     gym: gymOverview(playerId),
     adoption: adoptionOverview(playerId),
@@ -3357,7 +3428,11 @@ function applySalaryFine(playerId: string, percent: number, reason: string, when
       reference: `fine-${randomUUID().slice(0, 8)}`,
       timestamp: when,
     });
-    notify(playerId, "bank", "Salary deduction", `₦${fine.toLocaleString("en-NG")} deducted: ${reason}.`, null);
+    notify(playerId, "bank", "Salary deduction", `₦${fine.toLocaleString("en-NG")} deducted: ${reason}.`, null, {
+      sender: "Payroll",
+      action: "/phone/bank",
+      priority: "high",
+    });
   } catch {
     // The fine must not stop the action that triggered it.
   }
@@ -3399,6 +3474,14 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     route.authority,
     JSON.stringify(workflow),
     approver ? approver.id : null,
+  );
+  notify(
+    playerId,
+    "calendar",
+    `New task - ${template.title}`,
+    `${template.detail} Due ${String(addDays(now, dueInDays)).slice(0, 10)}. Open Career to start it.`,
+    null,
+    { sender: approver ? String(approver.name) : "Your manager", action: "/career" },
   );
   return id;
 }
@@ -3450,6 +3533,7 @@ function markMissedTasks(playerId: string, now: string) {
       `Deadline missed - ${task.title}`,
       "The task went past its due date. Your performance score moved down.",
       eventId,
+      { sender: "Your manager", action: "/career", priority: "high" },
     );
   }
 }
@@ -3703,6 +3787,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     `Submitted - ${task.title}`,
     `${who} has your work. The decision is due around ${decisionAt.slice(11, 16)}.`,
     eventId,
+    { sender: who, action: "/career" },
   );
   advanceTaskClock();
   return {
@@ -3798,6 +3883,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `Approved - ${task.title}`,
         `${who} signed off your work. Score ${score}.${bonus ? ` Spot bonus ₦${bonus.toLocaleString("en-NG")}.` : ""}`,
         eventId,
+        { sender: who, action: "/career", priority: "high" },
       );
     } else if (outcome === "rework") {
       const difficulty = Math.min(5, Number(task.difficulty) + 1);
@@ -3826,6 +3912,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `Rework needed - ${task.title}`,
         `${who} sent the work back. Fix it and submit it again.`,
         eventId,
+        { sender: who, action: "/career", priority: "high" },
       );
     } else {
       run(
@@ -3855,6 +3942,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `Rejected - ${task.title}`,
         `${who} rejected the work. Warning ${warnings} of 3 on your record.${warnings >= 3 ? " A disciplinary note is now on file." : ""}`,
         eventId,
+        { sender: who, action: "/career", priority: "high" },
       );
     }
   }
@@ -4005,123 +4093,11 @@ function syncCompanyCash(playerId: string, companyId: string, accountId: string)
  */
 export function registerBusiness(
   playerId: string,
-  input: { categoryId?: unknown; name?: unknown; structure?: unknown; capital?: unknown; locationId?: unknown },
+  input: { categoryId?: unknown; name?: unknown; structure?: unknown; capital?: unknown; locationId?: unknown; operatingLocationId?: unknown; ownership?: unknown },
 ) {
   tickPlayerTime(playerId);
-  const category = businessCategory(typeof input.categoryId === "string" ? input.categoryId : "");
-  if (!category) throw new GameError("Choose a business category.");
-  const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g, " ") : "";
-  if (name.length < 3 || name.length > 40) throw new GameError("Enter a business name of 3 to 40 characters.");
-  const structure = typeof input.structure === "string" ? input.structure : "limited_company";
-  if (structure !== "business_name" && structure !== "limited_company") {
-    throw new GameError("Choose a business structure.");
-  }
-  const locationId = typeof input.locationId === "string" ? input.locationId : "market-row";
-  if (!LOCATIONS.some((l) => l.id === locationId)) {
-    throw new GameError("Choose a registered address from the city map.");
-  }
-  const capital = Math.round(Number(input.capital));
-  if (!Number.isFinite(capital) || capital < category.minCapital) {
-    throw new GameError(
-      `Initial capital must be at least \u20a6${category.minCapital.toLocaleString("en-NG")}.`,
-    );
-  }
-  // One business per player: check this player's own shareholding, not the
-  // first player-owned company in the database.
-  if (
-    one(
-      "SELECT id FROM shareholdings WHERE shareholder_id = ? AND company_id IN (SELECT id FROM companies WHERE player_owned = 1)",
-      playerId,
-    )
-  ) {
-    throw new GameError("You already own a registered business.");
-  }
-  const fees = category.registrationFee + category.licenceFee;
-  const total = fees + capital;
-  const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
-  if (!wallet) throw new GameError("No personal wallet.", 500);
-  const balance = ledgerBalance(playerId, wallet.id as string);
-  if (balance < total) {
-    throw new GameError(
-      `You need \u20a6${total.toLocaleString("en-NG")} for fees and capital. Your wallet has \u20a6${Math.round(balance).toLocaleString("en-NG")}.`,
-    );
-  }
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const now = String(save.now);
-  const companyId = `co-player-${playerId.slice(0, 8)}`;
-  run(
-    `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned)
-     VALUES (?, ?, ?, 'active', ?, ?, 0, 40, ?, ?, 1, 1)`,
-    companyId,
-    name,
-    category.industry,
-    capital,
-    capital,
-    locationId,
-    new Date(now).getUTCFullYear(),
-  );
-  seedCompanyDepartments(companyId, 1);
-  const accountId = randomUUID();
-  run(
-    `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
-     VALUES (?, ?, ?, 'company', 'NGN', 0, ?)`,
-    accountId,
-    playerId,
-    `${name} - operating account`,
-    accountNumberFor(accountId),
-  );
-  const feeRef = `biz-fee-${randomUUID().slice(0, 8)}`;
-  postTransaction({
-    playerId,
-    accountId: wallet.id as string,
-    amount: -fees,
-    type: "business_registration",
-    description: `Registration and licence fees - ${name}`,
-    reference: feeRef,
-    timestamp: now,
-  });
-  postTransaction({
-    playerId,
-    accountId: wallet.id as string,
-    amount: -capital,
-    type: "capital_contribution",
-    description: `Capital contribution - ${name}`,
-    reference: `${feeRef}-cap`,
-    timestamp: now,
-  });
-  postTransaction({
-    playerId,
-    accountId,
-    amount: capital,
-    type: "capital_contribution",
-    description: "Founder capital contribution",
-    reference: `${feeRef}-cap-in`,
-    timestamp: now,
-  });
-  run(
-    `INSERT INTO shareholdings (id, company_id, shareholder_id, share_class, quantity, pct, voting_rights)
-     VALUES (?, ?, ?, 'ordinary', 1000, 100, 100)`,
-    randomUUID(),
-    companyId,
-    playerId,
-  );
-  const eventId = recordEvent(
-    playerId,
-    "company.registered",
-    { companyId, category: category.id, fees, capital },
-    "player_action",
-  );
-  notify(
-    playerId,
-    "business",
-    `${name} registered`,
-    `Category: ${category.label}. Fees \u20a6${fees.toLocaleString("en-NG")} (simulated). Capital \u20a6${capital.toLocaleString("en-NG")} in the business account. Documents: ${category.documents.join("; ")}.`,
-    eventId,
-  );
-  return {
-    message: `${name} is registered. \u20a6${capital.toLocaleString("en-NG")} is in the business account. Fees paid: \u20a6${fees.toLocaleString("en-NG")}.`,
-    state: getState(playerId),
-  };
+  const result = startBusiness(playerId, input);
+  return { message: result.message, state: getState(playerId) };
 }
 
 const PROJECT_TEMPLATES: Record<string, { name: string; department: string; cost: number; days: number; payout: number }> = {
@@ -4477,7 +4453,10 @@ function processDay(playerId: string, now: string, i: number) {
         timestamp: now,
         idempotencyKey: `rent-${playerId}-${now.slice(0, 7)}`,
       });
-      notify(playerId, "bank", "Rent paid", `₦${rent.toLocaleString()} debited for ${rentInfo.name}.`, null);
+      notify(playerId, "bank", "Rent paid", `₦${rent.toLocaleString()} debited for ${rentInfo.name}.`, null, {
+        sender: rentInfo.name,
+        action: "/phone/bills",
+      });
       // The Bills app shows the rent as paid by standing order.
       run(
         `INSERT OR IGNORE INTO player_bills (id, player_id, kind, title, provider, amount, period, due_at, status, paid_at, note)
@@ -4502,7 +4481,14 @@ function processDay(playerId: string, now: string, i: number) {
         currentPeriod(now),
         now,
       );
-      notify(playerId, "bills", "Rent failed", `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Pay it in the Bills app.`, null);
+      notify(
+        playerId,
+        "bills",
+        "Rent failed",
+        `Your wallet could not cover the ₦${rent.toLocaleString()} rent for ${rentInfo.name}. Pay it in the Bills app.`,
+        null,
+        { sender: rentInfo.name, action: "/phone/bills", priority: "high" },
+      );
     }
     const nextRentDate = nextMonthSameDay(now, 1);
     if (!calendarEventExists(playerId, `Rent due - ${rentInfo.name}`, nextRentDate)) {
@@ -7071,8 +7057,35 @@ export function adoptionClear(playerId: string) {
 // The new simulation files take these few services from this file, so that
 // they never import domain.ts back.
 setGameHooks({
-  notify: (playerId, app, title, body, eventId) => {
-    notify(playerId, app, title, body, eventId ?? null);
+  notify: (playerId, app, title, body, eventId, extra) => {
+    notify(playerId, app, title, body, eventId ?? null, extra);
+  },
+  balance: (playerId, accountId) => ledgerBalance(playerId, accountId),
+  post: (playerId, accountId, amount, type, description, timestamp, idempotencyKey) => {
+    try {
+      postTransaction({
+        playerId,
+        accountId,
+        amount,
+        type,
+        description,
+        reference: `${type}-${randomUUID().slice(0, 8)}`,
+        timestamp,
+        idempotencyKey,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  companyAccount: (playerId) => {
+    const row = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+    return row ? String(row.id) : null;
+  },
+  playerName: (playerId) => {
+    const character = one("SELECT preferred_name, first_name, surname FROM characters WHERE player_id = ?", playerId);
+    if (!character) return "You";
+    return String(character.preferred_name || `${character.first_name ?? ""} ${character.surname ?? ""}`).trim() || "You";
   },
   charge: (playerId, amount, type, description, timestamp) => {
     const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);

@@ -48,7 +48,13 @@ interface GameContextValue {
     structure: string;
     capital: number;
     locationId: string;
+    operatingLocationId?: string;
+    ownership?: string;
   }) => Promise<string | null>;
+  payBusinessDocument: (documentId: string) => Promise<string | null>;
+  acquirePremises: (optionId: string) => Promise<string | null>;
+  payBusinessLicence: (licenceId: string) => Promise<string | null>;
+  businessAction: (action: string, payload?: Record<string, unknown>) => Promise<string | null>;
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
@@ -56,8 +62,27 @@ interface GameContextValue {
   completeOnboarding: () => Promise<string | null>;
   replyMail: (notificationId: string, text: string) => Promise<string | null>;
   requestReview: () => Promise<string | null>;
-  conveneBoard: () => Promise<string | null>;
-  boardVote: (resolutionId: string, vote: string) => Promise<string | null>;
+  scheduleBoardMeeting: (input: {
+    title: string;
+    meetingType: string;
+    inHours: number;
+    durationMinutes: number;
+    agenda: string[];
+    directorIds?: string[];
+  }) => Promise<string | null>;
+  joinBoardMeeting: (meetingId: string) => Promise<string | null>;
+  startBoardMeeting: (meetingId: string) => Promise<string | null>;
+  submitBoardProposal: (input: {
+    meetingId: string;
+    title: string;
+    proposalType: string;
+    amount: number;
+    percent: number;
+    target?: string;
+    detail?: string;
+  }) => Promise<string | null>;
+  boardVote: (agendaId: string, vote: string) => Promise<string | null>;
+  closeBoardMeeting: (meetingId: string) => Promise<string | null>;
   pursueDeal: (dealId: string) => Promise<string | null>;
   startTraining: (programId: string) => Promise<string | null>;
   gymJoin: (gymId: string, plan: string, programme: string) => Promise<string | null>;
@@ -120,7 +145,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     if (!state) return;
     const id = setInterval(() => {
       void refresh();
-    }, 60_000);
+    }, 15_000);
     return () => clearInterval(id);
   }, [state]);
 
@@ -585,29 +610,174 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const conveneBoard = useCallback(async () => {
-    setBusy("board");
+  const payBusinessDocument = useCallback(async (documentId: string) => {
+    setBusy("business");
     setError(null);
     try {
-      const result = await api.conveneBoard();
+      const result = await api.payBusinessDocument(documentId);
       setState(result.state);
       return result.message;
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "The meeting did not schedule.");
+      setError(e instanceof ApiError ? e.message : "The document did not go through.");
       return null;
     } finally {
       setBusy(null);
     }
   }, []);
 
-  const boardVote = useCallback(async (resolutionId: string, vote: string) => {
+  const acquirePremises = useCallback(async (optionId: string) => {
+    setBusy("business");
+    setError(null);
     try {
-      const result = await api.boardVote(resolutionId, vote);
+      const result = await api.acquirePremises(optionId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The premises did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const payBusinessLicence = useCallback(async (licenceId: string) => {
+    setBusy("business");
+    setError(null);
+    try {
+      const result = await api.payBusinessLicence(licenceId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The licence did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const businessAction = useCallback(async (action: string, payload: Record<string, unknown> = {}) => {
+    setBusy("business");
+    setError(null);
+    try {
+      const result = await api.businessAction(action, payload);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The business action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const scheduleBoardMeeting = useCallback(
+    async (input: {
+      title: string;
+      meetingType: string;
+      inHours: number;
+      durationMinutes: number;
+      agenda: string[];
+      directorIds?: string[];
+    }) => {
+      setBusy("board");
+      setError(null);
+      try {
+        const result = await api.scheduleBoardMeeting(input);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The meeting did not schedule.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  const joinBoardMeeting = useCallback(async (meetingId: string) => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.joinBoardMeeting(meetingId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "You could not join the meeting.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const startBoardMeeting = useCallback(async (meetingId: string) => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.startBoardMeeting(meetingId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The meeting did not start.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const submitBoardProposal = useCallback(
+    async (input: {
+      meetingId: string;
+      title: string;
+      proposalType: string;
+      amount: number;
+      percent: number;
+      target?: string;
+      detail?: string;
+    }) => {
+      setBusy("board");
+      setError(null);
+      try {
+        const result = await api.submitBoardProposal(input);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The proposal did not file.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  const boardVote = useCallback(async (agendaId: string, vote: string) => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.boardVote(agendaId, vote);
       setState(result.state);
       return result.message;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "The vote did not save.");
       return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const closeBoardMeeting = useCallback(async (meetingId: string) => {
+    setBusy("board");
+    setError(null);
+    try {
+      const result = await api.closeBoardMeeting(meetingId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The minutes did not save.");
+      return null;
+    } finally {
+      setBusy(null);
     }
   }, []);
 
@@ -642,7 +812,15 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const registerBusiness = useCallback(
-    async (input: { categoryId: string; name: string; structure: string; capital: number; locationId: string }) => {
+    async (input: {
+      categoryId: string;
+      name: string;
+      structure: string;
+      capital: number;
+      locationId: string;
+      operatingLocationId?: string;
+      ownership?: string;
+    }) => {
       setBusy("business");
       setError(null);
       try {
@@ -745,6 +923,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       hireStaff,
       startProject,
       registerBusiness,
+      payBusinessDocument,
+      acquirePremises,
+      payBusinessLicence,
+      businessAction,
       createPost,
       toggleLike,
       markRead,
@@ -752,8 +934,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeOnboarding,
       replyMail,
       requestReview,
-      conveneBoard,
+      scheduleBoardMeeting,
+      joinBoardMeeting,
+      startBoardMeeting,
+      submitBoardProposal,
       boardVote,
+      closeBoardMeeting,
       pursueDeal,
       startTraining,
       gymJoin,
@@ -803,13 +989,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       hireStaff,
       startProject,
       registerBusiness,
+      payBusinessDocument,
+      acquirePremises,
+      payBusinessLicence,
+      businessAction,
       createPost,
       toggleLike,
       markRead,
       complainToHr,
       requestReview,
-      conveneBoard,
+      scheduleBoardMeeting,
+      joinBoardMeeting,
+      startBoardMeeting,
+      submitBoardProposal,
       boardVote,
+      closeBoardMeeting,
       pursueDeal,
       startTraining,
       act,

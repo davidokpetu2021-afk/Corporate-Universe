@@ -736,11 +736,166 @@ CREATE TABLE IF NOT EXISTS pending_trainings (
 );
 `);
 
+// ---------------------------------------------------------------------------
+// Personal business ownership (section 12) and BOARDROOM (section 13).
+// These tables keep the formation file, licences, premises and the decisions
+// of every board meeting, so the data survives a reload.
+// ---------------------------------------------------------------------------
+db.exec(`
+CREATE TABLE IF NOT EXISTS business_registrations (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  company_id TEXT,
+  category_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  structure TEXT NOT NULL,
+  ownership TEXT NOT NULL DEFAULT 'sole',
+  capital REAL NOT NULL,
+  registered_address TEXT NOT NULL,
+  operating_location TEXT,
+  status TEXT NOT NULL DEFAULT 'documents',
+  documents TEXT NOT NULL DEFAULT '[]',
+  licences TEXT NOT NULL DEFAULT '[]',
+  premises TEXT,
+  equipment TEXT NOT NULL DEFAULT '[]',
+  branches INTEGER NOT NULL DEFAULT 0,
+  employees INTEGER NOT NULL DEFAULT 0,
+  customers INTEGER NOT NULL DEFAULT 0,
+  monthly_revenue REAL NOT NULL DEFAULT 0,
+  monthly_expenses REAL NOT NULL DEFAULT 0,
+  tax_rate REAL NOT NULL DEFAULT 0.075,
+  last_cycle_at TEXT,
+  created_at TEXT NOT NULL,
+  opened_at TEXT,
+  closed_at TEXT,
+  sale_price REAL
+);
+
+CREATE TABLE IF NOT EXISTS business_statements (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  company_id TEXT NOT NULL,
+  period_from TEXT NOT NULL,
+  period_to TEXT NOT NULL,
+  revenue REAL NOT NULL DEFAULT 0,
+  payroll REAL NOT NULL DEFAULT 0,
+  rent REAL NOT NULL DEFAULT 0,
+  taxes REAL NOT NULL DEFAULT 0,
+  other_expenses REAL NOT NULL DEFAULT 0,
+  net REAL NOT NULL DEFAULT 0,
+  customers INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS board_meetings (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  company_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  meeting_type TEXT NOT NULL,
+  organizer_id TEXT NOT NULL,
+  organizer_name TEXT NOT NULL,
+  start_time TEXT NOT NULL,
+  duration_minutes INTEGER NOT NULL DEFAULT 60,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  access_roles TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  joined_at TEXT,
+  ended_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS board_participants (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  person_id TEXT NOT NULL,
+  person_kind TEXT NOT NULL DEFAULT 'npc',
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  required INTEGER NOT NULL DEFAULT 1,
+  response TEXT NOT NULL DEFAULT 'invited'
+);
+
+CREATE TABLE IF NOT EXISTS board_agenda_items (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL DEFAULT 0,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  proposal_type TEXT NOT NULL DEFAULT 'other',
+  amount REAL NOT NULL DEFAULT 0,
+  percent REAL NOT NULL DEFAULT 0,
+  proposed_by TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  decision TEXT,
+  decision_note TEXT,
+  discussion TEXT NOT NULL DEFAULT '[]',
+  decided_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS board_votes (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  agenda_id TEXT NOT NULL REFERENCES board_agenda_items(id) ON DELETE CASCADE,
+  voter_id TEXT NOT NULL,
+  voter_name TEXT NOT NULL,
+  vote TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (agenda_id, voter_id)
+);
+
+CREATE TABLE IF NOT EXISTS board_minutes (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS board_action_items (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  agenda_id TEXT,
+  title TEXT NOT NULL,
+  owner TEXT NOT NULL,
+  due_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL,
+  done_at TEXT
+);
+`);
+
+ensureColumn("companies", "category_id", "TEXT");
+ensureColumn("companies", "structure", "TEXT");
+ensureColumn("companies", "ownership", "TEXT");
+ensureColumn("companies", "registered_address", "TEXT");
+ensureColumn("companies", "operating_location", "TEXT");
+ensureColumn("companies", "licence_status", "TEXT DEFAULT 'pending'");
+ensureColumn("companies", "hiring_approved", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("companies", "monthly_revenue", "REAL NOT NULL DEFAULT 0");
+ensureColumn("companies", "monthly_expenses", "REAL NOT NULL DEFAULT 0");
+ensureColumn("companies", "board_minutes_at", "TEXT");
+ensureColumn("company_departments", "budget_limit", "REAL NOT NULL DEFAULT 0");
+ensureColumn("board_agenda_items", "target", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("company_departments", "manager_name", "TEXT");
+ensureColumn("notifications", "sender", "TEXT");
+ensureColumn("notifications", "attachment", "TEXT");
+ensureColumn("notifications", "action", "TEXT");
+ensureColumn("notifications", "priority", "TEXT NOT NULL DEFAULT 'normal'");
+ensureColumn("notifications", "banner_at", "TEXT");
+
 export function resetPlayerData(playerId: string) {
   const tables = [
     "pending_replies",
     "pending_hr_complaints",
     "pending_trainings",
+    "business_statements",
+    "business_registrations",
+    "board_minutes",
+    "board_action_items",
+    "board_agenda_items",
+    "board_participants",
+    "board_meetings",
     "messages",
     "memories",
     "work_tasks",

@@ -485,6 +485,15 @@ export interface Company {
   founded_year: number;
   employees: number;
   player_owned: number;
+  category_id?: string | null;
+  structure?: string | null;
+  ownership?: string | null;
+  registered_address?: string | null;
+  operating_location?: string | null;
+  licence_status?: string | null;
+  hiring_approved?: number;
+  monthly_revenue?: number;
+  monthly_expenses?: number;
 }
 
 export interface Relationship {
@@ -566,6 +575,12 @@ export interface CalendarEvent {
   status: string;
 }
 
+export interface NotificationAttachment {
+  label: string;
+  kind: string;
+  ref: string;
+}
+
 export interface Notification {
   id: string;
   app: string;
@@ -574,6 +589,11 @@ export interface Notification {
   event_id: string | null;
   read: number;
   created_at: string;
+  sender?: string | null;
+  attachment?: NotificationAttachment | null;
+  action?: string | null;
+  priority?: string;
+  banner_at?: string | null;
 }
 
 export interface Post {
@@ -996,7 +1016,196 @@ export interface FacilityGroupInfo {
   ok: boolean;
 }
 
+export interface BusinessDocument {
+  id: string;
+  label: string;
+  agency: string;
+  fee: number;
+  status: string;
+  paidAt?: string;
+}
+
+export interface BusinessLicence {
+  id: string;
+  label: string;
+  authority: string;
+  fee: number;
+  status: string;
+  paidAt?: string;
+}
+
+export interface BusinessPremises {
+  id: string;
+  kind: string;
+  label: string;
+  detail: string;
+  locationId: string;
+  upfront: number;
+  monthlyRent: number;
+  capacity: number;
+  readyDays: number;
+  acquiredAt?: string;
+  readyAt?: string;
+}
+
+export interface BusinessCategorySetup {
+  id: string;
+  label: string;
+  industry: string;
+  minCapital: number;
+  documents: BusinessDocument[];
+  licences: BusinessLicence[];
+}
+
+export interface BusinessRegistration {
+  id: string;
+  company_id: string | null;
+  category_id: string;
+  name: string;
+  structure: string;
+  ownership: string;
+  capital: number;
+  registered_address: string;
+  operating_location: string | null;
+  status: string;
+  documentList: BusinessDocument[];
+  licenceList: BusinessLicence[];
+  premisesInfo: BusinessPremises | null;
+  equipmentList: { name: string; value: number }[];
+  branches: number;
+  employees: number;
+  customers: number;
+  monthly_revenue: number;
+  monthly_expenses: number;
+  created_at: string;
+  opened_at: string | null;
+}
+
+export interface BusinessStatement {
+  id: string;
+  period_from: string;
+  period_to: string;
+  revenue: number;
+  payroll: number;
+  rent: number;
+  taxes: number;
+  other_expenses: number;
+  net: number;
+  customers: number;
+}
+
+export interface BusinessInfo {
+  setup: {
+    categories: BusinessCategorySetup[];
+    structures: { id: string; label: string }[];
+    premises: BusinessPremises[];
+    addressOptions: { id: string; name: string; district: string }[];
+  };
+  registration: BusinessRegistration | null;
+  statements: BusinessStatement[];
+  metrics: {
+    payroll: number;
+    monthlyRevenue: number;
+    monthlyExpenses: number;
+    net: number;
+    valuation: number;
+    cash: number;
+    debt: number;
+    openForBusiness: boolean;
+    blockers: string[];
+  } | null;
+  canScheduleBoard: boolean;
+}
+
+export interface BoardParticipant {
+  id: string;
+  person_id: string;
+  person_kind: string;
+  name: string;
+  role: string;
+  required: number;
+  response: string;
+}
+
+export interface BoardVote {
+  id: string;
+  voter_id: string;
+  voter_name: string;
+  vote: string;
+  created_at: string;
+}
+
+export interface BoardAgendaItem {
+  id: string;
+  meeting_id: string;
+  position: number;
+  title: string;
+  detail: string;
+  proposal_type: string;
+  amount: number;
+  percent: number;
+  target?: string;
+  proposed_by: string;
+  status: string;
+  decision: string | null;
+  decision_note: string | null;
+  discussion: string[];
+  votes: BoardVote[];
+  decided_at: string | null;
+}
+
+export interface BoardActionItem {
+  id: string;
+  meeting_id: string;
+  agenda_id: string | null;
+  title: string;
+  owner: string;
+  due_at: string;
+  status: string;
+  created_at: string;
+  done_at: string | null;
+}
+
+export interface BoardMeeting {
+  id: string;
+  company_id: string;
+  title: string;
+  meeting_type: string;
+  type_label: string;
+  organizer_name: string;
+  start_time: string;
+  duration_minutes: number;
+  status: string;
+  my_response: string;
+  can_join: boolean;
+  participants: BoardParticipant[];
+  agenda: BoardAgendaItem[];
+  minutes: { id: string; body: string; created_at: string }[];
+  action_items?: BoardActionItem[];
+}
+
+export interface BoardroomInfo {
+  available: boolean;
+  company: { id: string; name: string; status: string } | null;
+  isOwner: boolean;
+  meetings: BoardMeeting[];
+  restricted: number;
+  directors: { person_id: string; name: string; role: string }[];
+  financials: {
+    cash: number;
+    debt: number;
+    payroll: number;
+    revenue: number;
+    expenses: number;
+    profit: number;
+  } | null;
+  meetingTypes: { id: string; label: string }[];
+  reason: string | null;
+}
+
 export interface GameState {
+  business?: BusinessInfo;
+  boardroom?: BoardroomInfo;
   adoption?: AdoptionInfo;
   facilities?: { groups: FacilityGroupInfo[]; allOk: boolean; note: string };
   payroll?: PayrollInfo | null;

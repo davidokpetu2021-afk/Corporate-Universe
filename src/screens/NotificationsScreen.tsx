@@ -1,10 +1,17 @@
 import { useGame, useGameState } from "../state/GameContext";
+import { useNavigate } from "react-router-dom";
 import { Card, Empty, PageHead } from "../components/Bits";
 import { relativeTime } from "../lib/format";
 
 export default function NotificationsScreen() {
   const state = useGameState();
   const { markRead, busy } = useGame();
+  const navigate = useNavigate();
+
+  const openSource = (id: string, action?: string | null) => {
+    void markRead(id);
+    if (action) navigate(action);
+  };
 
   return (
     <div className="page">
@@ -33,6 +40,11 @@ export default function NotificationsScreen() {
                 ) : (
                   <span className="pill good">read</span>
                 )}
+                {n.action ? (
+                  <button className="btn btn-sm btn-accent" onClick={() => openSource(n.id, n.action)}>
+                    Open
+                  </button>
+                ) : null}
               </div>
             </Card>
           ))}

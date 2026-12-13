@@ -50,8 +50,6 @@ import {
   getMailReplySuggestions,
   replyToMail,
   requestPerformanceReview,
-  conveneBoardMeeting,
-  recordBoardVote,
   pursueDeal,
   gymJoin,
   gymPay,
@@ -94,6 +92,21 @@ import {
 } from "./world.ts";
 import { PUBLIC_HOLIDAYS } from "./domain.ts";
 import { BUSINESS_CATEGORIES, SIM } from "./sim.ts";
+import {
+  acquireBusinessPremises,
+  businessAction,
+  payBusinessDocument,
+  payBusinessLicence,
+} from "./business.ts";
+import {
+  boardroomOverview,
+  castBoardVote,
+  closeBoardMeeting,
+  joinBoardMeeting,
+  scheduleBoardMeeting,
+  startBoardMeetingNow,
+  submitBoardProposal,
+} from "./boardroom.ts";
 
 const app = express();
 app.use(express.json({ limit: "64kb" }));
@@ -304,14 +317,123 @@ app.post("/api/review/request", (req, res) => {
   res.json(requestPerformanceReview(player.id as string));
 });
 
-app.post("/api/board/convene", (req, res) => {
-  const player = requirePlayer(req.body?.playerKey);
-  res.json(conveneBoardMeeting(player.id as string));
+app.post("/api/company/documents", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = payBusinessDocument(player.id as string, req.body?.documentId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
 });
 
-app.post("/api/board/vote", (req, res) => {
-  const player = requirePlayer(req.body?.playerKey);
-  res.json(recordBoardVote(player.id as string, req.body?.resolutionId, req.body?.vote));
+app.post("/api/company/premises", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = acquireBusinessPremises(player.id as string, req.body?.optionId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/company/licences", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = payBusinessLicence(player.id as string, req.body?.licenceId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/business/action", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = businessAction(player.id as string, req.body?.action, req.body?.payload ?? {});
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/schedule", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = scheduleBoardMeeting(player.id as string, {
+      title: req.body?.title,
+      meetingType: req.body?.meetingType,
+      inHours: req.body?.inHours,
+      durationMinutes: req.body?.durationMinutes,
+      agenda: req.body?.agenda,
+      directorIds: req.body?.directorIds,
+    });
+    res.json({ message: result.message, meetingId: result.meetingId, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/join", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = joinBoardMeeting(player.id as string, req.body?.meetingId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/start", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = startBoardMeetingNow(player.id as string, req.body?.meetingId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/proposal", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = submitBoardProposal(player.id as string, req.body?.meetingId, {
+      title: req.body?.title,
+      proposalType: req.body?.proposalType,
+      amount: req.body?.amount,
+      percent: req.body?.percent,
+      target: req.body?.target,
+      detail: req.body?.detail,
+    });
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/vote", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = castBoardVote(player.id as string, req.body?.agendaId, req.body?.vote);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/close", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = closeBoardMeeting(player.id as string, req.body?.meetingId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/boardroom", (req, res) => {
+  const player = requirePlayer(req.query?.key);
+  res.json({ boardroom: boardroomOverview(player.id as string), state: getState(player.id as string) });
 });
 
 app.post("/api/deals/pursue", (req, res) => {
@@ -505,7 +627,7 @@ if (existsSync(dist)) {
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err instanceof GameError) return res.status(err.status).json({ error: err.message });
-  if (err instanceof RuleError) return res.status(400).json({ error: err.message });
+  if (err instanceof RuleError) return res.status(err.status ?? 400).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: "Something went wrong. Try again." });
 });

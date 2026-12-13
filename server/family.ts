@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
+import { SCHOOLS } from "./world.ts";
 
 type Row = Record<string, unknown>;
 
@@ -216,6 +217,27 @@ function scheduleAntenatal(playerId: string, pregnancy: Row): void {
       pregnancy.id,
       conceivedAt,
     );
+    // The appointment belongs in her calendar as well as the hospital record.
+    const title = `${meeting.type === "scan" ? "Scan" : "Antenatal"} - Kemi`;
+    const inCalendar = one(
+      "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
+      playerId,
+      title,
+      at,
+    );
+    if (!inCalendar) {
+      run(
+        `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+         VALUES (?, ?, 'medical', ?, ?, ?, ?, ?, 'scheduled')`,
+        randomUUID(),
+        playerId,
+        title,
+        `Kemi's ${meeting.type === "scan" ? "ultrasound scan" : "antenatal check"} at ${hospital.replace(/-/g, " ")}. ${name} must attend in person.`,
+        at,
+        at,
+        hospital,
+      );
+    }
   }
 }
 
@@ -245,6 +267,12 @@ function raiseBill(playerId: string, visit: Row, amount: number, title: string, 
     `Hospital bill - ${title}`,
     `${money(amount)} is due for ${visit.patient_name}. Pay or read the report within ${SIM.medicalBillHours} hours. The bill settles itself after the deadline.`,
     null,
+    {
+      sender: "Hospital billing",
+      action: "/life",
+      attachment: { label: "Medical report", kind: "report", ref: `visit-${String(visit.id)}` },
+      priority: "high",
+    },
   );
   return id;
 }
@@ -334,6 +362,12 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
     babies === 2 ? "Twins at the hospital" : "A baby at the hospital",
     `Kemi delivered safely at the hospital. Open the hospital card to read the report, pay the bill and name the ${babies === 2 ? "babies" : "baby"}.`,
     null,
+    {
+      sender: "Hospital",
+      action: "/life",
+      attachment: { label: "Delivery report", kind: "report", ref: `pregnancy-${String(pregnancy.id)}` },
+      priority: "high",
+    },
   );
 }
 
@@ -406,7 +440,11 @@ export function advanceFamily(playerId: string, now: string): void {
       addDays(String(pregnancy.due_at), 84),
       KEMI,
     );
-    hook.notify(playerId, "world", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null);
+    hook.notify(playerId, "world", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
+      sender: "Antenatal clinic",
+      action: "/life",
+      priority: "high",
+    });
   }
 
   const nextStage = weeks < 14 ? "first" : weeks < 28 ? "second" : "third";
@@ -435,7 +473,14 @@ export function advanceFamily(playerId: string, now: string): void {
         now,
       );
       run("UPDATE npcs SET location_id = ? WHERE id = ?", hospital, KEMI);
-      hook.notify(playerId, "mail", "Kemi is in labour", `Kemi is at ${hospital.replace(/-/g, " ")} in labour. You can go to the hospital to be with her.`, null);
+      hook.notify(
+        playerId,
+        "mail",
+        "Kemi is in labour",
+        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. You can go to the hospital to be with her.`,
+        null,
+        { sender: "Hospital", action: "/life", priority: "high" },
+      );
     }
     run("UPDATE family_pregnancies SET stage = 'labour', hospital_id = ?, labour_at = ? WHERE id = ?", hospital, now, pregnancy.id);
     return;
@@ -617,6 +662,54 @@ function kemiMonth(playerId: string, now: string): void {
     period,
     playerId,
   );
+}
+
+/** School fees for the children in the household, one bill for each term. */
+export function schoolBills(
+  playerId: string,
+  period: string,
+  now: string,
+): { kind: string; title: string; provider: string; amount: number; dueAt: string }[] {
+  const month = Number(period.slice(5, 7));
+  if (month !== 1 && month !== 9) return [];
+  const household = one("SELECT household_id FROM characters WHERE player_id = ?", playerId)?.household_id ?? null;
+  if (!household) return [];
+  const children = many(
+    "SELECT id, name, school_id FROM npcs WHERE death_date IS NULL AND household_id = ? AND age >= ? AND age < ? AND school_id IS NOT NULL",
+    household,
+    SIM.schoolStartAge,
+    SIM.schoolEndAge,
+  );
+  const bills: { kind: string; title: string; provider: string; amount: number; dueAt: string }[] = [];
+  for (const child of children) {
+    const school = SCHOOLS.find((s) => s.id === String(child.school_id));
+    if (!school) continue;
+    const kind = `school_fees_${String(child.id).slice(0, 8)}`;
+    if (one("SELECT id FROM player_bills WHERE player_id = ? AND kind = ? AND period = ?", playerId, kind, period)) continue;
+    const term = month === 1 ? "Second term" : "First term";
+    const amount = Math.round(Number(school.fee) / 2);
+    bills.push({
+      kind,
+      title: `${school.name} - ${term} (${String(child.name)})`,
+      provider: school.name,
+      amount,
+      dueAt: new Date(Date.parse(`${period}-01T00:00:00.000Z`) + 9 * 86400000).toISOString(),
+    });
+    gameHooks().notify(
+      playerId,
+      "mail",
+      `School fee notice - ${String(child.name)}`,
+      `${term} at ${school.name} costs ${money(amount)}. The bill is due in the Bills app.`,
+      null,
+      {
+        sender: school.name,
+        action: "/phone/bills",
+        attachment: { label: "School fee notice", kind: "invoice", ref: `${kind}-${period}` },
+        priority: "high",
+      },
+    );
+  }
+  return bills;
 }
 
 /** Monthly child costs, split by both incomes. Kemi pays at most 40%. */

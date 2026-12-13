@@ -231,7 +231,7 @@ export function advanceAdoption(playerId: string, now: string): void {
       "Home approved. A child is matched. Court date waits for the legal period.",
       record.id,
     );
-    hook.notify(playerId, "mail", "A child is matched", `${String(matched.name)} is proposed for your family. The court will decide after the waiting period.`, null);
+    hook.notify(playerId, "mail", "A child is matched", `${String(matched.name)} is proposed for your family. The court will decide after the waiting period.`, null, { sender: "Adoption registry", action: "/life", priority: "high" });
     return;
   }
   if (stage === "waiting" && record.wait_until && now >= String(record.wait_until)) {
@@ -249,12 +249,12 @@ export function advanceAdoption(playerId: string, now: string): void {
     const approved = hashText(`${record.id}:${now.slice(0, 10)}`) % 7 !== 0;
     if (!approved) {
       run("UPDATE adoptions SET stage = 'rejected', stage_at = ?, approved = 0, note = ? WHERE id = ?", now, "The court refused the adoption. The file stays on record.", record.id);
-      hook.notify(playerId, "mail", "Adoption refused", "The court refused the adoption. The legal and check fees are not returned. The child stays at Hope Harbour.", null);
+      hook.notify(playerId, "mail", "Adoption refused", "The court refused the adoption. The legal and check fees are not returned. The child stays at Hope Harbour.", null, { sender: "Adoption registry", action: "/life", priority: "high" });
       hook.recordEvent(playerId, "adoption.refused", { adoptionId: record.id }, "simulation");
       return;
     }
     run("UPDATE adoptions SET stage = 'approved', stage_at = ?, approved = 1, note = ? WHERE id = ?", now, "Court approved the adoption.", record.id);
-    hook.notify(playerId, "mail", "Adoption approved", `The court approved the adoption of ${String(record.child_name)}. The child joins your household after placement.`, null);
+    hook.notify(playerId, "mail", "Adoption approved", `The court approved the adoption of ${String(record.child_name)}. The child joins your household after placement.`, null, { sender: "Adoption registry", action: "/life", priority: "high" });
     return;
   }
   if (stage === "approved" && due(7)) {
@@ -281,7 +281,7 @@ export function advanceAdoption(playerId: string, now: string): void {
   }
   if (stage === "placement" && due(14)) {
     run("UPDATE adoptions SET stage = 'completed', stage_at = ?, note = ? WHERE id = ?", now, "Legal adoption completed. Birth record and adoption papers filed.", record.id);
-    hook.notify(playerId, "mail", "Adoption completed", `${String(record.child_name)} is legally your child. The papers are filed at the registry.`, null);
+    hook.notify(playerId, "mail", "Adoption completed", `${String(record.child_name)} is legally your child. The papers are filed at the registry.`, null, { sender: "Adoption registry", action: "/life", priority: "high" });
     return;
   }
 }

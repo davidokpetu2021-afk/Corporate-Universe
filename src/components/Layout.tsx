@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { clock, fullDate, gameDay, relativeTime } from "../lib/format";
 import { Empty } from "./Bits";
+import { NotificationBanner } from "./NotificationBanner";
 
 const NAV = [
   { to: "/", label: "Home", icon: "⌂", end: true },
@@ -23,6 +24,7 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
+      <NotificationBanner />
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark">CUNIVERSE 2</span>

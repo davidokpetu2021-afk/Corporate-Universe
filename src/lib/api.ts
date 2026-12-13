@@ -103,10 +103,33 @@ export const api = {
     structure: string;
     capital: number;
     locationId: string;
+    operatingLocationId?: string;
+    ownership?: string;
   }) =>
     request<{ message: string; state: GameState }>("/api/company/register", {
       playerKey: getPlayerKey(),
       ...input,
+    }),
+  payBusinessDocument: (documentId: string) =>
+    request<{ message: string; state: GameState }>("/api/company/documents", {
+      playerKey: getPlayerKey(),
+      documentId,
+    }),
+  acquirePremises: (optionId: string) =>
+    request<{ message: string; state: GameState }>("/api/company/premises", {
+      playerKey: getPlayerKey(),
+      optionId,
+    }),
+  payBusinessLicence: (licenceId: string) =>
+    request<{ message: string; state: GameState }>("/api/company/licences", {
+      playerKey: getPlayerKey(),
+      licenceId,
+    }),
+  businessAction: (action: string, payload: Record<string, unknown> = {}) =>
+    request<{ message: string; state: GameState }>("/api/business/action", {
+      playerKey: getPlayerKey(),
+      action,
+      payload,
     }),
   startProject: (templateId: string) =>
     request<{ message: string; state: GameState }>("/api/company/projects", {
@@ -126,9 +149,39 @@ export const api = {
   replyMail: (notificationId: string, text: string) => request<{ message: string; state: GameState }>("/api/mail/reply", { playerKey: getPlayerKey(), notificationId, text }),
   mailSuggestions: (notificationId: string) => request<{ suggestions: string[]; state: GameState }>("/api/mail/suggestions", { playerKey: getPlayerKey(), notificationId }),
   requestReview: () => request<{ message: string; state: GameState }>("/api/review/request", { playerKey: getPlayerKey() }),
-  conveneBoard: () => request<{ message: string; state: GameState }>("/api/board/convene", { playerKey: getPlayerKey() }),
-  boardVote: (resolutionId: string, vote: string) =>
-    request<{ message: string; state: GameState }>("/api/board/vote", { playerKey: getPlayerKey(), resolutionId, vote }),
+  scheduleBoardMeeting: (input: {
+    title: string;
+    meetingType: string;
+    inHours: number;
+    durationMinutes: number;
+    agenda: string[];
+    directorIds?: string[];
+  }) =>
+    request<{ message: string; meetingId: string; state: GameState }>("/api/board/schedule", {
+      playerKey: getPlayerKey(),
+      ...input,
+    }),
+  joinBoardMeeting: (meetingId: string) =>
+    request<{ message: string; state: GameState }>("/api/board/join", { playerKey: getPlayerKey(), meetingId }),
+  startBoardMeeting: (meetingId: string) =>
+    request<{ message: string; state: GameState }>("/api/board/start", { playerKey: getPlayerKey(), meetingId }),
+  submitBoardProposal: (input: {
+    meetingId: string;
+    title: string;
+    proposalType: string;
+    amount: number;
+    percent: number;
+    target?: string;
+    detail?: string;
+  }) =>
+    request<{ message: string; state: GameState }>("/api/board/proposal", {
+      playerKey: getPlayerKey(),
+      ...input,
+    }),
+  boardVote: (agendaId: string, vote: string) =>
+    request<{ message: string; state: GameState }>("/api/board/vote", { playerKey: getPlayerKey(), agendaId, vote }),
+  closeBoardMeeting: (meetingId: string) =>
+    request<{ message: string; state: GameState }>("/api/board/close", { playerKey: getPlayerKey(), meetingId }),
   pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
   listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
   startTraining: (programId: string) =>
