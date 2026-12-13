@@ -660,6 +660,12 @@ export interface Message {
   channel?: "phone" | "face_to_face";
 }
 
+export interface PendingReply {
+  npc_id: string;
+  count: number;
+  since: string;
+}
+
 export interface WorldEvent {
   id: string;
   type: string;
@@ -1001,6 +1007,7 @@ export interface GameState {
   vacancies: Vacancy[];
   applications: Application[];
   messages: Message[];
+  pendingReplies: PendingReply[];
   workTasks: WorkTask[];
   reviews: PerformanceReview[];
   departments: CompanyDepartment[];

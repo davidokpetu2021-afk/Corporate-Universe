@@ -169,20 +169,22 @@ export function MessagesApp() {
     .map((rel) => {
       const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
       const last = thread[thread.length - 1];
-      return { rel, last, count: thread.length };
+      const waiting = (state.pendingReplies ?? []).some((p) => p.npc_id === rel.npc_id);
+      return { rel, last, count: thread.length, waiting };
     })
     .sort((a, b) => (b.last ? Date.parse(b.last.created_at) : 0) - (a.last ? Date.parse(a.last.created_at) : 0));
 
   return (
     <div className="col" style={{ gap: 8 }}>
       <span className="section-label">Conversations</span>
-      {threads.map(({ rel, last, count }) => (
+      {threads.map(({ rel, last, count, waiting }) => (
         <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card">
           <div className="row" style={{ gap: 10 }}>
             <Avatar name={rel.name} />
             <div className="grow col">
               <div className="row between">
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>{rel.name}</span>
+                {waiting ? <span className="pill" style={{ marginLeft: 6 }}>Waiting</span> : null}
                 {last ? <span className="small muted">{relativeTime(last.created_at, state.save.now)}</span> : null}
               </div>
               <span className="small muted truncate">{last ? last.body : rel.role}</span>
@@ -229,7 +231,9 @@ export function MessageThread() {
     [state.messages, npcId],
   );
 
-  const waitingOnNpc = Boolean(rel && thread.length > 0 && thread[thread.length - 1].sender === "player");
+  const pending = (state.pendingReplies ?? []).find((p) => p.npc_id === npcId);
+  const waitingOnNpc = Boolean(pending)
+    || Boolean(thread.length > 0 && thread[thread.length - 1].sender === "player");
 
   // An unanswered message is retried on the server. Poll while the player waits
   // so the reply appears on its own when the line comes back.
@@ -310,6 +314,14 @@ export function MessageThread() {
             </div>
           );
         })}
+        {pending ? (
+          <div className="wa-waiting" role="status">
+            <span className="wa-waiting-dot" aria-hidden />
+            <span>
+              Waiting for reply · {rel.online_label ?? (rel.online ? "no answer yet" : "asleep")}
+            </span>
+          </div>
+        ) : null}
         <div ref={endRef} />
       </div>
 

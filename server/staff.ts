@@ -3,6 +3,7 @@
 // Every restaurant and salon gets a named assistant who works the shop during
 // opening hours. Hope Harbour gets a manager and a caregiver. Staff are normal
 // residents: they have a home, a routine and a phone.
+import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { BUSINESSES } from "./world.ts";
 
@@ -96,6 +97,35 @@ export function ensureShopStaff(): void {
       "Hope Harbour, the adoption process and every child in the home.",
       new Date(Date.UTC(staff.id === "npc-orphanage-manager" ? 1980 : 1992, 4, 12)).toISOString(),
       staff.id === "npc-orphanage-manager" ? "female" : "female",
+    );
+  }
+
+  // Old saves already had players before the staff existed. Add them to every
+  // player's contacts so they can be messaged.
+  const players = db.prepare("SELECT id FROM players").all() as Row[];
+  for (const player of players) ensureStaffContacts(String(player.id));
+}
+
+/** Put every shop and home staff member in the player's contacts. */
+export function ensureStaffContacts(playerId: string): void {
+  const staff = db
+    .prepare(
+      `SELECT id FROM npcs WHERE id LIKE 'npc-staff-%'
+       OR id IN ('npc-orphanage-manager','npc-orphanage-caregiver')`,
+    )
+    .all() as Row[];
+  const now = new Date().toISOString();
+  for (const row of staff) {
+    run(
+      `INSERT OR IGNORE INTO relationships
+         (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence,
+          summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, 42, 40, 20, 10, 0, 0, 5, ?, ?, 'stranger', 'stranger', 1)`,
+      randomUUID(),
+      playerId,
+      row.id,
+      "Works at the shop. Will answer your messages.",
+      now,
     );
   }
 }

@@ -67,7 +67,7 @@ import { setGameHooks } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
 import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
-import { ensureShopStaff } from "./staff.ts";
+import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
   advanceFamily,
@@ -733,7 +733,7 @@ function isAsleepAt(hour: number, w: { sleep: number; wake: number }): boolean {
 }
 
 const BUSY_ACTIVITY =
-  /working|on duty|teaching|consult|commuting|service|dispensing|lessons|lunch|sessions|public service|administration|maintenance|prayer|rounds|training|errand|preparing|breaking|duty/i;
+  /working|on duty|teaching|consult|commuting|service|dispensing|lessons|lunch|sessions|public service|administration|maintenance|prayer|rounds|training|errand|preparing|breaking/i;
 
 /** Is this person awake, busy or free right now? */
 export function npcAvailability(npc: Row, iso: string): NpcAvailability {
@@ -2045,6 +2045,9 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   addPost(playerId, "Zainab Yusuf", "Officer, Meridian Capital Bank", "Anyone else stuck on the credit review queue? Third day of it.", null, startTime);
   addPost(playerId, "NewsWire", "Business news", "Lekota inflation ticked up to 14.2%. Lenders are tightening consumer credit.", null, startTime);
 
+  // Shop staff and the children's home team are contacts from day one.
+  ensureStaffContacts(playerId);
+
   // A new job starts with two open work tasks and its first bill run.
   seedWorkTasks(playerId, startTime);
   seedMonthlyBills(playerId, startTime);
@@ -2942,6 +2945,12 @@ export function getState(playerId: string) {
     playerId,
     String(save.now),
   );
+  // Messages still waiting for a sleeping or busy person. The chat shows these.
+  const pendingReplies = many(
+    `SELECT npc_id, COUNT(*) AS count, MIN(created_at) AS since
+     FROM pending_replies WHERE player_id = ? GROUP BY npc_id`,
+    playerId,
+  );
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
      ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_at ASC LIMIT 30`,
@@ -3038,6 +3047,7 @@ export function getState(playerId: string) {
     vacancies,
     applications,
     messages,
+    pendingReplies,
     workTasks,
     reviews,
     departments,
@@ -6460,6 +6470,8 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         if (availability.asleep || availability.busy) continue;
         const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
         if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
+        // Never jump in while the player is waiting for an answer.
+        if (lastMsg && lastMsg.sender === "player") continue;
         if (Math.random() > 0.2) continue;
         const npcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
         if (!npcRow) continue;

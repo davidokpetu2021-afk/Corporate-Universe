@@ -1375,6 +1375,39 @@ p {
   color: #8a8a95;
 }
 
+.wa-waiting {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  max-width: 82%;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #202c33;
+  color: #c5d0d6;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.wa-waiting-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f0b429;
+  flex-shrink: 0;
+  animation: wa-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes wa-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 .wa-composer {
   display: flex;
   align-items: center;

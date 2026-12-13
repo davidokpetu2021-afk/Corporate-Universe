@@ -15,6 +15,7 @@ export default function TalkScreen() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
+  const pending = (state.pendingReplies ?? []).find((p) => p.npc_id === npcId);
   const thread = useMemo(
     () =>
       state.messages
@@ -147,8 +148,13 @@ export default function TalkScreen() {
             </div>
           );
         })}
-        {thread.length > 0 && thread[thread.length - 1].sender === "player" ? (
-          <span className="small muted">Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}</span>
+        {pending ? (
+          <div className="wa-waiting" role="status">
+            <span className="wa-waiting-dot" aria-hidden />
+            <span>
+              Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}
+            </span>
+          </div>
         ) : null}
         <div ref={endRef} />
       </div>
