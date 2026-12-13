@@ -6,6 +6,7 @@ import { facilityAudit } from "./facilities.ts";
 import {
   GameError,
   addContactByNumber,
+  adoptionClear,
   adoptionStart,
   advanceTime,
   applyToVacancy,
@@ -366,6 +367,11 @@ app.post("/api/family/register-birth", (req, res) => {
 app.post("/api/adoption/start", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(adoptionStart(player.id as string));
+});
+
+app.post("/api/adoption/clear", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(adoptionClear(player.id as string));
 });
 
 app.get("/api/training", (req, res) => {

@@ -66,7 +66,8 @@ import { SIM, businessCategory } from "./sim.ts";
 import { setGameHooks } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
-import { adoptionOverview, advanceAdoption, ensureOrphans, startAdoption } from "./adoption.ts";
+import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
+import { ensureShopStaff } from "./staff.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
   advanceFamily,
@@ -1726,9 +1727,10 @@ seedStaticWorld();
 // Homes, dates of birth and family links for every resident.
 ensureHouseholds();
 backfillBirthDates();
+ensureOrphans();
+ensureShopStaff();
 assignHouseholds();
 ensureBisiDistance();
-ensureOrphans();
 ensureListings();
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
 for (const row of many("SELECT player_id FROM characters")) {
@@ -5321,7 +5323,7 @@ export async function retryPendingReplies(): Promise<number> {
       const body = group.map((row) => String(row.body)).join("\n");
       const result = await generateNpcReply(context, body);
       if (!result) continue;
-      const waitedMinutes = Math.max(0, Math.round((Date.now() - Date.parse(String(first.created_at))) / 60_000));
+      const waitedMinutes = Math.max(0, Math.round((Date.parse(now) - Date.parse(String(first.created_at))) / 60_000));
       const apology = unitSeed(`${npcId}-${String(first.created_at)}`) > 0.5;
       const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(String(first.created_at) + npcId) * LATE_LINES.length)]} ` : "";
       run(
@@ -6591,6 +6593,12 @@ export function familyRegisterBirth(playerId: string, visitId: unknown) {
 export function adoptionStart(playerId: string) {
   tickPlayerTime(playerId);
   const result = startAdoption(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function adoptionClear(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = clearFinishedAdoptions(playerId);
   return { ...result, state: getState(playerId) };
 }
 

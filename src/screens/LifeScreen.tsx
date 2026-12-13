@@ -32,6 +32,7 @@ export default function LifeScreen() {
     nameChild,
     registerBirth,
     startAdoption,
+    clearAdoption,
   } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [gymId, setGymId] = useState(state.gym?.gyms[0]?.id ?? "gym-meridian");
@@ -575,6 +576,11 @@ export default function LifeScreen() {
               >
                 {adoption.atOrphanage ? `Start an adoption · ${naira(adoption.totalFees)}` : "Go to Hope Harbour to start"}
               </button>
+              {adoption.past.length > 0 ? (
+                <button className="btn btn-sm" disabled={busy !== null} onClick={() => void clearAdoption().then(say)}>
+                  Clear finished case
+                </button>
+              ) : null}
             </>
           )}
         </Card>

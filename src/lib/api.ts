@@ -208,6 +208,7 @@ export const api = {
       delegate,
     }),
   adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
+  adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>
     request<{ message: string; state: GameState }>("/api/family/register-birth", {
       playerKey: getPlayerKey(),

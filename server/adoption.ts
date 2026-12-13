@@ -101,7 +101,7 @@ export function adoptionOverview(playerId: string) {
   const record = current(playerId);
   const location = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? "");
   const past = many(
-    "SELECT stage, child_name, approved, started_at, note FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected') ORDER BY started_at DESC LIMIT 3",
+    "SELECT stage, child_name, approved, started_at, note FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected') AND COALESCE(dismissed, 0) = 0 ORDER BY started_at DESC LIMIT 3",
     playerId,
   );
   return {
@@ -167,6 +167,20 @@ export function startAdoption(playerId: string) {
     `Hope Harbour accepted your inquiry and ₦${total.toLocaleString("en-NG")} in checks. The social worker will visit. The wait is about ${months} months, and the court may still refuse.`,
   );
   return { message: `Your adoption case is open. The wait is about ${months} months.` };
+}
+
+/** Hide finished cases. The legal record stays in the table. */
+export function clearFinishedAdoptions(playerId: string) {
+  const cleared = many(
+    "SELECT id FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected') AND COALESCE(dismissed, 0) = 0",
+    playerId,
+  ).length;
+  if (cleared === 0) throw new RuleError("There is no finished case to clear.");
+  run(
+    "UPDATE adoptions SET dismissed = 1 WHERE player_id = ? AND stage IN ('completed','rejected')",
+    playerId,
+  );
+  return { message: "The finished case is cleared from the card. The legal record is kept.", cleared };
 }
 
 /** Move a case forward by a day. Runs on the game clock. */

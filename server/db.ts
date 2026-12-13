@@ -438,6 +438,7 @@ ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");
 ensureColumn("messages", "answered_at", "TEXT");
+ensureColumn("adoptions", "dismissed", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "jail_until", "TEXT");
 ensureColumn("characters", "jail_reason", "TEXT");
