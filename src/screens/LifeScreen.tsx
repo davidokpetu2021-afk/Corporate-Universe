@@ -31,6 +31,7 @@ export default function LifeScreen() {
     payHospitalBill,
     nameChild,
     registerBirth,
+    startAdoption,
   } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [gymId, setGymId] = useState(state.gym?.gyms[0]?.id ?? "gym-meridian");
@@ -44,6 +45,7 @@ export default function LifeScreen() {
   const housing = state.housing;
   const family = state.family;
   const hospital = state.hospital;
+  const adoption = state.adoption;
 
   const say = (line: string | null) => {
     if (line) setNotice(line);
@@ -509,6 +511,71 @@ export default function LifeScreen() {
                 </Collapse>
               );
             })
+          )}
+        </Card>
+      ) : null}
+
+      {adoption ? (
+        <Card>
+          <span className="section-label">Adoption</span>
+          <div className="row between">
+            <span style={{ fontWeight: 650 }}>{adoption.orphanageName}</span>
+            <span className="pill">{adoption.capacity} children in care</span>
+          </div>
+          {adoption.adoption ? (
+            <div className="col" style={{ gap: 4 }}>
+              <div className="row between">
+                <span style={{ fontWeight: 600 }}>{adoption.adoption.stageLabel}</span>
+                <span className="pill">{adoption.adoption.approved === false ? "Refused" : "Open case"}</span>
+              </div>
+              {adoption.adoption.childName ? (
+                <span className="small muted">
+                  Child: {adoption.adoption.childName}
+                  {adoption.adoption.childAge !== null ? ` · age ${adoption.adoption.childAge}` : ""}
+                </span>
+              ) : null}
+              {adoption.adoption.waitUntil ? (
+                <span className="small muted">Earliest court date: {shortDate(adoption.adoption.waitUntil)}</span>
+              ) : null}
+              {adoption.adoption.courtAt ? (
+                <span className="small muted">Court: {shortDate(adoption.adoption.courtAt)}</span>
+              ) : null}
+              {adoption.adoption.note ? <span className="small muted">{adoption.adoption.note}</span> : null}
+              <div className="col" style={{ gap: 2 }}>
+                {adoption.steps.map((step) => (
+                  <div key={step.id} className="row between small">
+                    <span className={step.current ? "" : "muted"} style={step.current ? { fontWeight: 600 } : undefined}>
+                      {step.done ? "✓ " : step.current ? "→ " : "· "}
+                      {step.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <>
+              <span className="small muted">
+                The home takes a slow, legal route: checks, a social worker, a home visit, a wait of 6 to 18 months and a
+                court decision. Approval is not guaranteed.
+              </span>
+              <div className="row between small">
+                <span className="muted">Checks and legal costs</span>
+                <span className="mono">{naira(adoption.totalFees)}</span>
+              </div>
+              {adoption.past.map((past) => (
+                <span key={past.started_at} className="small muted">
+                  Last case: {past.child_name ?? "no match"} · {past.stage === "completed" ? "approved" : "refused"} ·{" "}
+                  {shortDate(past.started_at)}
+                </span>
+              ))}
+              <button
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null || !adoption.atOrphanage}
+                onClick={() => void startAdoption().then(say)}
+              >
+                {adoption.atOrphanage ? `Start an adoption · ${naira(adoption.totalFees)}` : "Go to Hope Harbour to start"}
+              </button>
+            </>
           )}
         </Card>
       ) : null}

@@ -2,9 +2,11 @@ import express from "express";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { npcHistory, npcLife, populationSummary } from "./lifecycle.ts";
+import { facilityAudit } from "./facilities.ts";
 import {
   GameError,
   addContactByNumber,
+  adoptionStart,
   advanceTime,
   applyToVacancy,
   askForNumber,
@@ -141,6 +143,7 @@ app.get("/api/config", (_req, res) => {
     publicHolidays: [...PUBLIC_HOLIDAYS],
     aiAvailable: aiEnabled,
     aiModels: aiModelInfo(),
+    facilities: facilityAudit(),
   });
 });
 
@@ -358,6 +361,11 @@ app.post("/api/family/name", (req, res) => {
 app.post("/api/family/register-birth", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(familyRegisterBirth(player.id as string, req.body?.visitId));
+});
+
+app.post("/api/adoption/start", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(adoptionStart(player.id as string));
 });
 
 app.get("/api/training", (req, res) => {

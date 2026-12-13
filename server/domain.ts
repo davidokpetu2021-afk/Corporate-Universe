@@ -33,7 +33,7 @@ import {
   districtTravelMinutes,
   communityOf,
   visitMinutes,
-  HOME_LOCATION,
+  HOME_LOCATION as DEFAULT_HOME,
   HOME_RECIPES,
   HOTEL_FEE,
   HOTEL_IDS,
@@ -66,6 +66,8 @@ import { SIM, businessCategory } from "./sim.ts";
 import { setGameHooks } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
+import { adoptionOverview, advanceAdoption, ensureOrphans, startAdoption } from "./adoption.ts";
+import { facilityAudit } from "./facilities.ts";
 import {
   advanceFamily,
   ensureMarriage,
@@ -82,6 +84,7 @@ import {
   advanceLifeCycle,
   assignHouseholds,
   backfillBirthDates,
+  ensureBisiDistance,
   ensureHouseholds,
   ensurePlayerHome,
   lifeStageFor,
@@ -458,6 +461,11 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     const special = kemiRoutine(iso);
     if (special) return special;
   }
+  // Every resident goes home to their own flat, not to the player's flat.
+  const homeRow = npc.household_id
+    ? one("SELECT location_id FROM households WHERE id = ?", npc.household_id)
+    : undefined;
+  const HOME_LOCATION = String(homeRow?.location_id ?? DEFAULT_HOME);
   const date = new Date(iso);
   const hour = date.getUTCHours();
   const minute = date.getUTCMinutes();
@@ -1719,6 +1727,8 @@ seedStaticWorld();
 ensureHouseholds();
 backfillBirthDates();
 assignHouseholds();
+ensureBisiDistance();
+ensureOrphans();
 ensureListings();
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
 for (const row of many("SELECT player_id FROM characters")) {
@@ -3045,6 +3055,8 @@ export function getState(playerId: string) {
     jail,
     population: populationSummary(save.now as string),
     gym: gymOverview(playerId),
+    adoption: adoptionOverview(playerId),
+    facilities: facilityAudit(),
     housing: housingOverview(playerId),
     family: familyOverview(playerId),
     hospital: hospitalOverview(playerId),
@@ -3924,6 +3936,7 @@ function processDay(playerId: string, now: string, i: number) {
   advanceFitness(playerId, now);
   advanceHousing(playerId, now);
   advanceFamily(playerId, now);
+  advanceAdoption(playerId, now);
   settleMedicalBills(playerId, now);
   // Loan reviews and due reminders land while the player is away too.
   settlePendingLoans(playerId, now);
@@ -4340,7 +4353,7 @@ export function eatMeal(playerId: string) {
 type MealPlace = "home" | "restaurant" | "hotel";
 
 function mealPlaceFor(locationId: string): MealPlace | null {
-  if (locationId === HOME_LOCATION) return "home";
+  if (locationId === DEFAULT_HOME) return "home";
   if (HOTEL_IDS.includes(locationId)) return "hotel";
   const shop = many("SELECT * FROM businesses WHERE centre_id = ? AND status = 'active'", locationId).find(
     (b) => b.type === "restaurant" || b.type === "food vendor",
@@ -4493,7 +4506,7 @@ export function sleepRest(playerId: string, rawHours: unknown) {
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
   const locationId = String(character.location_id);
-  const place: MealPlace | null = locationId === HOME_LOCATION ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
+  const place: MealPlace | null = locationId === DEFAULT_HOME ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
   if (!place) throw new GameError("You can only sleep at home or in a hotel.");
   const cap = place === "hotel" ? 8 : 5;
   const hours = Math.max(1, Math.min(cap, Math.floor(Number(rawHours) || 1)));
@@ -5259,61 +5272,83 @@ const LATE_LINES = [
  */
 export async function retryPendingReplies(): Promise<number> {
   if (!aiEnabled) return 0;
-  const rows = many("SELECT * FROM pending_replies ORDER BY created_at LIMIT 4");
+  const rows = many("SELECT * FROM pending_replies ORDER BY created_at LIMIT 60");
   if (rows.length === 0) return 0;
-  let delivered = 0;
+  // One reply covers every message sent to the same person while they were away.
+  const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    const item = {
-      id: String(row.id),
-      playerId: String(row.player_id),
-      npcId: String(row.npc_id),
-      body: String(row.body),
-      channel: (String(row.channel) === "face_to_face" ? "face_to_face" : "phone") as "phone" | "face_to_face",
-      createdAt: String(row.created_at),
-    };
-    const lastTry = row.last_try_at ? Date.parse(String(row.last_try_at)) : 0;
+    const key = `${String(row.player_id)}|${String(row.npc_id)}`;
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+  let delivered = 0;
+  let handled = 0;
+  for (const group of groups.values()) {
+    if (handled >= 4 || delivered >= 2) break;
+    handled += 1;
+    const first = group[0];
+    const playerId = String(first.player_id);
+    const npcId = String(first.npc_id);
+    const lastTry = group.reduce((max, row) => Math.max(max, row.last_try_at ? Date.parse(String(row.last_try_at)) : 0), 0);
     if (Date.now() - lastTry < 20_000) continue;
-    run("UPDATE pending_replies SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), item.id);
+    const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+    const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+    const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+    const ids = group.map((row) => String(row.id));
+    if (!npc || !relationship || !character || !save) {
+      for (const id of ids) run("DELETE FROM pending_replies WHERE id = ?", id);
+      continue;
+    }
+    const now = String(save.now);
+    // Do not reply while the person is asleep, at work or in a meeting.
+    const availability = npcAvailability(npc, now);
+    if (availability.asleep || availability.busy) {
+      for (const id of ids) run("UPDATE pending_replies SET last_try_at = ? WHERE id = ?", nowIso(), id);
+      continue;
+    }
+    for (const id of ids) run("UPDATE pending_replies SET last_try_at = ?, attempts = attempts + 1 WHERE id = ?", nowIso(), id);
     try {
-      const npc = one("SELECT * FROM npcs WHERE id = ?", item.npcId);
-      const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", item.playerId, item.npcId);
-      const character = one("SELECT * FROM characters WHERE player_id = ?", item.playerId);
-      const save = one("SELECT now FROM saves WHERE player_id = ?", item.playerId);
-      if (!npc || !relationship || !character || !save) {
-        run("DELETE FROM pending_replies WHERE id = ?", item.id);
-        continue;
-      }
       const employment = one(
         `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
          WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
          ORDER BY e.start_date DESC LIMIT 1`,
-        item.playerId,
+        playerId,
       );
-      const context = dialogueContext(item.playerId, npc, relationship, character, employment, item.channel, String(save.now));
-      const result = await generateNpcReply(context, item.body);
+      const channel = group.every((row) => String(row.channel) === "face_to_face") ? "face_to_face" : "phone";
+      const context = dialogueContext(playerId, npc, relationship, character, employment, channel, now);
+      const body = group.map((row) => String(row.body)).join("\n");
+      const result = await generateNpcReply(context, body);
       if (!result) continue;
-      const waitedMinutes = Math.max(0, Math.round((Date.now() - Date.parse(item.createdAt)) / 60_000));
-      const apology = unitSeed(`${item.npcId}-${item.createdAt}`) > 0.5;
-      const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(item.createdAt + item.npcId) * LATE_LINES.length)]} ` : "";
+      const waitedMinutes = Math.max(0, Math.round((Date.now() - Date.parse(String(first.created_at))) / 60_000));
+      const apology = unitSeed(`${npcId}-${String(first.created_at)}`) > 0.5;
+      const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(String(first.created_at) + npcId) * LATE_LINES.length)]} ` : "";
       run(
         `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
         randomUUID(),
-        item.playerId,
-        item.npcId,
+        playerId,
+        npcId,
         `${prefix}${result.dialogue}`,
-        String(save.now),
-        JSON.stringify({ provider: result.provider, intent: result.intent, proposedAction: result.proposedAction, fallback: false, delayed: true, waitedMinutes }),
-        item.channel,
-        String(save.now),
+        now,
+        JSON.stringify({ provider: result.provider, intent: result.intent, proposedAction: result.proposedAction, fallback: false, delayed: true, answered: group.length, waitedMinutes }),
+        channel,
+        now,
+      );
+      run(
+        "UPDATE messages SET answered_at = ? WHERE player_id = ? AND npc_id = ? AND sender = 'player' AND answered_at IS NULL",
+        now,
+        playerId,
+        npcId,
       );
       run(
         "UPDATE relationships SET trust = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
         clamp(Number(relationship.trust) + 1),
-        String(save.now),
-        item.playerId,
-        item.npcId,
+        now,
+        playerId,
+        npcId,
       );
-      run("DELETE FROM pending_replies WHERE id = ?", item.id);
+      for (const id of ids) run("DELETE FROM pending_replies WHERE id = ?", id);
       delivered += 1;
     } catch (error) {
       console.error("Pending reply retry failed:", error instanceof Error ? error.message : error);
@@ -5418,6 +5453,32 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   const delay = replyDelayMinutes(npc, availability, now, channelKey);
   const deliverAt = addMinutes(now, delay);
 
+  // An asleep or busy person does not answer now. The message waits in the
+  // queue and one combined reply comes when the person is free again.
+  if (availability.asleep || availability.busy) {
+    run(
+      `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
+      randomUUID(),
+      playerId,
+      npcId,
+      body,
+      now,
+      channelKey,
+      now,
+    );
+    queuePendingReply({ playerId, npcId, body, channel: channelKey, createdAt: now });
+    return {
+      reply: null,
+      replyAt: null,
+      waiting: true,
+      availability: availability.label,
+      now,
+      fallback: false,
+      proposedAction: null,
+      aiPending: true,
+    };
+  }
+
   run(
     `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
     randomUUID(),
@@ -5441,7 +5502,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     ai = null;
   }
   if (!ai) {
-    queuePendingReply({ playerId, npcId, body, channel: channelKey, createdAt: now, attempts: 0, lastTry: 0 });
+    queuePendingReply({ playerId, npcId, body, channel: channelKey, createdAt: now });
     return {
       reply: null,
       replyAt: null,
@@ -6524,6 +6585,12 @@ export function familyNameChild(playerId: string, pregnancyId: unknown, firstNam
 export function familyRegisterBirth(playerId: string, visitId: unknown) {
   tickPlayerTime(playerId);
   const result = completeBirthRegistration(playerId, visitId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function adoptionStart(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = startAdoption(playerId);
   return { ...result, state: getState(playerId) };
 }
 

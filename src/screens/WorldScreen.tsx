@@ -205,6 +205,23 @@ export default function WorldScreen() {
         </Card>
       ) : null}
 
+      {state.facilities ? (
+        <Card className="flat">
+          <span className="section-label">City facilities</span>
+          <div className="col" style={{ gap: 2 }}>
+            {state.facilities.groups.map((facility) => (
+              <div key={facility.key} className="row between small">
+                <span className="muted">{facility.label}</span>
+                <span className="mono">
+                  {facility.count} / {facility.target}
+                  {facility.ok ? " ✓" : " — check"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       <Card className="flat">
         <span className="section-label">Your position</span>
         <p className="card-text">

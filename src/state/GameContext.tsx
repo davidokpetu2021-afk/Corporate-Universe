@@ -69,6 +69,7 @@ interface GameContextValue {
   payHospitalBill: (billId: string) => Promise<string | null>;
   nameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) => Promise<string | null>;
   registerBirth: (visitId: string) => Promise<string | null>;
+  startAdoption: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
 
@@ -698,6 +699,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [act],
   );
   const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
+  const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
 
   const startNewGame = useCallback(async () => {
     resetPlayerKey();
@@ -761,6 +763,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       payHospitalBill,
       nameChild,
       registerBirth,
+      startAdoption,
       startNewGame,
     }),
     [
@@ -816,6 +819,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       payHospitalBill,
       nameChild,
       registerBirth,
+      startAdoption,
       startNewGame,
     ],
   );

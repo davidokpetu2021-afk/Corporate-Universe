@@ -403,6 +403,8 @@ const COMMUNITY_OF_LOCATION: Record<string, string | null> = {
   "akinola-court": "palm-heights",
   "bode-close": "palm-heights",
   "eko-terraces": "palm-heights",
+  "riverside-court": "riverside-community",
+  "palm-grove-montessori": "palm-grove-estate",
   "little-steps-nursery-primary": "palm-heights",
   "gracefield-community-church": "palm-heights",
   "unity-shopping-arcade": "unity-park",
@@ -421,6 +423,7 @@ const COMMUNITY_OF_LOCATION: Record<string, string | null> = {
   "railway-community-mosque": "railway-quarters",
   "railway-recreation-ground-sports": "railway-quarters",
   "railway-police-outpost": "railway-quarters",
+  "hope-harbour-orphanage": "railway-quarters",
   "riverside-market-square": "riverside-community",
   "riverside-community-mosque": "riverside-community",
   "riverside-fitness-recreation-park": "riverside-community",
@@ -621,9 +624,66 @@ export const BUSINESSES: BusinessDef[] = [
   { id: "biz-ca-bank", name: "Meridian Bank Branch (CBD)", type: "bank branch", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-16:00", restDay: 6, holidayOpen: false, inventory: [
     { category: "banking services", quantity: 100, price: 0, minThreshold: 10 },
   ], condition: "healthy", reputation: 65 },
+  // Restaurants: eight more sites so the city has exactly ten.
+  { id: "biz-rest-ogene-kitchen", name: "Ogene Kitchen", type: "restaurant", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-21:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 90, price: 2800, minThreshold: 12 },
+    { category: "drinks", quantity: 80, price: 700, minThreshold: 12 },
+  ], condition: "healthy", reputation: 56 },
+  { id: "biz-rest-unity-kitchen", name: "Unity Kitchen", type: "restaurant", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-21:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 80, price: 3200, minThreshold: 10 },
+    { category: "drinks", quantity: 70, price: 800, minThreshold: 10 },
+  ], condition: "healthy", reputation: 54 },
+  { id: "biz-rest-railway-rice", name: "Railway Rice and Stew", type: "restaurant", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "06:30-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 100, price: 2200, minThreshold: 15 },
+    { category: "drinks", quantity: 90, price: 500, minThreshold: 15 },
+  ], condition: "healthy", reputation: 52 },
+  { id: "biz-rest-riverside-fish", name: "Riverside Fish Grill", type: "restaurant", centreId: "riverside-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "11:00-22:00", restDay: 1, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 60, price: 5500, minThreshold: 8 },
+    { category: "drinks", quantity: 70, price: 1200, minThreshold: 10 },
+  ], condition: "healthy", reputation: 62 },
+  { id: "biz-rest-cedar-bistro", name: "Cedar Terrace Bistro", type: "restaurant", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "09:00-22:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 50, price: 8500, minThreshold: 8 },
+    { category: "drinks", quantity: 60, price: 2000, minThreshold: 8 },
+  ], condition: "healthy", reputation: 68 },
+  { id: "biz-rest-hill-canteen", name: "Institutional Hill Canteen", type: "restaurant", centreId: "central-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-17:00", restDay: 6, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 70, price: 2500, minThreshold: 12 },
+    { category: "drinks", quantity: 60, price: 600, minThreshold: 10 },
+  ], condition: "healthy", reputation: 50 },
+  { id: "biz-rest-galleria-grill", name: "Galleria Grill House", type: "restaurant", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "11:00-23:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "meals", quantity: 70, price: 7500, minThreshold: 10 },
+    { category: "drinks", quantity: 80, price: 1800, minThreshold: 10 },
+  ], condition: "healthy", reputation: 64 },
+  { id: "biz-rest-bode-buka", name: "Bode Close Buka", type: "restaurant", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "06:00-19:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "meals", quantity: 90, price: 1800, minThreshold: 15 },
+    { category: "drinks", quantity: 80, price: 400, minThreshold: 15 },
+  ], condition: "healthy", reputation: 48 },
+  // Salons: six more sites so the city has exactly seven.
+  { id: "biz-salon-meridian", name: "Meridian Style Studio", type: "salon", centreId: "meridian-galleria", ownerNpcId: null, employeeNpcIds: [], openingHours: "09:00-21:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "haircut", quantity: 40, price: 6000, minThreshold: 5 },
+    { category: "braids", quantity: 20, price: 12000, minThreshold: 3 },
+  ], condition: "healthy", reputation: 66 },
+  { id: "biz-salon-unity", name: "Unity Hair and Beauty", type: "salon", centreId: "unity-shopping-arcade", ownerNpcId: null, employeeNpcIds: [], openingHours: "09:00-20:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "haircut", quantity: 30, price: 4000, minThreshold: 5 },
+    { category: "manicure", quantity: 25, price: 3500, minThreshold: 4 },
+  ], condition: "healthy", reputation: 55 },
+  { id: "biz-salon-railway", name: "Railway Braids", type: "salon", centreId: "railway-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-20:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "braids", quantity: 25, price: 8000, minThreshold: 4 },
+    { category: "haircut", quantity: 30, price: 3000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 52 },
+  { id: "biz-salon-oldtown", name: "Old Town Barbers", type: "salon", centreId: "old-town-market", ownerNpcId: null, employeeNpcIds: [], openingHours: "07:00-19:00", restDay: 0, holidayOpen: false, inventory: [
+    { category: "haircut", quantity: 50, price: 2500, minThreshold: 8 },
+  ], condition: "healthy", reputation: 54 },
+  { id: "biz-salon-cedar", name: "Cedar Heights Salon", type: "salon", centreId: "palm-grove-plaza", ownerNpcId: null, employeeNpcIds: [], openingHours: "10:00-20:00", restDay: 1, holidayOpen: false, inventory: [
+    { category: "haircut", quantity: 30, price: 9000, minThreshold: 4 },
+    { category: "spa treatment", quantity: 20, price: 20000, minThreshold: 3 },
+  ], condition: "healthy", reputation: 70 },
+  { id: "biz-salon-riverside", name: "Riverside Grooming Room", type: "salon", centreId: "riverside-market-square", ownerNpcId: null, employeeNpcIds: [], openingHours: "08:00-19:00", restDay: null, holidayOpen: true, inventory: [
+    { category: "haircut", quantity: 35, price: 3000, minThreshold: 5 },
+  ], condition: "healthy", reputation: 49 },
 ];
 
 export const SCHOOLS: SchoolDef[] = [
+  { id: "sch-palm-grove-montessori", name: "Palm Grove Montessori", level: "nursery", locationId: "palm-grove-montessori", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", type: "private", capacity: 120, openingHours: "07:30", closingHours: "15:00", facilities: ["classrooms", "play garden", "library", "toilets"], fee: 180000, condition: "good" },
   { id: "sch-little-steps", name: "Little Steps Nursery & Primary School", level: "primary", locationId: "little-steps-nursery-primary", districtId: "middle-income-residential", neighbourhoodId: "new-market-gardens", type: "private", capacity: 240, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "library", "assembly area", "toilets"], fee: 120000, condition: "good" },
   { id: "sch-unity-community", name: "Unity Community Primary School", level: "primary", locationId: "unity-community-primary", districtId: "middle-income-residential", neighbourhoodId: "unity-park", type: "public", capacity: 300, openingHours: "07:30", closingHours: "14:00", facilities: ["classrooms", "playground", "assembly area", "toilets"], fee: 15000, condition: "fair" },
   { id: "sch-cedar-heights", name: "Cedar Heights Academy", level: "secondary", locationId: "cedar-heights-academy", districtId: "high-income-residential", neighbourhoodId: "cedar-heights", type: "private", capacity: 400, openingHours: "07:00", closingHours: "15:00", facilities: ["classrooms", "science lab", "computer lab", "library", "sports field", "cafeteria"], fee: 350000, condition: "good" },
@@ -635,9 +695,9 @@ export const SCHOOLS: SchoolDef[] = [
 
 export const HEALTH_FACILITIES: HealthFacilityDef[] = [
   { id: "hf-meridian-general", name: "Meridian General Hospital", type: "hospital", locationId: "meridian-general-hospital", districtId: "civic-institutional", neighbourhoodId: null, emergency: true, openingHours: "00:00", closingHours: "23:59", services: ["emergency", "inpatient", "surgery", "laboratory", "pharmacy"], fee: 50000, condition: "good" },
-  { id: "hf-palm-grove-clinic", name: "Palm Grove Private Clinic", type: "clinic", locationId: "palm-grove-private-clinic", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", emergency: false, openingHours: "08:00", closingHours: "18:00", services: ["consultation", "laboratory", "pharmacy"], fee: 80000, condition: "good" },
+  { id: "hf-palm-grove-clinic", name: "Palm Grove Private Hospital", type: "hospital", locationId: "palm-grove-private-clinic", districtId: "high-income-residential", neighbourhoodId: "palm-grove-estate", emergency: false, openingHours: "08:00", closingHours: "18:00", services: ["consultation", "laboratory", "pharmacy", "inpatient", "maternity"], fee: 80000, condition: "good" },
   { id: "hf-unity-primary-care", name: "Unity Primary Healthcare Centre", type: "primary_care", locationId: "unity-primary-healthcare-centre", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["consultation", "immunisation", "maternal care"], fee: 10000, condition: "fair" },
-  { id: "hf-railway-maternity", name: "Railway Maternity & Child Clinic", type: "maternity", locationId: "railway-maternity-clinic", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["maternity", "child health", "consultation"], fee: 15000, condition: "fair" },
+  { id: "hf-railway-maternity", name: "Railway Maternity Hospital", type: "hospital", locationId: "railway-maternity-clinic", districtId: "high-density-residential", neighbourhoodId: "railway-quarters", emergency: false, openingHours: "08:00", closingHours: "17:00", services: ["maternity", "child health", "consultation", "inpatient", "laboratory"], fee: 15000, condition: "fair" },
   { id: "hf-industrial-occupational", name: "Industrial Occupational Health Centre", type: "clinic", locationId: "industrial-occupational-health", districtId: "industrial-logistics", neighbourhoodId: null, emergency: false, openingHours: "07:00", closingHours: "16:00", services: ["occupational health", "first aid", "consultation"], fee: 20000, condition: "fair" },
   { id: "hf-central-pharmacy", name: "Central Pharmacy", type: "pharmacy", locationId: "central-pharmacy", districtId: "cbd", neighbourhoodId: null, emergency: false, openingHours: "08:00", closingHours: "21:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "good" },
   { id: "hf-unity-pharmacy", name: "Unity Pharmacy", type: "pharmacy", locationId: "unity-pharmacy", districtId: "middle-income-residential", neighbourhoodId: "unity-park", emergency: false, openingHours: "08:00", closingHours: "20:00", services: ["dispensing", "over-the-counter"], fee: 0, condition: "fair" },
@@ -776,6 +836,22 @@ export const LOCATIONS: LocationDef[] = [
     districtId: "middle-income-residential",
     blurb: "A quiet close of terraced houses and small apartment buildings.",
     actions: [{ id: "neighbours", name: "See the neighbours", detail: "Meet the residents." }],
+  },
+  {
+    id: "riverside-court",
+    name: "Riverside Court",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "Two busy blocks of rented flats across the river, far from Palm Heights.",
+    actions: [{ id: "neighbours", name: "See the neighbours", detail: "Meet the residents." }],
+  },
+  {
+    id: "palm-grove-montessori",
+    name: "Palm Grove Montessori",
+    district: "Residential",
+    districtId: "high-income-residential",
+    blurb: "Small private nursery and primary school in Palm Grove Estate.",
+    actions: [{ id: "visit", name: "Visit", detail: "Walk in." }],
   },
   {
     id: "eko-terraces",
@@ -1092,7 +1168,7 @@ export const LOCATIONS: LocationDef[] = [
   },
   {
     id: "palm-grove-private-clinic",
-    name: "Palm Grove Private Clinic",
+    name: "Palm Grove Private Hospital",
     district: "Residential",
     districtId: "high-income-residential",
     blurb: "Private outpatient clinic serving higher-income residents.",
@@ -1114,7 +1190,7 @@ export const LOCATIONS: LocationDef[] = [
   },
   {
     id: "railway-maternity-clinic",
-    name: "Railway Maternity & Child Clinic",
+    name: "Railway Maternity Hospital",
     district: "Residential",
     districtId: "high-density-residential",
     blurb: "Maternity and child health clinic for high-density communities.",
@@ -1356,6 +1432,18 @@ export const LOCATIONS: LocationDef[] = [
     blurb: "Business registration, permits and licence renewals.",
     actions: [{ id: "visit", name: "Visit", detail: "Walk in." }, { id: "register", name: "Register", detail: "Register a business." }],
   },
+  // Adoption office
+  {
+    id: "hope-harbour-orphanage",
+    name: "Hope Harbour Children's Home",
+    district: "Residential",
+    districtId: "high-density-residential",
+    blurb: "A registered children's home and adoption office in Railway Quarters.",
+    actions: [
+      { id: "visit", name: "Visit", detail: "Meet the staff." },
+      { id: "adoption", name: "Adoption", detail: "Ask about adoption." },
+    ],
+  },
   // Corporate offices
   {
     id: "meridian-business-tower",
@@ -1463,6 +1551,7 @@ export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
   "akinola-court": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "bode-close": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "eko-terraces": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "riverside-court": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "meridian-grand-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "lagoon-view-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "cedar-court-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },

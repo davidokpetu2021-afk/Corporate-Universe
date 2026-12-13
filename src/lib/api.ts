@@ -207,6 +207,7 @@ export const api = {
       surname,
       delegate,
     }),
+  adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>
     request<{ message: string; state: GameState }>("/api/family/register-birth", {
       playerKey: getPlayerKey(),

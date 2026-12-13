@@ -64,6 +64,7 @@ export const RESIDENTIAL_BLOCKS: Record<string, { name: string; blocks: string[]
   "akinola-court": { name: "Akinola Court", blocks: ["North Court", "Ivy Close", "Savannah Wing"] },
   "bode-close": { name: "Bode Thomas Close", blocks: ["Maple Row", "Hibiscus Row", "Mango Court"] },
   "eko-terraces": { name: "Eko Terraces", blocks: ["South Wing", "Lagoon Wing", "Terra Nova"] },
+  "riverside-court": { name: "Riverside Court", blocks: ["River Block", "Market Block"] },
 };
 
 /** Which building each neighbourhood looks at first. */
@@ -71,9 +72,9 @@ const NEIGHBOURHOOD_HOMES: Record<string, string[]> = {
   "new-market-gardens": ["ogene-villa", "akinola-court", "bode-close", "eko-terraces"],
   "unity-park": ["eko-terraces", "bode-close", "akinola-court", "ogene-villa"],
   "railway-quarters": ["bode-close", "akinola-court", "eko-terraces", "ogene-villa"],
-  "riverside-community": ["akinola-court", "bode-close", "ogene-villa", "eko-terraces"],
   "cedar-heights": ["eko-terraces", "ogene-villa", "bode-close", "akinola-court"],
   "palm-grove-estate": ["eko-terraces", "bode-close", "ogene-villa", "akinola-court"],
+  "riverside-community": ["riverside-court", "bode-close", "akinola-court", "ogene-villa"],
 };
 
 function hashText(text: string): number {
@@ -87,27 +88,41 @@ function hashText(text: string): number {
  * that holds between 1 and 7 residents.
  */
 export function ensureHouseholds(): void {
-  const existing = Number(one("SELECT COUNT(*) AS n FROM households")?.n ?? 0);
-  if (existing === 0) {
-    for (const [locationId, home] of Object.entries(RESIDENTIAL_BLOCKS)) {
-      home.blocks.forEach((block, blockIndex) => {
-        for (let flat = 1; flat <= SIM.flatsPerBlock; flat += 1) {
-          run(
-            `INSERT INTO households (id, location_id, label, block, flat, capacity, kind, tenancy, monthly_rent, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'resident', 'Rented', 0, ?)`,
-            `hh-${locationId}-${blockIndex}-${flat}`,
-            locationId,
-            `${home.name} · ${block} · Flat ${flat}`,
-            block,
-            flat,
-            SIM.householdMax,
-            nowIso(),
-          );
-        }
-      });
-    }
+  // Insert every flat that is missing. A new building gets its flats at once.
+  for (const [locationId, home] of Object.entries(RESIDENTIAL_BLOCKS)) {
+    home.blocks.forEach((block, blockIndex) => {
+      for (let flat = 1; flat <= SIM.flatsPerBlock; flat += 1) {
+        run(
+          `INSERT OR IGNORE INTO households (id, location_id, label, block, flat, capacity, kind, tenancy, monthly_rent, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'resident', 'Rented', 0, ?)`,
+          `hh-${locationId}-${blockIndex}-${flat}`,
+          locationId,
+          `${home.name} · ${block} · Flat ${flat}`,
+          block,
+          flat,
+          SIM.householdMax,
+          nowIso(),
+        );
+      }
+    });
   }
 }
+
+/**
+ * Bisi lives across the city, never in the couple's community or building.
+ * This moves her to a free flat in Riverside Court when she is too close.
+ */
+export function ensureBisiDistance(): void {
+  const bisi = one("SELECT id, household_id FROM npcs WHERE id = 'npc-bisi'");
+  if (!bisi) return;
+  const home = bisi.household_id ? one("SELECT location_id FROM households WHERE id = ?", bisi.household_id) : undefined;
+  if (home && home.location_id === "riverside-court") return;
+  const spare = emptyFlat("riverside-court") ?? emptyFlat();
+  if (!spare) return;
+  // She works from the riverside market. Her flat stays away from Palm Heights.
+  run("UPDATE npcs SET household_id = ?, location_id = 'riverside-market-square' WHERE id = 'npc-bisi'", spare);
+}
+
 
 /** First names in the seeded cast that belong to women. */
 const FEMALE_FIRST_NAMES = new Set([

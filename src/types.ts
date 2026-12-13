@@ -947,7 +947,41 @@ export interface HospitalInfo {
   note: string;
 }
 
+export interface AdoptionInfo {
+  now: string;
+  atOrphanage: boolean;
+  orphanageName: string;
+  fees: { application: number; police: number; medical: number; homeInspection: number; legal: number };
+  totalFees: number;
+  capacity: number;
+  steps: { id: string; label: string; done: boolean; current: boolean }[];
+  adoption: {
+    id: string;
+    stage: string;
+    stageLabel: string;
+    childName: string | null;
+    childAge: number | null;
+    stageAt: string;
+    waitUntil: string | null;
+    courtAt: string | null;
+    approved: boolean | null;
+    note: string | null;
+  } | null;
+  past: { stage: string; child_name: string | null; approved: number | null; started_at: string; note: string | null }[];
+}
+
+export interface FacilityGroupInfo {
+  key: string;
+  label: string;
+  target: number;
+  count: number;
+  names: string[];
+  ok: boolean;
+}
+
 export interface GameState {
+  adoption?: AdoptionInfo;
+  facilities?: { groups: FacilityGroupInfo[]; allOk: boolean; note: string };
   payroll?: PayrollInfo | null;
   gym?: GymInfo;
   housing?: HousingInfo;

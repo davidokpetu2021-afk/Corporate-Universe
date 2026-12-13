@@ -437,6 +437,7 @@ ensureColumn("player_assets", "level", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");
+ensureColumn("messages", "answered_at", "TEXT");
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "jail_until", "TEXT");
 ensureColumn("characters", "jail_reason", "TEXT");
@@ -584,6 +585,22 @@ CREATE TABLE IF NOT EXISTS medical_bills (
   deadline_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'unpaid',
   paid_at TEXT,
+  note TEXT
+);
+
+CREATE TABLE IF NOT EXISTS adoptions (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL,
+  stage TEXT NOT NULL,
+  child_id TEXT,
+  child_name TEXT,
+  child_age INTEGER,
+  child_gender TEXT,
+  started_at TEXT NOT NULL,
+  stage_at TEXT NOT NULL,
+  wait_until TEXT,
+  court_at TEXT,
+  approved INTEGER,
   note TEXT
 );
 
