@@ -1893,6 +1893,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   const networkBonus = Math.round((attributes.networking - 40) / 4) + background.network;
   for (const npc of NPCS) {
     if (personalIds.has(npc.id)) continue;
+    if (one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npc.id)) continue;
     run(
       `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage, phone_shared)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
@@ -1914,6 +1915,9 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
 
   // Background residents exist in the city but hold no tie to the player.
   for (const npc of EXTRA_NPCS) {
+    // The close circle gets its own row below.
+    if (personalIds.has(npc.id)) continue;
+    if (one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npc.id)) continue;
     run(
       `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 'stranger', 0)`,
@@ -1934,6 +1938,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   for (const member of personalCircle) {
     const seed = NPCS.find((n) => n.id === member.id);
     if (!seed) continue;
+    if (one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, seed.id)) continue;
     run(
       `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
@@ -2951,11 +2956,31 @@ export function getState(playerId: string) {
      FROM pending_replies WHERE player_id = ? GROUP BY npc_id`,
     playerId,
   );
+  // Work that waited on a manager settles as soon as its decision time passes.
+  resolveWorkSubmissions(playerId, String(save.now));
   const workTasks = many(
     `SELECT * FROM work_tasks WHERE player_id = ?
-     ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, due_at ASC LIMIT 30`,
+     ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'submitted' THEN 1 ELSE 2 END, due_at ASC LIMIT 30`,
     playerId,
-  );
+  ).map((task) => ({
+    ...task,
+    workflow: (() => {
+      try {
+        const steps = JSON.parse(String(task.workflow ?? "[]"));
+        return Array.isArray(steps) ? steps : [];
+      } catch {
+        return [];
+      }
+    })(),
+    score_breakdown: (() => {
+      try {
+        const parts = JSON.parse(String(task.score_breakdown ?? "[]"));
+        return Array.isArray(parts) ? parts : [];
+      } catch {
+        return [];
+      }
+    })(),
+  }));
   const reviews = many(
     "SELECT * FROM performance_reviews WHERE player_id = ? ORDER BY created_at DESC LIMIT 12",
     playerId,
@@ -3085,6 +3110,20 @@ export function getState(playerId: string) {
 // Work tasks and performance reviews
 // ---------------------------------------------------------------------------
 
+type TaskType =
+  | "individual"
+  | "delegation"
+  | "senior_review"
+  | "managerial"
+  | "boss"
+  | "team"
+  | "administrative"
+  | "decision"
+  | "inspection"
+  | "escalation";
+
+type TaskAuthority = "self" | "senior" | "manager" | "boss" | "team";
+
 interface TaskTemplate {
   title: string;
   detail: string;
@@ -3092,6 +3131,7 @@ interface TaskTemplate {
   difficulty: number;
   priority: "low" | "normal" | "high" | "urgent";
   estimateMinutes: number;
+  type?: TaskType;
 }
 
 const TASK_POOL: TaskTemplate[] = [
@@ -3147,6 +3187,16 @@ const TASK_POOL: TaskTemplate[] = [
   { title: "Review the dashboard numbers", detail: "Check the five headline metrics and note anything that moved more than ten percent.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
   { title: "Fix the broken report", detail: "Find the null in the source data and rerun the extract.", department: "Data", difficulty: 2, priority: "high", estimateMinutes: 60 },
   { title: "Build the weekly extract", detail: "Pull the records, check the row count and drop the file in the shared folder.", department: "Data", difficulty: 1, priority: "normal", estimateMinutes: 30 },
+  // Task types that need other people. They test more than one skill.
+  { title: "Brief the clerk on the filing run", detail: "Hand the filing to a junior clerk, set the order and check the first shelf.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 30, type: "delegation" },
+  { title: "Send the credit paper to a senior analyst", detail: "Finish the paper, add the two risk lines and pass it to a senior analyst for a read.", department: "Finance", difficulty: 2, priority: "high", estimateMinutes: 60, type: "senior_review" },
+  { title: "Get the leave request approved", detail: "Fill the form, attach the roster cover and send it to your manager.", department: "General", difficulty: 1, priority: "normal", estimateMinutes: 25, type: "administrative" },
+  { title: "Take the supplier choice to your manager", detail: "Compare the three quotes, pick one and put the choice to your manager.", department: "Operations", difficulty: 2, priority: "high", estimateMinutes: 45, type: "managerial" },
+  { title: "Report the month-end result to the boss", detail: "Close the numbers, write one page and take it to the boss.", department: "Finance", difficulty: 3, priority: "high", estimateMinutes: 90, type: "boss" },
+  { title: "Run the campaign handover", detail: "Brief the team, collect the copy and the artwork, then sign the pack off.", department: "Marketing", difficulty: 2, priority: "normal", estimateMinutes: 75, type: "team" },
+  { title: "Choose the new support vendor", detail: "Read the three offers, weigh cost against cover and pick a route.", department: "Operations", difficulty: 2, priority: "normal", estimateMinutes: 50, type: "decision" },
+  { title: "Inspect the closed tickets", detail: "Check a sample of closed tickets for a real fix and record what you find.", department: "Customer Service", difficulty: 2, priority: "normal", estimateMinutes: 45, type: "inspection" },
+  { title: "Escalate the broken stock count", detail: "Log the mismatch, note the risk and send it up with two options.", department: "Operations", difficulty: 2, priority: "urgent", estimateMinutes: 40, type: "escalation" },
 ];
 
 function taskPoolFor(department: string): TaskTemplate[] {
@@ -3166,6 +3216,119 @@ function taskPoolFor(department: string): TaskTemplate[] {
     return false;
   });
   return match.length > 0 ? match : TASK_POOL.filter((t) => t.department === "General");
+}
+
+// Each task type has its own route and completion authority.
+const TASK_ROUTES: Record<TaskType, { authority: TaskAuthority; steps: { label: string; actor: "you" | "other" }[] }> = {
+  individual: { authority: "self", steps: [{ label: "You do the work", actor: "you" }] },
+  delegation: {
+    authority: "team",
+    steps: [
+      { label: "You brief the person", actor: "you" },
+      { label: "They do the work", actor: "other" },
+      { label: "You check the result", actor: "you" },
+    ],
+  },
+  senior_review: {
+    authority: "senior",
+    steps: [
+      { label: "You prepare the work", actor: "you" },
+      { label: "A senior colleague reviews it", actor: "other" },
+    ],
+  },
+  managerial: {
+    authority: "manager",
+    steps: [
+      { label: "You prepare the submission", actor: "you" },
+      { label: "Your manager decides", actor: "other" },
+    ],
+  },
+  boss: {
+    authority: "boss",
+    steps: [
+      { label: "You finish the assignment", actor: "you" },
+      { label: "The boss signs it off", actor: "other" },
+    ],
+  },
+  team: {
+    authority: "team",
+    steps: [
+      { label: "You brief the team", actor: "you" },
+      { label: "The team adds their part", actor: "other" },
+      { label: "You check and sign off", actor: "you" },
+    ],
+  },
+  administrative: {
+    authority: "senior",
+    steps: [
+      { label: "You complete the record", actor: "you" },
+      { label: "A senior officer checks the entry", actor: "other" },
+    ],
+  },
+  decision: {
+    authority: "manager",
+    steps: [
+      { label: "You study the options", actor: "you" },
+      { label: "You choose a route", actor: "you" },
+      { label: "Your manager confirms it", actor: "other" },
+    ],
+  },
+  inspection: {
+    authority: "manager",
+    steps: [
+      { label: "You inspect the work", actor: "you" },
+      { label: "You record the findings", actor: "you" },
+      { label: "Your manager receives the report", actor: "other" },
+    ],
+  },
+  escalation: {
+    authority: "senior",
+    steps: [
+      { label: "You write the problem note", actor: "you" },
+      { label: "A senior manager decides", actor: "other" },
+    ],
+  },
+};
+
+function taskTypeFor(template: TaskTemplate): TaskType {
+  if (template.type) return template.type;
+  const text = `${template.title} ${template.detail}`.toLowerCase();
+  if (/inspect|audit|spot-check|recount|verify/.test(text)) return "inspection";
+  if (/choose|decide|select|pick a route|plan the/.test(text)) return "decision";
+  if (/file|submit|form|register|update the .*record|book/.test(text)) return "administrative";
+  if (/review the pull request|review the credit|review the file/.test(text)) return "senior_review";
+  return "individual";
+}
+
+/** The person who signs the task off. The closest rank above the player wins. */
+function pickApprover(employment: Row, authority: TaskAuthority): Row | undefined {
+  const myRank = playerRank(String(employment.person_id));
+  const company = one("SELECT id FROM companies WHERE id = ?", employment.company_id);
+  if (!company) return undefined;
+  const rows = many("SELECT * FROM npcs WHERE company_id = ?", employment.company_id).filter(
+    (npc) => npcRank(npc.role) > myRank,
+  );
+  if (rows.length === 0) return undefined;
+  const target = authority === "boss" ? 100 : authority === "manager" ? myRank + 2 : myRank + 1;
+  return rows.sort((a, b) => Math.abs(npcRank(a.role) - target) - Math.abs(npcRank(b.role) - target))[0];
+}
+
+function buildWorkflow(type: TaskType, approverName: string | null): { label: string; who: string }[] {
+  const route = TASK_ROUTES[type] ?? TASK_ROUTES.individual;
+  return route.steps.map((step) => ({
+    label: step.actor === "you" ? step.label : approverName ? `${step.label} · ${approverName}` : step.label,
+    who: step.actor === "you" ? "you" : approverName ?? "Someone senior",
+  }));
+}
+
+function readWorkflow(task: Row): { label: string; who: string }[] {
+  try {
+    const parsed = JSON.parse(String(task.workflow ?? "[]"));
+    if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+  } catch {
+    // A task from an older save has no route. Treat it as a personal task.
+  }
+  return [{ label: "You do the work", who: "you" }];
 }
 
 function activeEmployment(playerId: string): Row | undefined {
@@ -3209,10 +3372,17 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
   const pool = taskPoolFor(employment.department as string);
   const template = pool[Math.floor(Math.random() * pool.length)];
   const id = randomUUID();
+  const type = taskTypeFor(template);
+  const route = TASK_ROUTES[type];
+  const needsPerson = route.authority !== "self" && route.authority !== "team";
+  const approver = needsPerson ? pickApprover(employment, route.authority) : undefined;
+  const teamName = route.authority === "team" ? "the team" : null;
+  const workflow = buildWorkflow(type, approver ? String(approver.name) : teamName);
   run(
     `INSERT INTO work_tasks
-      (id, player_id, employment_id, company_id, title, detail, department, difficulty, priority, estimate_minutes, status, due_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+      (id, player_id, employment_id, company_id, title, detail, department, difficulty, priority, estimate_minutes, status, due_at, created_at,
+       task_type, authority, workflow, approver_id, stage)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, 0)`,
     id,
     playerId,
     employment.id,
@@ -3225,6 +3395,10 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     template.estimateMinutes,
     addDays(now, dueInDays),
     now,
+    type,
+    route.authority,
+    JSON.stringify(workflow),
+    approver ? approver.id : null,
   );
   return id;
 }
@@ -3313,100 +3487,380 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   }
   const skillKey = skillKeyFor(String(task.department), String(task.title));
   const skillBefore = skillLevel(playerId, skillKey, nowText);
-  const needed = approach.attributes.reduce((sum, k) => sum + attrs[k], 0) / approach.attributes.length;
   const difficulty = Number(task.difficulty);
   const late = Date.parse(String(task.due_at)) < Date.parse(nowText);
-  // Tired work is slower and weaker. Critical fatigue hits hardest.
   const energyNow = Number(character.energy ?? 100);
-  const lowEnergy = energyNow < 30;
-  const fatiguePenalty = energyNow < 20 ? -14 : lowEnergy ? -8 : 0;
-  // The result is the skill you bring times the way you handle the task. Fast
-  // work is quicker and a little sharper. Careful work trades speed for calm.
-  const speed = approachKey === "fast" ? 1.1 : approachKey === "careful" ? 0.98 : 1.04;
-  const score = clamp(
-    24 + skillBefore * 0.44 * speed + approach.quality * 2.4 + (needed - 50) * 0.22 - difficulty * 3.5 + fatiguePenalty + Math.random() * 8,
-    5,
-    99,
+  const foodNow = Number(character.food ?? 100);
+  const workload = openTaskCount(playerId);
+  // The route says who does what and who signs the task off.
+  const stage = Number(task.stage ?? 0);
+  const workflow = readWorkflow(task);
+  const playerSteps = workflow.filter((step) => step.who === "you").length || 1;
+  const finalPlayerStep = stage >= playerSteps - 1;
+  const authority = String(task.authority ?? "self") as TaskAuthority;
+  const approver = task.approver_id ? one("SELECT * FROM npcs WHERE id = ?", task.approver_id) : undefined;
+  const approverTrust = approver
+    ? Number(
+        one("SELECT trust FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, approver.id)?.trust ??
+          50,
+      )
+    : 50;
+  const monthsInRole = Math.max(
+    0,
+    Math.floor((Date.parse(nowText) - Date.parse(String(employment.start_date))) / 2_629_800_000),
   );
+  // More than skills decide the result. Tired, hungry, loaded or hurried work
+  // scores lower, and the person who signs it off counts too.
+  const experienceBonus = Math.min(8, monthsInRole);
+  const stress =
+    (energyNow < 35 ? 10 : 0) +
+    (foodNow < 40 ? 8 : 0) +
+    Math.max(0, workload - 2) * 3 +
+    (late ? 5 : 0);
+  const factors: { label: string; points: number }[] = [
+    { label: `${SKILL_LABELS[skillKey] ?? skillKey} skill`, points: Math.round(skillBefore * 0.35) },
+    { label: "Intelligence", points: Math.round(attrs.intelligence * 0.1) },
+    { label: "Attention to detail", points: Math.round(attrs.discipline * 0.1) },
+    { label: "Professional judgement", points: Math.round(attrs.professionalism * 0.08) },
+    { label: "Communication", points: Math.round(attrs.communication * 0.06) },
+    { label: "Leadership", points: Math.round(attrs.leadership * 0.04) },
+    { label: `Experience (${monthsInRole} mo in role)`, points: experienceBonus },
+    { label: `How you worked (${approach.label})`, points: Math.round(approach.quality * 2.2) },
+    { label: "Trust from the approver", points: Math.round((approverTrust - 50) * 0.08) },
+    { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 3.5) },
+    { label: "Energy, food and workload", points: -stress },
+  ];
+  const score = clamp(18 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 5, 99);
   const success = score >= 50;
-  const gain = success ? (score >= 80 ? 4 : 3) : 1;
+  const gain = finalPlayerStep ? (success ? (score >= 80 ? 4 : 3) : 1) : 1;
   const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
   // Work also shapes the underlying attributes, a little at a time.
   applyWorkAttributeGain(playerId, skillKey, approachKey, success, score);
   const stamp = nowIso();
+  const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
+  const breakdown = JSON.stringify(factors);
+  const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
 
-  run(
-    "UPDATE work_tasks SET status = ?, approach = ?, score = ?, completed_at = ? WHERE id = ?",
-    success ? "done" : "failed",
-    approachKey,
-    Math.round(score),
-    stamp,
-    task.id,
-  );
+  const advanceTaskClock = () => {
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+    const taskNow = addMinutes(save.now as string, taskMinutes);
+    run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
+    maybePostNews(playerId, taskNow);
+    return taskNow;
+  };
 
-  const performanceDelta = success ? (score >= 80 ? 7 : 4) : -3;
-  run(
-    "UPDATE employments SET performance = ?, last_review_at = COALESCE(last_review_at, start_date) WHERE id = ?",
-    clamp(Number(employment.performance) + performanceDelta - (late ? 2 : 0)),
-    employment.id,
-  );
+  // Another player step comes first. The task stays open.
+  if (!finalPlayerStep) {
+    const nextStage = stage + 1;
+    run(
+      "UPDATE work_tasks SET stage = ?, approach = ?, score = ?, score_breakdown = ? WHERE id = ?",
+      nextStage,
+      approachKey,
+      Math.round(score),
+      breakdown,
+      task.id,
+    );
+    advanceTaskClock();
+    return {
+      status: "open" as const,
+      score: Math.round(score),
+      bonus: 0,
+      skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
+      message: `Step ${stage + 1} of ${playerSteps} done. Next: ${workflow[stage + 1]?.label ?? "another step"}.`,
+      state: getState(playerId),
+    };
+  }
+
   run(
     "UPDATE characters SET xp = xp + ?, energy = ?, food = ? WHERE player_id = ?",
     success ? 12 : 4,
-    Math.max(0, Number(character.energy ?? 100) - 10),
-    Math.max(0, Number(character.food ?? 100) - 6),
+    Math.max(0, energyNow - 10),
+    Math.max(0, foodNow - 6),
     playerId,
   );
-
   collapseFromExhaustion(playerId, stamp);
 
-  let bonus = 0;
-  if (success && score >= 85) {
-    bonus = 5000;
-    const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
-    if (account) {
-      postTransaction({
-        playerId,
-        accountId: account.id as string,
-        amount: bonus,
-        type: "performance_bonus",
-        description: `Spot bonus - ${task.title}`,
-        reference: `bonus-${String(task.id).slice(0, 8)}`,
-        timestamp: stamp,
-        idempotencyKey: `bonus-${task.id}`,
-      });
+  // The work is done. Now the result lands, here or with someone else.
+  const settle = (ok: boolean, decidedBy: string | null) => {
+    let bonus = 0;
+    if (ok && score >= 85) {
+      bonus = 5000;
+      const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+      if (account) {
+        try {
+          postTransaction({
+            playerId,
+            accountId: account.id as string,
+            amount: bonus,
+            type: "performance_bonus",
+            description: `Spot bonus - ${task.title}`,
+            reference: `bonus-${String(task.id).slice(0, 8)}`,
+            timestamp: stamp,
+            idempotencyKey: `bonus-${task.id}`,
+          });
+        } catch {
+          bonus = 0;
+        }
+      }
     }
+    const performanceDelta = ok ? (score >= 80 ? 7 : 4) : -3;
+    run(
+      "UPDATE employments SET performance = ?, promotion_points = promotion_points + ?, last_review_at = COALESCE(last_review_at, start_date) WHERE id = ?",
+      clamp(Number(employment.performance) + performanceDelta - (late ? 2 : 0)),
+      ok ? (score >= 85 ? 3 : 2) : 0,
+      employment.id,
+    );
+    if (!ok) applySalaryFine(playerId, 0.2, `Task not completed in time - ${task.title}`, stamp);
+    if (ok && score >= 85) {
+      run("UPDATE companies SET reputation = MIN(100, reputation + 1) WHERE id = ?", employment.company_id);
+    }
+    run(
+      "UPDATE work_tasks SET status = ?, completed_at = ?, decision = ?, feedback = ? WHERE id = ?",
+      ok ? "done" : "failed",
+      stamp,
+      ok ? "approved" : "failed",
+      `${decidedBy ? `${decidedBy}: ` : ""}${ok ? "approved" : "needs another pass"}`,
+      task.id,
+    );
+    const note = ok
+      ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}${decidedBy ? `. Signed off by ${decidedBy}` : ""}.`
+      : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass. ${skillNote}.`;
+    const eventId = recordEvent(
+      playerId,
+      ok ? "work.task_done" : "work.task_failed",
+      { taskId: task.id, score: Math.round(score), approach: approachKey, late, decidedBy },
+      "player_action",
+    );
+    notify(
+      playerId,
+      "calendar",
+      ok ? `Task complete - ${task.title}` : `Task needs work - ${task.title}`,
+      note,
+      eventId,
+    );
+    return { note, bonus };
+  };
+
+  // The player signs off alone, or the team does the shared part.
+  if (authority === "self" || !approver) {
+    const { note, bonus } = settle(success, null);
+    advanceTaskClock();
+    return {
+      status: success ? ("done" as const) : ("failed" as const),
+      score: Math.round(score),
+      bonus,
+      skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
+      message: note,
+      state: getState(playerId),
+    };
   }
 
-  if (!success) applySalaryFine(playerId, 0.2, `Task not completed in time - ${task.title}`, stamp);
-  const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
-  const note = success
-    ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}.`
-    : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass. ${skillNote}.`;
+  if (authority === "team") {
+    const department = one(
+      "SELECT headcount, salary FROM company_departments WHERE company_id = ? AND name = ?",
+      employment.company_id,
+      employment.department,
+    );
+    const teamQuality = clamp(40 + Math.min(25, Number(department?.headcount ?? 2) * 4));
+    const ok = score * 0.7 + teamQuality * 0.3 >= 50;
+    const { note, bonus } = settle(ok, "the team");
+    advanceTaskClock();
+    return {
+      status: ok ? ("done" as const) : ("failed" as const),
+      score: Math.round(score),
+      bonus,
+      skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
+      message: `${note} Team quality ${teamQuality}.`,
+      state: getState(playerId),
+    };
+  }
+
+  // A senior person, a manager or the boss decides. The decision waits for them.
+  const waitMinutes = authority === "boss" ? 90 : authority === "manager" ? 60 : 40;
+  const decisionAt = addMinutes(nowText, waitMinutes);
+  run(
+    `UPDATE work_tasks SET status = 'submitted', stage = ?, approach = ?, score = ?, score_breakdown = ?,
+       submitted_at = ?, decision_at = ?, decision = 'pending', feedback = ? WHERE id = ?`,
+    workflow.length - 1,
+    approachKey,
+    Math.round(score),
+    breakdown,
+    nowText,
+    decisionAt,
+    `With ${workflow[workflow.length - 1]?.who ?? "your senior"} for a decision.`,
+    task.id,
+  );
+  const who = String(approver.name ?? "your senior");
   const eventId = recordEvent(
     playerId,
-    success ? "work.task_done" : "work.task_failed",
-    { taskId: task.id, score: Math.round(score), approach: approachKey, late },
+    "work.task_submitted",
+    { taskId: task.id, score: Math.round(score), approver: approver.id, decisionAt },
     "player_action",
   );
-  notify(playerId, "calendar", success ? `Task complete - ${task.title}` : `Task needs work - ${task.title}`, note, eventId);
-
-  // Doing a task takes a short slice of the working day, at most 30 minutes.
-  const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const taskNow = addMinutes(save.now as string, taskMinutes);
-  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
-  maybePostNews(playerId, taskNow);
-
+  notify(
+    playerId,
+    "calendar",
+    `Submitted - ${task.title}`,
+    `${who} has your work. The decision is due around ${decisionAt.slice(11, 16)}.`,
+    eventId,
+  );
+  advanceTaskClock();
   return {
-    status: success ? ("done" as const) : ("failed" as const),
+    status: "submitted" as const,
     score: Math.round(score),
-    bonus,
+    bonus: 0,
     skill: { key: skillKey, label: SKILL_LABELS[skillKey] ?? skillKey, level: skillAfter, gained: gain },
-    message: note,
+    message: `${task.title} is with ${who}. Decision expected around ${decisionAt.slice(11, 16)}.`,
     state: getState(playerId),
   };
 }
+
+/**
+ * Decisions that come back from a manager, senior or the boss. Runs with the
+ * game clock, so a long time jump settles every due submission in order.
+ */
+function resolveWorkSubmissions(playerId: string, now: string): void {
+  const due = many(
+    `SELECT * FROM work_tasks WHERE player_id = ? AND status = 'submitted'
+     AND decision_at IS NOT NULL AND decision_at <= ?`,
+    playerId,
+    now,
+  );
+  for (const task of due) {
+    const employment = one("SELECT * FROM employments WHERE id = ?", task.employment_id);
+    if (!employment || (employment.status !== "probation" && employment.status !== "active")) {
+      run("UPDATE work_tasks SET status = 'cancelled', feedback = 'The role ended before a decision.' WHERE id = ?", task.id);
+      continue;
+    }
+    const score = Number(task.score ?? 50);
+    const approver = task.approver_id ? one("SELECT * FROM npcs WHERE id = ?", task.approver_id) : undefined;
+    const trust = Number(
+      one("SELECT trust FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, task.approver_id)?.trust ??
+        50,
+    );
+    const authority = String(task.authority ?? "senior");
+    const strictness = authority === "boss" ? 12 : authority === "manager" ? 8 : 5;
+    const reworked = Number(task.rework_count ?? 0) > 0 ? -5 : 0;
+    const approveChance = clamp(score + (trust - 50) * 0.15 - strictness + reworked, 0, 100);
+    const roll = Math.random() * 100;
+    const who = String(approver?.name ?? "Your senior");
+    let outcome: "approved" | "rework" | "rejected";
+    if (roll < approveChance && score >= 45) outcome = "approved";
+    else if (roll < approveChance + 25 || score >= 40) outcome = "rework";
+    else outcome = "rejected";
+    const decidedAt = String(task.decision_at ?? now);
+
+    if (outcome === "approved") {
+      const performanceDelta = score >= 80 ? 7 : 4;
+      run(
+        "UPDATE employments SET performance = ?, promotion_points = promotion_points + ? WHERE id = ?",
+        clamp(Number(employment.performance) + performanceDelta),
+        score >= 85 ? 3 : 2,
+        employment.id,
+      );
+      let bonus = 0;
+      if (score >= 85) {
+        bonus = 5000;
+        const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+        if (account) {
+          try {
+            postTransaction({
+              playerId,
+              accountId: account.id as string,
+              amount: bonus,
+              type: "performance_bonus",
+              description: `Approved work bonus - ${task.title}`,
+              reference: `bonus-${String(task.id).slice(0, 8)}`,
+              timestamp: decidedAt,
+              idempotencyKey: `bonus-${task.id}`,
+            });
+          } catch {
+            bonus = 0;
+          }
+        }
+        run("UPDATE companies SET reputation = MIN(100, reputation + 1) WHERE id = ?", employment.company_id);
+      }
+      run(
+        "UPDATE work_tasks SET status = 'done', completed_at = ?, decision = 'approved', feedback = ? WHERE id = ?",
+        decidedAt,
+        `${who} approved the work.${bonus ? ` Spot bonus ₦${bonus.toLocaleString("en-NG")}.` : ""}`,
+        task.id,
+      );
+      const eventId = recordEvent(
+        playerId,
+        "work.task_done",
+        { taskId: task.id, score, approver: task.approver_id, outcome },
+        "simulation",
+      );
+      notify(
+        playerId,
+        "calendar",
+        `Approved - ${task.title}`,
+        `${who} signed off your work. Score ${score}.${bonus ? ` Spot bonus ₦${bonus.toLocaleString("en-NG")}.` : ""}`,
+        eventId,
+      );
+    } else if (outcome === "rework") {
+      const difficulty = Math.min(5, Number(task.difficulty) + 1);
+      run(
+        `UPDATE work_tasks SET status = 'open', stage = 0, decision = 'rework', rework_count = rework_count + 1,
+           difficulty = ?, due_at = ?, completed_at = NULL, decision_at = NULL, feedback = ? WHERE id = ?`,
+        difficulty,
+        addDays(now, 1),
+        `${who} sent it back: fix it and submit again.`,
+        task.id,
+      );
+      run(
+        "UPDATE employments SET performance = ? WHERE id = ?",
+        clamp(Number(employment.performance) - 1),
+        employment.id,
+      );
+      const eventId = recordEvent(
+        playerId,
+        "work.task_rework",
+        { taskId: task.id, score, approver: task.approver_id },
+        "simulation",
+      );
+      notify(
+        playerId,
+        "calendar",
+        `Rework needed - ${task.title}`,
+        `${who} sent the work back. Fix it and submit it again.`,
+        eventId,
+      );
+    } else {
+      run(
+        "UPDATE work_tasks SET status = 'rejected', completed_at = ?, decision = 'rejected', feedback = ? WHERE id = ?",
+        decidedAt,
+        `${who} rejected the work. It is on your record.`,
+        task.id,
+      );
+      const warnings = Number(employment.warnings ?? 0) + 1;
+      run(
+        "UPDATE employments SET performance = ?, warnings = ? WHERE id = ?",
+        clamp(Number(employment.performance) - (warnings >= 3 ? 7 : 3)),
+        warnings,
+        employment.id,
+      );
+      applySalaryFine(playerId, 0.3, `Rejected work - ${task.title}`, decidedAt);
+      run("UPDATE companies SET reputation = MAX(0, reputation - 1) WHERE id = ?", employment.company_id);
+      const eventId = recordEvent(
+        playerId,
+        "work.task_rejected",
+        { taskId: task.id, score, approver: task.approver_id, warnings },
+        "simulation",
+      );
+      notify(
+        playerId,
+        "calendar",
+        `Rejected - ${task.title}`,
+        `${who} rejected the work. Warning ${warnings} of 3 on your record.${warnings >= 3 ? " A disciplinary note is now on file." : ""}`,
+        eventId,
+      );
+    }
+  }
+}
+
+
 
 function promotionLadderFor(department: string): string[] {
   const d = String(department || "").toLowerCase();

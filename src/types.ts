@@ -684,12 +684,23 @@ export interface WorkTask {
   difficulty: number;
   priority: "low" | "normal" | "high" | "urgent";
   estimate_minutes: number;
-  status: "open" | "done" | "failed" | "missed" | "cancelled";
+  status: "open" | "submitted" | "done" | "failed" | "rejected" | "missed" | "cancelled";
   due_at: string;
   created_at: string;
   completed_at: string | null;
   approach: string | null;
   score: number | null;
+  task_type?: string;
+  authority?: "self" | "senior" | "manager" | "boss" | "team";
+  workflow?: { label: string; who: string }[];
+  approver_id?: string | null;
+  stage?: number;
+  submitted_at?: string | null;
+  decision_at?: string | null;
+  decision?: string | null;
+  rework_count?: number;
+  feedback?: string | null;
+  score_breakdown?: { label: string; points: number }[];
 }
 
 export interface PerformanceReview {

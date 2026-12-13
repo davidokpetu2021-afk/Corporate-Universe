@@ -1855,3 +1855,33 @@ p {
 .weather-hero {
   background: linear-gradient(160deg, rgba(86, 200, 255, 0.22), rgba(28, 126, 214, 0.12));
 }
+
+.task-progress {
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.task-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 60ms linear;
+}
+
+.task-route {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted-2);
+}
+
+.task-route .done {
+  color: var(--muted);
+}
+
+.task-route .current {
+  color: var(--text);
+  font-weight: 650;
+}

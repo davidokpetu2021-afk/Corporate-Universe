@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { clock, naira, shortDate } from "../lib/format";
 import { Card, Empty, SectionLabel } from "./Bits";
-import type { CompanyDepartment } from "../types";
+import type { CompanyDepartment, WorkTask } from "../types";
 
 const APPROACHES: { id: "careful" | "fast" | "delegate" | "escalate"; label: string; hint: string }[] = [
   { id: "careful", label: "Careful", hint: "Check the work before it goes out." },
@@ -14,12 +14,67 @@ const APPROACHES: { id: "careful" | "fast" | "delegate" | "escalate"; label: str
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
+const TYPE_LABEL: Record<string, string> = {
+  individual: "Your own work",
+  delegation: "Delegation",
+  senior_review: "Senior review",
+  managerial: "Manager approval",
+  boss: "Boss submission",
+  team: "Team work",
+  administrative: "Administrative",
+  decision: "Decision",
+  inspection: "Inspection",
+  escalation: "Escalation",
+};
+
+/** The progress bar runs for 4 to 8 real seconds before the result lands. */
+function TaskProgress({
+  difficulty,
+  onDone,
+  onCancel,
+}: {
+  difficulty: number;
+  onDone: () => void;
+  onCancel: () => void;
+}) {
+  const seconds = Math.min(8, Math.max(4, 3 + difficulty));
+  const [pct, setPct] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const tick = setInterval(() => setPct(Math.min(100, ((Date.now() - start) / (seconds * 1000)) * 100)), 60);
+    const done = setTimeout(() => {
+      clearInterval(tick);
+      setPct(100);
+      onDone();
+    }, seconds * 1000);
+    return () => {
+      clearInterval(tick);
+      clearTimeout(done);
+    };
+    // The duration is fixed for this task when the run starts.
+  }, []);
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <div className="task-progress" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+      <div className="row between small">
+        <span className="muted">Working · {seconds}s</span>
+        <button className="btn btn-sm btn-ghost" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Open work tasks for the player's current job. Completing one moves performance. */
 export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const state = useGameState();
   const { completeTask, busy } = useGame();
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [runTask, setRunTask] = useState<{ task: WorkTask; approach: (typeof APPROACHES)[number]["id"] } | null>(null);
 
   const open = state.workTasks
     .filter((t) => t.status === "open")
@@ -28,15 +83,26 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
         (PRIORITY_RANK[a.priority] ?? 9) - (PRIORITY_RANK[b.priority] ?? 9) ||
         Date.parse(a.due_at) - Date.parse(b.due_at),
     );
-  const recent = state.workTasks.filter((t) => t.status !== "open").slice(0, compact ? 1 : 3);
+  const waiting = state.workTasks.filter((t) => t.status === "submitted");
+  const recent = state.workTasks
+    .filter((t) => t.status !== "open" && t.status !== "submitted")
+    .slice(0, compact ? 1 : 3);
   const performance = state.employment?.performance ?? 0;
   const openMinutes = open.reduce((sum, t) => sum + (t.estimate_minutes || 0), 0);
 
   const run = async (taskId: string, approach: (typeof APPROACHES)[number]["id"]) => {
     setNotice(null);
     const message = await completeTask(taskId, approach);
+    setRunTask(null);
     setOpenId(null);
     if (message) setNotice(message);
+  };
+
+  const start = (task: WorkTask, approach: (typeof APPROACHES)[number]["id"]) => {
+    if (busy) return;
+    setNotice(null);
+    setOpenId(null);
+    setRunTask({ task, approach });
   };
 
   return (
@@ -63,7 +129,30 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                     <span className="pill">L{task.difficulty}</span>
                   </div>
                 </div>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <span className="pill">{TYPE_LABEL[task.task_type ?? "individual"] ?? task.task_type}</span>
+                  {(task.rework_count ?? 0) > 0 ? <span className="pill bad">Rework {task.rework_count}</span> : null}
+                </div>
                 <span className="small muted">{task.detail}</span>
+                {(task.workflow?.length ?? 0) > 1 ? (
+                  <div className="task-route small">
+                    {task.workflow!.map((step, index) => (
+                      <span
+                        key={`${task.id}-step-${index}`}
+                        className={
+                          index < (task.stage ?? 0)
+                            ? "done"
+                            : index === (task.stage ?? 0)
+                              ? "current"
+                              : ""
+                        }
+                      >
+                        {index < (task.stage ?? 0) ? "\u2713 " : ""}
+                        {step.label}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 <div className="row between small">
                   <span className="muted">
                     {task.department} · start {shortDate(task.created_at)} {clock(task.created_at)} · ~{task.estimate_minutes} min · due {shortDate(task.due_at)}
@@ -72,14 +161,20 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                     {Date.parse(task.due_at) < Date.parse(state.save.now) ? "late" : "on time"}
                   </span>
                 </div>
-                {openId === task.id ? (
+                {runTask?.task.id === task.id ? (
+                  <TaskProgress
+                    difficulty={task.difficulty}
+                    onDone={() => void run(task.id, runTask.approach)}
+                    onCancel={() => setRunTask(null)}
+                  />
+                ) : openId === task.id ? (
                   <div className="col" style={{ gap: 6 }}>
                     {APPROACHES.map((a) => (
                       <button
                         key={a.id}
                         className="option"
                         disabled={busy !== null}
-                        onClick={() => void run(task.id, a.id)}
+                        onClick={() => start(task, a.id)}
                       >
                         <div className="col" style={{ gap: 2 }}>
                           <span className="small" style={{ fontWeight: 650 }}>
@@ -102,6 +197,23 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
             ))}
           </div>
         )}
+        {waiting.length > 0 ? (
+          <div className="col" style={{ gap: 6 }}>
+            <span className="section-label">Waiting for a decision</span>
+            {waiting.map((task) => (
+              <div key={task.id} className="col" style={{ gap: 2 }}>
+                <div className="row between small">
+                  <span style={{ fontWeight: 600 }}>{task.title}</span>
+                  <span className="pill accent">{task.score ?? "—"}</span>
+                </div>
+                <span className="small muted">
+                  {task.feedback ?? "With your senior."}
+                  {task.decision_at ? ` Decision around ${clock(task.decision_at)}.` : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {recent.length > 0 ? (
           <div className="col" style={{ gap: 4 }}>
             <span className="section-label">Recent work</span>
