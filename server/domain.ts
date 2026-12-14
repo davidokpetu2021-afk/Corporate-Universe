@@ -923,6 +923,20 @@ export function tickPlayerTime(playerId: string): void {
     playerId,
   );
 
+  // A return after a real break leaves one catch-up record. It never repeats
+  // the same notice, because last_seen_at moves with every tick.
+  if (realElapsed >= 15 * 60 * 1000) {
+    const gameHours = Math.max(1, Math.round(gameElapsed / 3_600_000));
+    notify(
+      playerId,
+      "calendar",
+      "Welcome back",
+      `${gameHours} game hour${gameHours === 1 ? "" : "s"} passed while the game was closed. The save kept its place and due events were checked in order.`, 
+      null,
+      { sender: "CUNIVERSE", action: "/notifications" },
+    );
+  }
+
   // Work keeps arriving through the working day.
   const hour = new Date(finalIso).getUTCHours();
   const employment = activeEmployment(playerId);
@@ -3804,6 +3818,9 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
  * Decisions that come back from a manager, senior or the boss. Runs with the
  * game clock, so a long time jump settles every due submission in order.
  */
+/** A returned task must settle after this many rework rounds. */
+const MAX_REWORK_ROUNDS = 2;
+
 function resolveWorkSubmissions(playerId: string, now: string): void {
   const due = many(
     `SELECT * FROM work_tasks WHERE player_id = ? AND status = 'submitted'
@@ -3825,12 +3842,16 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
     );
     const authority = String(task.authority ?? "senior");
     const strictness = authority === "boss" ? 12 : authority === "manager" ? 8 : 5;
-    const reworked = Number(task.rework_count ?? 0) > 0 ? -5 : 0;
+    const reworkCount = Number(task.rework_count ?? 0);
+    const finalAttempt = reworkCount >= MAX_REWORK_ROUNDS;
+    const reworked = reworkCount > 0 ? -5 : 0;
     const approveChance = clamp(score + (trust - 50) * 0.15 - strictness + reworked, 0, 100);
     const roll = Math.random() * 100;
     const who = String(approver?.name ?? "Your senior");
     let outcome: "approved" | "rework" | "rejected";
-    if (roll < approveChance && score >= 45) outcome = "approved";
+    // After the last allowed rework the work must settle. No third return.
+    if (finalAttempt) outcome = score >= 45 ? "approved" : "rejected";
+    else if (roll < approveChance && score >= 45) outcome = "approved";
     else if (roll < approveChance + 25 || score >= 40) outcome = "rework";
     else outcome = "rejected";
     const decidedAt = String(task.decision_at ?? now);
@@ -3892,7 +3913,9 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
            difficulty = ?, due_at = ?, completed_at = NULL, decision_at = NULL, feedback = ? WHERE id = ?`,
         difficulty,
         addDays(now, 1),
-        `${who} sent it back: fix it and submit again.`,
+        reworkCount + 1 >= MAX_REWORK_ROUNDS
+          ? `${who} sent it back once more. This is the final attempt: the next decision is final.`
+          : `${who} sent it back: fix it and submit again. This is attempt ${reworkCount + 2} of ${MAX_REWORK_ROUNDS + 1}.`,
         task.id,
       );
       run(
@@ -3910,7 +3933,9 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         playerId,
         "calendar",
         `Rework needed - ${task.title}`,
-        `${who} sent the work back. Fix it and submit it again.`,
+        reworkCount + 1 >= MAX_REWORK_ROUNDS
+          ? `${who} sent the work back once more. The next decision is final.`
+          : `${who} sent the work back. Fix it and submit it again.`,
         eventId,
         { sender: who, action: "/career", priority: "high" },
       );
