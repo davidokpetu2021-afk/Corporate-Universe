@@ -66,8 +66,20 @@ function MeetingCard({
 
 function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
   const state = useGameState();
-  const { joinBoardMeeting, startBoardMeeting, submitBoardProposal, boardVote, closeBoardMeeting, busy } = useGame();
+  const {
+    joinBoardMeeting,
+    startBoardMeeting,
+    submitBoardProposal,
+    boardVote,
+    closeBoardMeeting,
+    attachBoardDocument,
+    reviewBoardDocument,
+    busy,
+  } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
+  const [docName, setDocName] = useState("");
+  const [docSummary, setDocSummary] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
   const [title, setTitle] = useState("");
   const [proposalType, setProposalType] = useState("budget");
   const [amount, setAmount] = useState("");
@@ -155,6 +167,77 @@ function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
             ) : null}
           </div>
         ))}
+      </Card>
+
+      <Card>
+        <span className="section-label">Document review</span>
+        {(meeting.documents ?? []).length === 0 ? <Empty>No papers circulated.</Empty> : null}
+        {(meeting.documents ?? []).map((doc) => (
+          <div key={doc.id} className="col" style={{ gap: 3, padding: "6px 0" }}>
+            <div className="row between">
+              <span className="small" style={{ fontWeight: 650 }}>{doc.name}</span>
+              <span className={`pill ${doc.status === "reviewed" ? "good" : doc.status === "flagged" ? "bad" : ""}`}>
+                {doc.status}
+              </span>
+            </div>
+            <span className="small muted">
+              {doc.kind}
+              {doc.summary ? ` · ${doc.summary}` : ""}
+            </span>
+            {doc.review_note ? <span className="small">{doc.review_note}</span> : null}
+            {doc.reviewed_by ? (
+              <span className="small muted">
+                Reviewed by {doc.reviewed_by}
+                {doc.reviewed_at ? ` · ${shortDate(doc.reviewed_at)}` : ""}
+              </span>
+            ) : null}
+            {meeting.status !== "held" && doc.status !== "reviewed" ? (
+              <div className="row" style={{ gap: 6 }}>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null}
+                  onClick={() => void run(() => reviewBoardDocument(doc.id, "reviewed"))}
+                >
+                  Mark reviewed
+                </button>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null || reviewNote.trim().length < 3}
+                  onClick={() => void run(() => reviewBoardDocument(doc.id, "flagged", reviewNote))}
+                >
+                  Flag
+                </button>
+              </div>
+            ) : null}
+          </div>
+        ))}
+        {meeting.status !== "held" ? (
+          <div className="col" style={{ gap: 6, marginTop: 8 }}>
+            <input className="input" placeholder="Document name" value={docName} maxLength={100} onChange={(e) => setDocName(e.target.value)} />
+            <input className="input" placeholder="Short summary (optional)" value={docSummary} maxLength={300} onChange={(e) => setDocSummary(e.target.value)} />
+            <input className="input" placeholder="Review note (needed to flag)" value={reviewNote} maxLength={300} onChange={(e) => setReviewNote(e.target.value)} />
+            <button
+              className="btn btn-sm btn-block"
+              disabled={busy !== null || docName.trim().length < 3}
+              onClick={() =>
+                void run(async () => {
+                  const message = await attachBoardDocument({
+                    meetingId: meeting.id,
+                    name: docName.trim(),
+                    summary: docSummary.trim() || undefined,
+                  });
+                  if (message) {
+                    setDocName("");
+                    setDocSummary("");
+                  }
+                  return message;
+                })
+              }
+            >
+              {busy === "board" ? "Circulating…" : "Circulate document"}
+            </button>
+          </div>
+        ) : null}
       </Card>
 
       {admitted && meeting.status !== "held" ? (

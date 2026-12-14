@@ -182,6 +182,24 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/board/vote", { playerKey: getPlayerKey(), agendaId, vote }),
   closeBoardMeeting: (meetingId: string) =>
     request<{ message: string; state: GameState }>("/api/board/close", { playerKey: getPlayerKey(), meetingId }),
+  attachBoardDocument: (input: {
+    meetingId: string;
+    name: string;
+    kind?: string;
+    summary?: string;
+    body?: string;
+  }) =>
+    request<{ message: string; documentId: string; state: GameState }>("/api/board/document", {
+      playerKey: getPlayerKey(),
+      ...input,
+    }),
+  reviewBoardDocument: (documentId: string, status: "reviewed" | "flagged", note?: string) =>
+    request<{ message: string; state: GameState }>("/api/board/document/review", {
+      playerKey: getPlayerKey(),
+      documentId,
+      status,
+      note,
+    }),
   pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
   listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
   startTraining: (programId: string) =>

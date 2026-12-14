@@ -83,6 +83,14 @@ interface GameContextValue {
   }) => Promise<string | null>;
   boardVote: (agendaId: string, vote: string) => Promise<string | null>;
   closeBoardMeeting: (meetingId: string) => Promise<string | null>;
+  attachBoardDocument: (input: {
+    meetingId: string;
+    name: string;
+    kind?: string;
+    summary?: string;
+    body?: string;
+  }) => Promise<string | null>;
+  reviewBoardDocument: (documentId: string, status: "reviewed" | "flagged", note?: string) => Promise<string | null>;
   pursueDeal: (dealId: string) => Promise<string | null>;
   startTraining: (programId: string) => Promise<string | null>;
   gymJoin: (gymId: string, plan: string, programme: string) => Promise<string | null>;
@@ -781,6 +789,42 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const attachBoardDocument = useCallback(
+    async (input: { meetingId: string; name: string; kind?: string; summary?: string; body?: string }) => {
+      setBusy("board");
+      setError(null);
+      try {
+        const result = await api.attachBoardDocument(input);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The document was not saved.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
+  const reviewBoardDocument = useCallback(
+    async (documentId: string, status: "reviewed" | "flagged", note?: string) => {
+      setBusy("board");
+      setError(null);
+      try {
+        const result = await api.reviewBoardDocument(documentId, status, note);
+        setState(result.state);
+        return result.message;
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "The review was not saved.");
+        return null;
+      } finally {
+        setBusy(null);
+      }
+    },
+    [],
+  );
+
   const pursueDeal = useCallback(async (dealId: string) => {
     setBusy("deal");
     setError(null);
@@ -940,6 +984,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       submitBoardProposal,
       boardVote,
       closeBoardMeeting,
+      attachBoardDocument,
+      reviewBoardDocument,
       pursueDeal,
       startTraining,
       gymJoin,
@@ -1004,6 +1050,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       submitBoardProposal,
       boardVote,
       closeBoardMeeting,
+      attachBoardDocument,
+      reviewBoardDocument,
       pursueDeal,
       startTraining,
       act,

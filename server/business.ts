@@ -317,7 +317,19 @@ function personalAccount(playerId: string): string {
 }
 
 function companyFor(playerId: string): Row | undefined {
-  return one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  // Only the player's own company. The business file names it exactly, and a
+  // founder holds shares in the company they created.
+  const reg = registrationRow(playerId);
+  if (reg?.company_id) {
+    const owned = one("SELECT * FROM companies WHERE id = ?", reg.company_id);
+    if (owned) return owned;
+  }
+  return one(
+    `SELECT c.* FROM companies c JOIN shareholdings s ON s.company_id = c.id
+     WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+     ORDER BY c.rowid LIMIT 1`,
+    playerId,
+  );
 }
 
 function monthlyPayroll(playerId: string, companyId: string) {
@@ -515,7 +527,7 @@ export function startBusiness(
     `INSERT INTO business_registrations
       (id, player_id, category_id, name, structure, ownership, capital, registered_address, operating_location,
        status, documents, licences, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'documents', '[]', '[]', ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'documents', ?, '[]', ?)`,
     id,
     playerId,
     category.id,
@@ -525,6 +537,8 @@ export function startBusiness(
     capital,
     locationId,
     operatingLocationId,
+    // The reservation fee is charged above, so it is already filed.
+    JSON.stringify([{ id: "name-reservation", status: "paid", paidAt: now }]),
     now,
   );
   gameHooks().recordEvent(playerId, "business.formation_started", { registrationId: id, category: category.id, name }, "player_action");

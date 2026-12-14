@@ -863,6 +863,22 @@ CREATE TABLE IF NOT EXISTS board_action_items (
   created_at TEXT NOT NULL,
   done_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS board_documents (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES board_meetings(id) ON DELETE CASCADE,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  agenda_id TEXT,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'report',
+  summary TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'circulated',
+  review_note TEXT,
+  reviewed_by TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL
+);
 `);
 
 ensureColumn("companies", "category_id", "TEXT");
@@ -892,6 +908,7 @@ export function resetPlayerData(playerId: string) {
     "business_statements",
     "business_registrations",
     "board_minutes",
+    "board_documents",
     "board_action_items",
     "board_agenda_items",
     "board_participants",

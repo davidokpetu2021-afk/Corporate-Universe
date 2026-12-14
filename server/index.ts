@@ -99,10 +99,12 @@ import {
   payBusinessLicence,
 } from "./business.ts";
 import {
+  attachBoardDocument,
   boardroomOverview,
   castBoardVote,
   closeBoardMeeting,
   joinBoardMeeting,
+  reviewBoardDocument,
   scheduleBoardMeeting,
   startBoardMeetingNow,
   submitBoardProposal,
@@ -425,6 +427,35 @@ app.post("/api/board/close", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
     const result = closeBoardMeeting(player.id as string, req.body?.meetingId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/document", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = attachBoardDocument(player.id as string, req.body?.meetingId, {
+      name: req.body?.name,
+      kind: req.body?.kind,
+      summary: req.body?.summary,
+      body: req.body?.body,
+      agendaId: req.body?.agendaId,
+    });
+    res.json({ message: result.message, documentId: result.documentId, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/board/document/review", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = reviewBoardDocument(player.id as string, req.body?.documentId, {
+      status: req.body?.status,
+      note: req.body?.note,
+    });
     res.json({ message: result.message, state: getState(player.id as string) });
   } catch (error) {
     next(error);

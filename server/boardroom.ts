@@ -56,7 +56,20 @@ function nowFor(playerId: string) {
 }
 
 function ownedCompany(playerId: string) {
-  return one("SELECT * FROM companies WHERE player_owned = 1 AND status != 'sold' LIMIT 1");
+  // The company the player actually owns, through shares or the business file.
+  return (
+    one(
+      `SELECT c.* FROM companies c JOIN shareholdings s ON s.company_id = c.id
+       WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+       ORDER BY c.rowid LIMIT 1`,
+      playerId,
+    ) ??
+    one(
+      `SELECT c.* FROM companies c JOIN business_registrations r ON r.company_id = c.id
+       WHERE r.player_id = ? AND c.status != 'sold' ORDER BY c.rowid LIMIT 1`,
+      playerId,
+    )
+  );
 }
 
 function companyContext(playerId: string) {
@@ -92,6 +105,10 @@ function addActionItem(
 
 function actionItemRows(meetingId: string) {
   return many("SELECT * FROM board_action_items WHERE meeting_id = ? ORDER BY created_at, title", meetingId);
+}
+
+function documentRows(meetingId: string) {
+  return many("SELECT * FROM board_documents WHERE meeting_id = ? ORDER BY created_at, name", meetingId);
 }
 
 function addMinutes(meetingId: string, body: string, at: string) {
@@ -141,6 +158,7 @@ function meetingRows(companyId: string, playerId: string, isOwner: boolean) {
       agenda: agendaRows(String(meeting.id)),
       minutes: many("SELECT * FROM board_minutes WHERE meeting_id = ? ORDER BY created_at", meeting.id),
       action_items: actionItemRows(String(meeting.id)),
+      documents: documentRows(String(meeting.id)),
       my_response: me?.response ?? (isOwner ? "owner" : "none"),
       can_join:
         String(meeting.status) !== "held" &&
@@ -283,8 +301,9 @@ export function ensureBoardMeetings(playerId: string): void {
   if (!employed) return;
   const recent = one(
     `SELECT m.id FROM board_meetings m JOIN board_participants p ON p.meeting_id = m.id
-     WHERE p.person_id = ? AND m.created_at > ? LIMIT 1`,
+     WHERE p.person_id = ? AND m.company_id = ? AND m.created_at > ? LIMIT 1`,
     playerId,
+    employed.company_id,
     new Date(Date.parse(now) - 40 * 86_400_000).toISOString(),
   );
   if (recent) return;
@@ -726,6 +745,112 @@ function settleItem(playerId: string, company: Row, item: Row, participants: Row
   addMinutes(String(item.meeting_id), `"${String(item.title)}": ${result.decision}. ${result.note}`, at);
   applyDecision(playerId, company, { ...item, status: "decided" }, result.decision, result.note, result.recommended, at);
   return result;
+}
+
+function requireMeetingAccess(playerId: string, meetingId: string) {
+  const meeting = one("SELECT * FROM board_meetings WHERE id = ?", meetingId);
+  if (!meeting) throw new RuleError("Meeting not found.", 404);
+  const context = companyContext(playerId);
+  if (!context || String(context.company.id) !== String(meeting.company_id)) {
+    throw new RuleError("You do not work for this organisation.");
+  }
+  if (!context.isOwner && !isParticipant(meetingId, playerId)) {
+    throw new RuleError("You are not on the guest list for this meeting.");
+  }
+  return meeting;
+}
+
+/** Circulate a paper for the meeting. Owners and invited members may file one. */
+export function attachBoardDocument(
+  playerId: string,
+  meetingId: unknown,
+  input: { name?: unknown; kind?: unknown; summary?: unknown; body?: unknown; agendaId?: unknown } = {},
+) {
+  const id = typeof meetingId === "string" ? meetingId : "";
+  const meeting = requireMeetingAccess(playerId, id);
+  if (String(meeting.status) === "held") throw new RuleError("This meeting is closed. Its papers are archived.");
+  const name = typeof input.name === "string" ? input.name.trim().slice(0, 100) : "";
+  if (name.length < 3) throw new RuleError("Give the document a name.");
+  const kind = typeof input.kind === "string" && input.kind.trim() ? input.kind.trim().slice(0, 30) : "report";
+  const summary = typeof input.summary === "string" ? input.summary.trim().slice(0, 300) : "";
+  const bodyText = typeof input.body === "string" ? input.body.trim().slice(0, 2000) : "";
+  const agendaId = typeof input.agendaId === "string" && input.agendaId ? input.agendaId : null;
+  const now = nowFor(playerId);
+  const playerName = gameHooks().playerName(playerId);
+  const documentId = randomUUID();
+  run(
+    `INSERT INTO board_documents
+      (id, meeting_id, player_id, agenda_id, name, kind, summary, body, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'circulated', ?)`,
+    documentId,
+    id,
+    playerId,
+    agendaId,
+    name,
+    kind,
+    summary,
+    bodyText,
+    now,
+  );
+  addMinutes(id, `${playerName} circulated "${name}" for review.`, now);
+  gameHooks().recordEvent(playerId, "board.document", { meetingId: id, documentId, name, kind }, "player_action");
+  gameHooks().notify(
+    playerId,
+    "mail",
+    `Document circulated - ${name}`,
+    `"${name}" is on the BOARDROOM table for review.${summary ? ` ${summary}` : ""}`,
+    null,
+    {
+      sender: playerName,
+      action: "/phone/boardportal",
+      attachment: { label: name, kind: "document", ref: documentId },
+    },
+  );
+  return { message: `"${name}" was added for review.`, documentId };
+}
+
+/** Record that a meeting document was reviewed or flagged. */
+export function reviewBoardDocument(
+  playerId: string,
+  documentId: unknown,
+  input: { status?: unknown; note?: unknown } = {},
+) {
+  const id = typeof documentId === "string" ? documentId : "";
+  const document = one("SELECT * FROM board_documents WHERE id = ?", id);
+  if (!document) throw new RuleError("Document not found.", 404);
+  const meeting = requireMeetingAccess(playerId, String(document.meeting_id));
+  if (String(meeting.status) === "held") throw new RuleError("This meeting is closed. Its papers are archived.");
+  const status = typeof input.status === "string" ? input.status : "";
+  if (!["reviewed", "flagged"].includes(status)) throw new RuleError("Choose reviewed or flagged.");
+  const note = typeof input.note === "string" ? input.note.trim().slice(0, 300) : "";
+  if (status === "flagged" && note.length < 3) throw new RuleError("Say why the document is flagged.");
+  const now = nowFor(playerId);
+  const playerName = gameHooks().playerName(playerId);
+  run(
+    `UPDATE board_documents SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ?`,
+    status,
+    note || null,
+    playerName,
+    now,
+    id,
+  );
+  addMinutes(
+    String(meeting.id),
+    `Document review: "${String(document.name)}" was ${status} by ${playerName}.${note ? ` ${note}` : ""}`,
+    now,
+  );
+  gameHooks().recordEvent(playerId, "board.document_review", { meetingId: meeting.id, documentId: id, status }, "player_action");
+  if (status === "flagged") {
+    gameHooks().notify(
+      playerId,
+      "mail",
+      `Document flagged - ${String(document.name)}`,
+      `${playerName} flagged this paper. ${note}`,
+      null,
+      { sender: "Boardroom", action: "/phone/boardportal", priority: "high" },
+    );
+  }
+  return { message: `Document marked ${status}.` };
 }
 
 /** File a proposal with real numbers. The board answers at once. */

@@ -1166,6 +1166,20 @@ export interface BoardActionItem {
   done_at: string | null;
 }
 
+export interface BoardDocument {
+  id: string;
+  meeting_id: string;
+  name: string;
+  kind: string;
+  summary: string;
+  body: string;
+  status: string;
+  review_note: string | null;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  created_at: string;
+}
+
 export interface BoardMeeting {
   id: string;
   company_id: string;
@@ -1182,6 +1196,7 @@ export interface BoardMeeting {
   agenda: BoardAgendaItem[];
   minutes: { id: string; body: string; created_at: string }[];
   action_items?: BoardActionItem[];
+  documents?: BoardDocument[];
 }
 
 export interface BoardroomInfo {
