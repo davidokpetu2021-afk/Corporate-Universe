@@ -1690,6 +1690,7 @@ export function TradeApp() {
 
 export function BusinessApp() {
   const state = useGameState();
+  const { startProject, busy, config } = useGame();
   const owned = state.companies.find((c) => c.player_owned);
   if (!owned) {
     return (
@@ -1755,7 +1756,28 @@ export function BusinessApp() {
         </Card>
       ))}
 
-      <CompanyOps />
+      {active.length === 0 ? (
+        <>
+          <span className="section-label">Pursue a contract</span>
+          {(config?.projectTemplates ?? []).map((t) => (
+            <Card key={t.id}>
+              <div className="row between">
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{t.name}</span>
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => void startProject(t.id)}
+                >
+                  {busy === "project" ? "…" : "Start"}
+                </button>
+              </div>
+              <span className="small muted">
+                {t.department} · {naira(t.cost)} cost · {t.days} days · payout up to {naira(t.payout)}
+              </span>
+            </Card>
+          ))}
+        </>
+      ) : null}
 
       <span className="section-label">Recent company money</span>
       <Card>
