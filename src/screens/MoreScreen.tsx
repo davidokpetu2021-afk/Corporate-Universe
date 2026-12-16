@@ -49,7 +49,7 @@ export default function MoreScreen() {
           </div>
           <button
             type="button"
-            className={`btn btn-sm ${comfort ? "btn-accent" : ""}`}
+            className={`btn btn-sm ${comfort ? "selected" : ""}`}
             aria-pressed={comfort}
             onClick={toggleComfort}
           >

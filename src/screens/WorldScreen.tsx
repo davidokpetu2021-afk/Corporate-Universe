@@ -7,19 +7,19 @@ import { hoursText, isOpenNow } from "../lib/hours";
 // The city map follows the printed map: three rows of three districts.
 const MAP: { id: string; label: string; color: string }[][] = [
   [
-    { id: "high-income-residential", label: "High-Income", color: "#1f6f4a" },
-    { id: "industrial-logistics", label: "Industrial", color: "#8a6b1f" },
-    { id: "retail-entertainment", label: "Retail & Leisure", color: "#8a2b3b" },
+    { id: "high-income-residential", label: "High-Income", color: "#28473B" },
+    { id: "industrial-logistics", label: "Industrial", color: "#464233" },
+    { id: "retail-entertainment", label: "Retail & Leisure", color: "#48353A" },
   ],
   [
-    { id: "middle-income-residential", label: "Middle-Income", color: "#3b3a6b" },
-    { id: "cbd", label: "Business Core", color: "#6b6520" },
-    { id: "old-town", label: "Old Town", color: "#7a4526" },
+    { id: "middle-income-residential", label: "Middle-Income", color: "#343A4A" },
+    { id: "cbd", label: "Business Core", color: "#46422F" },
+    { id: "old-town", label: "Old Town", color: "#473A33" },
   ],
   [
-    { id: "high-density-residential", label: "High-Density", color: "#7a3b2b" },
-    { id: "civic-institutional", label: "Civic", color: "#2a5a7a" },
-    { id: "waterfront-sports", label: "Waterfront", color: "#1f4f6b" },
+    { id: "high-density-residential", label: "High-Density", color: "#463630" },
+    { id: "civic-institutional", label: "Civic", color: "#2E4050" },
+    { id: "waterfront-sports", label: "Waterfront", color: "#2B3E4B" },
   ],
 ];
 

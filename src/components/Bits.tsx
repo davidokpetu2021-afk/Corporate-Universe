@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { LineIcon } from "./Icons";
 
 /** A card that folds away to one bar. Tap the bar to show the content. */
 export function Collapse({
@@ -28,7 +29,7 @@ export function Collapse({
         <span className="collapse-side">
           {summary ? <span className="small muted">{summary}</span> : null}
           <span className="collapse-arrow" aria-hidden>
-            ▾
+            <LineIcon name="chevronDown" size={16} />
           </span>
         </span>
       </button>

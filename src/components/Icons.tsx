@@ -29,12 +29,24 @@ const PATHS: Record<string, string> = {
     "M12 3l9 5-9 5-9-5 9-5zM3 10v6c0 2 4 4 9 4s9-2 9-4v-6",
   home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9z",
   back: "M15 6l-6 6 6 6",
+  phone: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 18h4",
+  world:
+    "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2c2.5 2.8 3.8 6.2 3.8 10S14.5 19.2 12 22M12 2C9.5 4.8 8.2 8.2 8.2 12S9.5 19.2 12 22",
+  career: "M4 7h16v12H4zM9 7V5h6v2M4 12h16",
+  more: "M4 7h16M4 12h16M4 17h12",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
+  chevronDown: "M6 9l6 6 6-6",
+  dots: "M12 5h.01M12 12h.01M12 19h.01",
+  paperclip: "M21 12l-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+  send: "M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z",
 };
 
-export function SilhouetteIcon({
+/** A consistent outline icon for navigation, menus and interface controls. */
+export function LineIcon({
   name,
-  color = "#000",
-  size = 22,
+  color = "currentColor",
+  size = 20,
 }: {
   name: string;
   color?: string;
@@ -48,12 +60,12 @@ export function SilhouetteIcon({
       viewBox="0 0 24 24"
       fill="none"
       stroke={color}
-      strokeWidth={1.7}
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
     >
-      <path d={d} fill={color} stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
+      <path d={d} />
     </svg>
   );
 }

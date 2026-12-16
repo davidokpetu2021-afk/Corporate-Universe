@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { Card, Empty } from "../../components/Bits";
+import { LineIcon } from "../../components/Icons";
 import { api } from "../../lib/api";
 import { clock, isMailNotification, shortDate } from "../../lib/format";
 
@@ -111,7 +112,10 @@ export function MailApp() {
                     {shortDate(m.created_at)} {clock(m.created_at)}
                   </span>
                 </span>
-                <span className="mail-subject">{m.title}</span>
+                <span className="mail-subject">
+                  <span className="sr-only">{m.read ? "" : "Unread. "}</span>
+                  {m.title}
+                </span>
                 {!open ? <span className="mail-preview">{m.body}</span> : null}
               </span>
               <span className="row" style={{ gap: 4, marginTop: 7, flex: "none" }}>
@@ -121,7 +125,7 @@ export function MailApp() {
                   </span>
                 ) : null}
                 <span className="collapse-arrow" aria-hidden style={open ? { transform: "rotate(180deg)" } : undefined}>
-                  ▾
+                  <LineIcon name="chevronDown" size={16} />
                 </span>
               </span>
             </button>
@@ -131,7 +135,7 @@ export function MailApp() {
                 <p className="card-text" style={{ color: "var(--text)" }}>{m.body}</p>
                 {m.attachment ? (
                   <div className="row between small mail-attach">
-                    <span className="muted">📎 {m.attachment.label}</span>
+                    <span className="muted">Attachment · {m.attachment.label}</span>
                     <span className="pill">{m.attachment.kind}</span>
                   </div>
                 ) : null}

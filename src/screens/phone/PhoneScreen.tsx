@@ -25,7 +25,7 @@ import {
 } from "./apps";
 import { clock, isMailNotification, naira, shortDate } from "../../lib/format";
 import { PhoneFrame } from "../../components/PhoneFrame";
-import { SilhouetteIcon } from "../../components/Icons";
+import { LineIcon } from "../../components/Icons";
 
 function AppBody({ appId }: { appId: string }) {
   switch (appId) {
@@ -117,7 +117,7 @@ export default function PhoneScreen() {
                   </span>
                 </div>
                 <div className="col" style={{ alignItems: "flex-end" }}>
-                  <span style={{ fontSize: 26 }} aria-hidden>{state.weather.current.icon}</span>
+                  <LineIcon name="weather" color="var(--accent-2)" size={26} />
                   <span className="small muted">{naira(state.accounts.find((a) => a.kind === "personal")?.balance ?? 0)}</span>
                 </div>
               </div>
@@ -136,11 +136,11 @@ export default function PhoneScreen() {
                       className="glyph vivo-glyph"
                       aria-hidden
                       style={{
-                        background: `linear-gradient(150deg, ${a.color}, ${a.color2 ?? a.color})`,
-                        boxShadow: `0 6px 14px ${a.color}44`,
+                        background: `${a.color}1F`,
+                        border: `1px solid ${a.color}55`,
                       }}
                     >
-                      <SilhouetteIcon name={a.id} color="#000" />
+                      <LineIcon name={a.id} color={a.color} size={22} />
                     </span>
                     <span className="name">{a.name}</span>
                     {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
@@ -155,10 +155,11 @@ export default function PhoneScreen() {
                       className="glyph vivo-glyph"
                       aria-hidden
                       style={{
-                        background: `linear-gradient(150deg, ${a.color}, ${a.color2 ?? a.color})`,
+                        background: `${a.color}1F`,
+                        border: `1px solid ${a.color}55`,
                       }}
                     >
-                      <SilhouetteIcon name={a.id} color="#000" />
+                      <LineIcon name={a.id} color={a.color} size={22} />
                     </span>
                     {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
                   </Link>
@@ -172,12 +173,12 @@ export default function PhoneScreen() {
             </div>
           ) : (
             <>
-              <div className="phone-appbar" style={{ background: `linear-gradient(135deg, ${app.color}, ${app.color2 ?? app.color})` }}>
-                <span className="phone-appbar-glyph" aria-hidden>
-                  <SilhouetteIcon name={app.id} color="#000" size={20} />
+              <div className="phone-appbar" style={{ borderBottomColor: app.color }}>
+                <span className="phone-appbar-glyph" aria-hidden style={{ color: app.color }}>
+                  <LineIcon name={app.id} color={app.color} size={20} />
                 </span>
                 <span className="phone-appbar-name">{app.name}</span>
-                <span className={`pill ${app.status === "live" ? "good" : ""}`} style={{ marginLeft: "auto", background: "rgba(255,255,255,0.2)", color: "#fff", border: "none" }}>
+                <span className="pill app-status" style={{ marginLeft: "auto" }}>
                   {app.status === "live" ? "live" : app.status === "partial" ? "partial" : "next stage"}
                 </span>
               </div>

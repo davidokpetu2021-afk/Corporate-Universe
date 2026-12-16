@@ -146,7 +146,7 @@ export default function ProfileScreen() {
               Cancel
             </button>
             <button
-              className="btn btn-accent grow"
+              className="btn btn-danger grow"
               onClick={async () => {
                 setConfirm(false);
                 await startNewGame();

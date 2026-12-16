@@ -514,7 +514,7 @@ export default function BusinessScreen() {
                     </button>
                   </div>
                   <button
-                    className="btn btn-sm btn-ghost"
+                    className="btn btn-sm btn-danger"
                     disabled={busy !== null}
                     onClick={() => void run("sell", () => businessAction("sell-business"))}
                   >

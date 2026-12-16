@@ -1,17 +1,18 @@
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { clock, fullDate, gameDay, relativeTime } from "../lib/format";
+import { clock, gameDay, relativeTime, shortDate } from "../lib/format";
 import { Empty } from "./Bits";
+import { LineIcon } from "./Icons";
 import { NotificationBanner } from "./NotificationBanner";
 import type { Notification } from "../types";
 
 const NAV = [
-  { to: "/", label: "Home", icon: "⌂", end: true },
-  { to: "/phone", label: "Phone", icon: "▣" },
-  { to: "/world", label: "World", icon: "◎" },
-  { to: "/career", label: "Career", icon: "◈" },
-  { to: "/more", label: "More", icon: "☰" },
+  { to: "/", label: "Home", icon: "home", end: true },
+  { to: "/phone", label: "Phone", icon: "phone" },
+  { to: "/world", label: "World", icon: "world" },
+  { to: "/career", label: "Career", icon: "career" },
+  { to: "/more", label: "More", icon: "more" },
 ];
 
 export default function Layout() {
@@ -39,7 +40,7 @@ export default function Layout() {
         <div className="brand">
           <span className="brand-mark">CUNIVERSE 2</span>
           <span className="brand-sub">
-            {fullDate(liveNow)} · {clock(liveNow)} · Lekota · Day {gameDay(liveNow)}
+            {shortDate(liveNow)} · {clock(liveNow)} · Day {gameDay(liveNow)}
           </span>
         </div>
         <button
@@ -48,8 +49,8 @@ export default function Layout() {
           aria-label={`Notifications, ${unread} unread`}
           style={{ position: "relative" }}
         >
-          <span aria-hidden>🔔</span>
-          {unread > 0 ? <span className="pill accent" style={{ marginLeft: 2 }}>{unread}</span> : null}
+          <LineIcon name="bell" size={20} />
+          {unread > 0 ? <span className="pill info" style={{ marginLeft: 2 }}>{unread}</span> : null}
         </button>
       </header>
 
@@ -84,7 +85,7 @@ export default function Layout() {
               className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}
             >
               <span className="nav-icon" aria-hidden>
-                {item.icon}
+                <LineIcon name={item.icon} size={21} />
               </span>
               {item.label}
             </NavLink>
@@ -115,7 +116,10 @@ export default function Layout() {
                     <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
                     <div className="grow col">
                       <div className="row between">
-                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5 }}>{n.title}</span>
+                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5 }}>
+                          <span className="sr-only">{n.read ? "" : "Unread. "}</span>
+                          {n.title}
+                        </span>
                         <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
                       </div>
                       <span className="small muted notif-preview">{n.body}</span>

@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MessageMeta } from "../../types";
 import { CompanyOps } from "../../components/Work";
+import { LineIcon } from "../../components/Icons";
 
 export function parseMeta(raw: string | null): MessageMeta | null {
   if (!raw) return null;
@@ -278,8 +279,8 @@ export function MessageThread() {
           </span>
         </div>
         <div className="wa-header-actions">
-          <span className="wa-icon" aria-hidden>📞</span>
-          <span className="wa-icon" aria-hidden>⋮</span>
+          <span className="wa-icon" aria-hidden><LineIcon name="phone" size={18} /></span>
+          <span className="wa-icon" aria-hidden><LineIcon name="dots" size={18} /></span>
         </div>
       </div>
       <div className="wa-subbar">
@@ -341,7 +342,9 @@ export function MessageThread() {
       ) : null}
 
       <div className="wa-composer composer">
-        <button className="wa-attach" aria-label="Attach" type="button">📎</button>
+        <button className="wa-attach" aria-label="Attach" type="button">
+          <LineIcon name="paperclip" size={18} />
+        </button>
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -358,7 +361,9 @@ export function MessageThread() {
           disabled={busy !== null || draft.trim().length === 0}
           aria-label="Send"
         >
-          {busy === "message" ? "…" : draft.trim().length === 0 ? "🎤" : "➤"}
+          {busy === "message" ? "…" : (
+            <LineIcon name={draft.trim().length === 0 ? "mic" : "send"} size={18} />
+          )}
         </button>
       </div>
     </div>
@@ -1467,7 +1472,7 @@ export function WeatherApp() {
       <Card className="accent weather-hero">
         <span className="section-label">{weather.city} now</span>
         <div className="row" style={{ gap: 12, alignItems: "center" }}>
-          <span style={{ fontSize: 46 }} aria-hidden>{weather.current.icon}</span>
+          <LineIcon name="weather" color="var(--accent-2)" size={42} />
           <div className="col">
             <span style={{ fontSize: 34, fontWeight: 700, lineHeight: 1 }}>{weather.current.high}°</span>
             <span className="small muted">{weather.current.label} · low {weather.current.low}°</span>
@@ -1489,7 +1494,7 @@ export function WeatherApp() {
         <Card key={day.date}>
           <div className="row between">
             <div className="row" style={{ gap: 10 }}>
-              <span style={{ fontSize: 22 }} aria-hidden>{day.icon}</span>
+              <LineIcon name="weather" color="var(--accent-2)" size={22} />
               <div className="col">
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>{shortDate(day.date)}</span>
                 <span className="small muted">{day.label}</span>

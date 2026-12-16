@@ -4,8 +4,8 @@
   "description": "A mobile-first corporate life and business simulation.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0a0b",
-  "theme_color": "#0a0a0b",
+  "background_color": "#17191D",
+  "theme_color": "#17191D",
   "orientation": "portrait",
   "icons": [
     {
