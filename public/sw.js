@@ -1,4 +1,4 @@
-const CACHE = "corporate-universe-v24";
+const CACHE = "corporate-universe-v25";
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

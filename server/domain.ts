@@ -59,6 +59,7 @@ import {
   VACANCIES,
   WORLD_ID,
   locationOpenAt,
+  locationHoursAt,
   pathById,
   type AttributeKey,
 } from "./world.ts";
@@ -4866,8 +4867,25 @@ export function visitLocation(playerId: string, locationId: unknown) {
   if (!save) throw new GameError("Save not found.", 404);
   const location = LOCATIONS.find((l) => l.id === locationId);
   if (!location) throw new GameError("Unknown location.");
+  const isWorkplace = (() => {
+    const emp = activeEmployment(playerId);
+    if (!emp) return false;
+    const comp = one("SELECT headquarters FROM companies WHERE id = ?", emp.company_id);
+    return String(comp?.headquarters ?? "") === location.id;
+  })();
   if (!locationOpen(location.id, new Date(save.now as string))) {
-    throw new GameError(`${location.name} is closed at this hour.`);
+    // Allow entering the active workplace one hour before it opens.
+    let earlyAllowed = false;
+    if (isWorkplace) {
+      const hours = locationHoursAt(location.id, save.now as string, PUBLIC_HOLIDAYS.has(String(save.now).slice(0, 10)));
+      if (hours) {
+        const mins = new Date(save.now as string).getUTCHours() * 60 + new Date(save.now as string).getUTCMinutes();
+        if (mins >= hours.open - 60 && mins < hours.open) earlyAllowed = true;
+      }
+    }
+    if (!earlyAllowed) {
+      throw new GameError(`${location.name} is closed at this hour.`);
+    }
   }
   const character = one("SELECT location_id, energy, hunger, food FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
