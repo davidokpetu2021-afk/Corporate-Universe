@@ -34,6 +34,8 @@ export default function BusinessScreen() {
   const setup = business?.setup;
   const owned = state.companies.find((c) => c.player_owned);
   const metrics = business?.metrics;
+  const facilityLocation = registration?.operating_location ?? registration?.registered_address ?? null;
+  const atFacility = Boolean(facilityLocation && state.character?.location_id === facilityLocation);
   const categories = setup?.categories ?? [];
   const personal = state.accounts.find((a) => a.kind === "personal");
   const companyAccount = state.accounts.find((a) => a.kind === "company");
@@ -75,6 +77,11 @@ export default function BusinessScreen() {
 
       {notice ? <div className="banner good">{notice}</div> : null}
       {error ? <div className="banner bad">{error}</div> : null}
+      {registration && registration.status === "operating" && !atFacility ? (
+        <div className="banner">
+          Visit your business premises to manage it. The phone app shows only a summary and analytics.
+        </div>
+      ) : null}
 
       {!registration ? (
         <>
@@ -185,10 +192,14 @@ export default function BusinessScreen() {
               label="Business sections"
               value={tab}
               onChange={setTab}
-              tabs={[
-                { id: "overview", label: "Overview" },
-                { id: "growth", label: "Growth & operations" },
-              ]}
+              tabs={
+                atFacility
+                  ? [
+                      { id: "overview", label: "Overview" },
+                      { id: "growth", label: "Growth & operations" },
+                    ]
+                  : [{ id: "overview", label: "Overview" }]
+              }
             />
           ) : null}
 
@@ -259,7 +270,7 @@ export default function BusinessScreen() {
             ) : null}
           </Collapse>
 
-          {registration.documentList.some((d) => d.status !== "paid") ? (
+          {atFacility && registration.documentList.some((d) => d.status !== "paid") ? (
             <Collapse title="Registration documents" summary={`${registration.documentList.filter((d) => d.status === "paid").length}/${registration.documentList.length} paid`} defaultOpen>
               {registration.documentList.map((doc) => (
                 <div key={doc.id} className="row between" style={{ padding: "5px 0" }}>
@@ -283,7 +294,7 @@ export default function BusinessScreen() {
             </Collapse>
           ) : null}
 
-          {registration.status === "premises" || (registration.status === "licensing" && !registration.premisesInfo) ? (
+          {atFacility && (registration.status === "premises" || (registration.status === "licensing" && !registration.premisesInfo)) ? (
             <Collapse title="Premises" summary="Rent, lease, buy, build or renovate" defaultOpen>
               {(setup?.premises ?? []).length === 0 ? <Empty>Premises options are loading.</Empty> : null}
               {(setup?.premises ?? []).map((option) => (
@@ -324,7 +335,7 @@ export default function BusinessScreen() {
             </Card>
           ) : null}
 
-          {registration.licenceList.some((l) => l.status !== "paid") ? (
+          {atFacility && registration.licenceList.some((l) => l.status !== "paid") ? (
             <Collapse
               title="Licences and permits"
               summary={`${registration.licenceList.filter((l) => l.status === "paid").length}/${registration.licenceList.length} paid`}
@@ -355,7 +366,7 @@ export default function BusinessScreen() {
             </Collapse>
           ) : null}
 
-          {personal && companyAccount ? (
+          {atFacility && personal && companyAccount ? (
             <Collapse title="Fund the business" summary={naira(companyAccount.balance)}>
               <div className="row between small">
                 <span className="muted">Wallet</span>

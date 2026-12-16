@@ -43,7 +43,16 @@ export default function TalkScreen() {
     if (result) setNumberLine(result.line);
   };
 
-  const presets = ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
+  const presets =
+    npcId === "npc-hr-officer-chika"
+      ? [
+          "I would like to discuss my salary.",
+          "I want to apply for annual leave.",
+          "Can I get a day off next week?",
+          "My workload feels too heavy right now.",
+          "What is the status of my leave request?",
+        ]
+      : ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
 
   const send = async () => {
