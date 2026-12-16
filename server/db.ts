@@ -362,6 +362,7 @@ ensureColumn("employments", "promotion_points", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("employments", "warnings", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("work_tasks", "priority", "TEXT NOT NULL DEFAULT 'normal'");
 ensureColumn("work_tasks", "estimate_minutes", "INTEGER NOT NULL DEFAULT 60");
+ensureColumn("work_tasks", "work_mode", "TEXT NOT NULL DEFAULT 'online'");
 ensureColumn("posts", "kind", "TEXT NOT NULL DEFAULT 'world'");
 ensureColumn("relationships", "kind", "TEXT NOT NULL DEFAULT 'colleague'");
 ensureColumn("relationships", "stage", "TEXT NOT NULL DEFAULT 'stranger'");
@@ -706,6 +707,7 @@ CREATE TABLE IF NOT EXISTS pending_replies (
   body TEXT NOT NULL,
   channel TEXT NOT NULL DEFAULT 'phone',
   created_at TEXT NOT NULL,
+  real_created_at TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
   last_try_at TEXT,
   UNIQUE (player_id, npc_id, body, created_at)
@@ -899,6 +901,7 @@ ensureColumn("notifications", "attachment", "TEXT");
 ensureColumn("notifications", "action", "TEXT");
 ensureColumn("notifications", "priority", "TEXT NOT NULL DEFAULT 'normal'");
 ensureColumn("notifications", "banner_at", "TEXT");
+ensureColumn("pending_replies", "real_created_at", "TEXT");
 
 export function resetPlayerData(playerId: string) {
   const tables = [

@@ -106,6 +106,29 @@ export function pruneInPersonMessages(playerId: string, now: string) {
   run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, new Date(cutoffMs).toISOString());
 }
 
+export function abandonStaleInPersonTalks(playerId: string) {
+  const rows = many(
+    "SELECT id, npc_id, body, created_at FROM pending_replies WHERE player_id = ? AND channel = 'face_to_face' AND real_created_at IS NOT NULL",
+    playerId,
+  );
+  const fiveMin = 5 * 60 * 1000;
+  const nowMs = Date.now();
+  for (const r of rows) {
+    const pr = one("SELECT real_created_at FROM pending_replies WHERE id = ?", r.id);
+    const realMs = Date.parse(String(pr?.real_created_at ?? ""));
+    if (!Number.isFinite(realMs) || nowMs - realMs < fiveMin) continue;
+    // Remove the unanswered player message and the pending reply.
+    run(
+      "DELETE FROM messages WHERE player_id = ? AND npc_id = ? AND channel = 'face_to_face' AND sender = 'player' AND body = ? AND created_at = ?",
+      playerId,
+      r.npc_id,
+      r.body,
+      r.created_at,
+    );
+    run("DELETE FROM pending_replies WHERE id = ?", r.id);
+  }
+}
+
 export class GameError extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -2966,7 +2989,28 @@ export function getState(playerId: string) {
      )`,
     playerId,
     playerId,
-  );
+  ).map((c) => {
+    const shs = many("SELECT * FROM shareholdings WHERE company_id = ?", c.id);
+    const stakeholders = shs.map((s) => {
+      let name = String(s.shareholder_id);
+      if (s.shareholder_id === playerId) {
+        const ch = one("SELECT display_name FROM players WHERE id = ?", playerId);
+        name = String(ch?.display_name ?? name);
+      } else {
+        const npc = one("SELECT name FROM npcs WHERE id = ?", s.shareholder_id);
+        if (npc?.name) name = String(npc.name);
+      }
+      return {
+        id: s.id,
+        shareholder_id: s.shareholder_id,
+        name,
+        pct: Number(s.pct),
+        share_class: s.share_class,
+        voting_rights: Number(s.voting_rights),
+      };
+    });
+    return { ...c, stakeholders };
+  });
   const myRank = playerRank(playerId);
   const closeKinds = new Set(["friend", "partner", "spouse", "family", "mother", "father", "sibling"]);
   const relationships = many(
@@ -3078,6 +3122,7 @@ export function getState(playerId: string) {
     playerId,
     String(save.now),
   );
+  abandonStaleInPersonTalks(playerId);
   // Messages still waiting for a sleeping or busy person. The chat shows these.
   const pendingReplies = many(
     `SELECT npc_id, COUNT(*) AS count, MIN(created_at) AS since
@@ -3527,6 +3572,10 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
   const id = randomUUID();
   const type = taskTypeFor(template);
   const route = TASK_ROUTES[type];
+  const workMode =
+    type === "inspection" || type === "team" || type === "managerial" || type === "boss"
+      ? "office"
+      : "online";
   const needsPerson = route.authority !== "self" && route.authority !== "team";
   const approver = needsPerson ? pickApprover(employment, route.authority) : undefined;
   const teamName = route.authority === "team" ? "the team" : null;
@@ -3534,8 +3583,8 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
   run(
     `INSERT INTO work_tasks
       (id, player_id, employment_id, company_id, title, detail, department, difficulty, priority, estimate_minutes, status, due_at, created_at,
-       task_type, authority, workflow, approver_id, stage)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, 0)`,
+       task_type, authority, workflow, approver_id, stage, work_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, 0, ?)`,
     id,
     playerId,
     employment.id,
@@ -3552,6 +3601,7 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     route.authority,
     JSON.stringify(workflow),
     approver ? approver.id : null,
+    workMode,
   );
   notify(
     playerId,
@@ -3638,6 +3688,20 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const employment = one("SELECT * FROM employments WHERE id = ?", task.employment_id);
   if (!employment || (employment.status !== "probation" && employment.status !== "active")) {
     throw new GameError("You no longer hold this role.");
+  }
+
+  const workMode = String(task.work_mode ?? "online");
+  const saveRowForHour = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const nowForHour = String(saveRowForHour.now);
+  const nowHour = new Date(nowForHour).getUTCHours();
+  if (workMode === "online" && nowHour >= 20) {
+    throw new GameError("Online tasks are only available until 8:00 p.m.");
+  }
+  if (workMode === "office") {
+    const characterLoc = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+    if (String(characterLoc.location_id) !== String(employment.company_location)) {
+      throw new GameError("This task requires office access. Travel to your workplace.");
+    }
   }
 
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
@@ -5813,14 +5877,15 @@ function extraDismissLine(npc: Row): string {
 function queuePendingReply(item: { playerId: string; npcId: string; body: string; channel: "phone" | "face_to_face"; createdAt: string }): void {
   try {
     run(
-      `INSERT OR IGNORE INTO pending_replies (id, player_id, npc_id, body, channel, created_at, attempts, last_try_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, NULL)`,
+      `INSERT OR IGNORE INTO pending_replies (id, player_id, npc_id, body, channel, created_at, real_created_at, attempts, last_try_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL)`,
       randomUUID(),
       item.playerId,
       item.npcId,
       item.body,
       item.channel,
       item.createdAt,
+      item.channel === "face_to_face" ? nowIso() : null,
     );
   } catch (error) {
     console.error("Queue pending reply failed:", error instanceof Error ? error.message : error);
@@ -6018,6 +6083,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   );
   const now = save.now as string;
   pruneInPersonMessages(playerId, now);
+  abandonStaleInPersonTalks(playerId);
   const availability = npcAvailability(npc, now);
   const delay = replyDelayMinutes(npc, availability, now, channelKey);
   const deliverAt = addMinutes(now, delay);

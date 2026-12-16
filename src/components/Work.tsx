@@ -6,10 +6,10 @@ import { Card, Empty, SectionLabel } from "./Bits";
 import type { CompanyDepartment, WorkTask } from "../types";
 
 const APPROACHES: { id: "careful" | "fast" | "delegate" | "escalate"; label: string; hint: string }[] = [
-  { id: "careful", label: "Careful", hint: "Check the work before it goes out." },
-  { id: "fast", label: "Fast", hint: "Deliver now and fix later." },
-  { id: "delegate", label: "Delegate", hint: "Brief the team and review their work." },
-  { id: "escalate", label: "Escalate", hint: "Send your manager a short note with options." },
+  { id: "careful", label: "Thorough review", hint: "Check the work before it goes out." },
+  { id: "fast", label: "Quick turnaround", hint: "Deliver now and fix later." },
+  { id: "delegate", label: "Assign and supervise", hint: "Brief the team and review their work." },
+  { id: "escalate", label: "Refer upward", hint: "Send your manager a short note with options." },
 ];
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
@@ -190,9 +190,32 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                     </button>
                   </div>
                 ) : (
-                  <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => setOpenId(task.id)}>
-                    {busy === "task" ? "Working…" : "Do this task"}
-                  </button>
+                  <>
+                    {(() => {
+                      const reason =
+                        task.work_mode === "office" &&
+                        state.character?.location_id !== state.employment?.company_location
+                          ? "Requires office access."
+                          : task.work_mode === "online" &&
+                              new Date(state.save.now).getUTCHours() >= 20
+                            ? "Online tasks close at 8:00 p.m."
+                            : null;
+                      return reason ? <span className="small bad">{reason}</span> : null;
+                    })()}
+                    <button
+                      className="btn btn-sm btn-accent"
+                      disabled={
+                        busy !== null ||
+                        (task.work_mode === "office" &&
+                          state.character?.location_id !== state.employment?.company_location) ||
+                        (task.work_mode === "online" &&
+                          new Date(state.save.now).getUTCHours() >= 20)
+                      }
+                      onClick={() => setOpenId(task.id)}
+                    >
+                      {busy === "task" ? "Working…" : "Do this task"}
+                    </button>
+                  </>
                 )}
               </div>
             ))}

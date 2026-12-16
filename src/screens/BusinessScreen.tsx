@@ -208,6 +208,23 @@ export default function BusinessScreen() {
               <span className="muted">Ownership</span>
               <span>{registration.ownership}</span>
             </div>
+            {owned?.stakeholders && owned.stakeholders.length > 0 ? (
+              <div className="col" style={{ gap: 4, marginTop: 6 }}>
+                <span className="section-label">Stakeholders</span>
+                {owned.stakeholders.map((s) => (
+                  <div key={s.id} className="row between small">
+                    <span>{s.name}</span>
+                    <span className="mono">{s.pct}%</span>
+                  </div>
+                ))}
+                <div className="row between small">
+                  <span className="muted">Total</span>
+                  <span className="mono">
+                    {owned.stakeholders.reduce((sum, s) => sum + s.pct, 0)}%
+                  </span>
+                </div>
+              </div>
+            ) : null}
             <div className="row between small">
               <span className="muted">Opening capital</span>
               <span className="mono">{naira(registration.capital)}</span>

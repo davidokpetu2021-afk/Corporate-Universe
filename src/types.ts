@@ -494,6 +494,7 @@ export interface Company {
   hiring_approved?: number;
   monthly_revenue?: number;
   monthly_expenses?: number;
+  stakeholders?: { id: string; shareholder_id: string; name: string; pct: number; share_class: string; voting_rights: number }[];
 }
 
 export interface Relationship {
@@ -719,6 +720,7 @@ export interface WorkTask {
   decision_at?: string | null;
   decision?: string | null;
   rework_count?: number;
+  work_mode?: "online" | "office";
   feedback?: string | null;
   score_breakdown?: { label: string; points: number }[];
 }
