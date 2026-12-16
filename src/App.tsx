@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import Onboarding from "./screens/Onboarding";
@@ -5,7 +6,7 @@ import HomeScreen from "./screens/HomeScreen";
 import WorldScreen from "./screens/WorldScreen";
 import LocationScreen from "./screens/LocationScreen";
 import CareerScreen from "./screens/CareerScreen";
-import MoreScreen from "./screens/MoreScreen";
+import MoreScreen, { applyComfortSetting } from "./screens/MoreScreen";
 import NotificationsScreen from "./screens/NotificationsScreen";
 import PeopleScreen from "./screens/PeopleScreen";
 import TalkScreen from "./screens/TalkScreen";
@@ -67,6 +68,14 @@ function Root() {
 }
 
 export default function App() {
+  useEffect(() => {
+    try {
+      applyComfortSetting(localStorage.getItem("cuniverse.comfort") === "on");
+    } catch {
+      applyComfortSetting(false);
+    }
+  }, []);
+
   return (
     <GameProvider>
       <Root />

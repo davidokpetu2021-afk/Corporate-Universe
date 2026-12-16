@@ -362,6 +362,7 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
     `New home - ${listing.label}`,
     `You paid ₦${quote.total.toLocaleString("en-NG")} to move into ${listing.label}. Kemi and the family moved with you.${oldLine}`,
     eventId,
+    { sender: "Estate office", action: "/life?focus=home", priority: "high" },
   );
   return { message: `You moved into ${listing.label} for ₦${quote.total.toLocaleString("en-NG")}. Kemi and the family came with you.${oldLine}` };
 }
@@ -418,6 +419,7 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     `Title deed - ${listing.label}`,
     `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. Kemi and the family moved with you.${oldLine}`,
     eventId,
+    { sender: "Property registry", action: "/life?focus=home", priority: "high" },
   );
   return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Kemi and the family moved in.${oldLine}` };
 }
@@ -484,12 +486,12 @@ export function advanceHousing(playerId: string, now: string): void {
     const daysLeft = Math.ceil((Date.parse(String(tenancy.ends_at)) - Date.parse(now)) / 86400000);
     if (daysLeft === 30 && !tenancy.note?.toString().includes("renewal notice sent")) {
       run("UPDATE tenancies SET note = note || ' Renewal notice sent 30 days ahead.' WHERE id = ?", tenancy.id);
-      hook.notify(playerId, "mail", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null);
+      hook.notify(playerId, "mail", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null, { sender: "Landlord", action: "/life?focus=home", priority: "high" });
     }
   }
   if (tenancy.ends_at && String(tenancy.ends_at) <= now) {
     run("UPDATE tenancies SET status = 'expired' WHERE id = ?", tenancy.id);
-    hook.notify(playerId, "mail", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null);
+    hook.notify(playerId, "mail", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null, { sender: "Landlord", action: "/life?focus=home", priority: "high" });
   }
   // Rent rises once a year for a rental.
   if (tenancy.mode === "rent") {
@@ -500,7 +502,7 @@ export function advanceHousing(playerId: string, now: string): void {
       run("UPDATE tenancies SET monthly_rent = ?, annual_rent = ?, note = note || ' Rent increased 5% after one year.' WHERE id = ?", raised, raised * 12, tenancy.id);
       const character = one("SELECT household_id FROM characters WHERE player_id = ?", playerId);
       if (character?.household_id) run("UPDATE households SET monthly_rent = ? WHERE id = ?", raised, character.household_id);
-      hook.notify(playerId, "mail", "Rent increase", `A year has passed. Rent is now ₦${raised.toLocaleString("en-NG")} a month.`, null);
+      hook.notify(playerId, "mail", "Rent increase", `A year has passed. Rent is now ₦${raised.toLocaleString("en-NG")} a month.`, null, { sender: "Landlord", action: "/phone/bills" });
     }
   }
 }

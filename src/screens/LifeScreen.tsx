@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Card, Collapse, Empty, Meter, PageHead } from "../components/Bits";
+import { BackLink, Card, Collapse, Empty, Meter, PageHead, Tabs } from "../components/Bits";
 import { naira, shortDate, clock } from "../lib/format";
 
 const STAGE_LABEL: Record<string, string> = {
@@ -17,8 +17,24 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
+type LifeTab = "family" | "home" | "hospital" | "gym" | "adoption";
+const LIFE_FOCUS: Record<string, LifeTab> = {
+  family: "family",
+  home: "home",
+  hospital: "hospital",
+  gym: "gym",
+  adoption: "adoption",
+};
+
 export default function LifeScreen() {
   const state = useGameState();
+  const [params] = useSearchParams();
+  const focus = params.get("focus") ?? "";
+  const [tab, setTab] = useState<LifeTab>(LIFE_FOCUS[focus] ?? "family");
+  useEffect(() => {
+    const next = LIFE_FOCUS[focus];
+    if (next) setTab(next);
+  }, [focus]);
   const {
     busy,
     error,
@@ -47,6 +63,7 @@ export default function LifeScreen() {
   const family = state.family;
   const hospital = state.hospital;
   const adoption = state.adoption;
+  const unpaidHospital = family?.medicalBills.filter((bill) => bill.status === "unpaid").length ?? 0;
 
   const say = (line: string | null) => {
     if (line) setNotice(line);
@@ -60,7 +77,20 @@ export default function LifeScreen() {
       {notice ? <div className="banner good">{notice}</div> : null}
       {error ? <div className="banner bad">{error}</div> : null}
 
-      {family ? (
+      <Tabs
+        label="Life sections"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "family", label: "Family" },
+          { id: "home", label: "Home" },
+          { id: "hospital", label: "Hospital", badge: unpaidHospital > 0 ? unpaidHospital : undefined },
+          { id: "gym", label: "Gym" },
+          { id: "adoption", label: "Adoption" },
+        ]}
+      />
+
+      {tab === "family" && family ? (
         <Card className="accent">
           <span className="section-label">Marriage</span>
           <div className="row between">
@@ -204,7 +234,7 @@ export default function LifeScreen() {
         </Card>
       ) : null}
 
-      {hospital ? (
+      {tab === "hospital" && hospital ? (
         <Card>
           <span className="section-label">Hospital</span>
           {!hospital.atHospital ? (
@@ -268,7 +298,7 @@ export default function LifeScreen() {
         </Card>
       ) : null}
 
-      {gym ? (
+      {tab === "gym" && gym ? (
         <Card>
           <span className="section-label">Gym</span>
           <div className="row between small">
@@ -374,7 +404,7 @@ export default function LifeScreen() {
         </Card>
       ) : null}
 
-      {housing ? (
+      {tab === "home" && housing ? (
         <Card>
           <span className="section-label">Home</span>
           {housing.home ? (
@@ -516,7 +546,7 @@ export default function LifeScreen() {
         </Card>
       ) : null}
 
-      {adoption ? (
+      {tab === "adoption" && adoption ? (
         <Card>
           <span className="section-label">Adoption</span>
           <div className="row between">

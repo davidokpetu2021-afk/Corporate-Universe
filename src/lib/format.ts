@@ -42,3 +42,19 @@ export function relativeTime(iso: string, nowIso: string): string {
   if (hours < 24) return `${hours}h ago`;
   return `${Math.round(hours / 24)}d ago`;
 }
+
+/** True for notices that belong in Corporate Mail. Chat and the news feed
+ *  keep their own apps; routine actions such as meals and visits stay out. */
+export function isMailNotification(n: { app: string; title: string }): boolean {
+  if (n.app === "messages" || n.app === "newswire") return false;
+  if (n.app === "world") {
+    return !(
+      n.title === "Meal" ||
+      n.title === "Sleep" ||
+      n.title.startsWith("Visited ") ||
+      n.title.startsWith("Trained at ") ||
+      n.title.startsWith("Joined ")
+    );
+  }
+  return true;
+}

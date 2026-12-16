@@ -131,15 +131,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Stamp the real time whenever the saved game state changes so the on-screen
-  // clock can keep ticking at 6x speed between server updates.
+  // clock can keep ticking at the one game rate between server updates.
   useEffect(() => {
     if (state) setSyncedAt(Date.now());
   }, [state]);
 
-  // Keep one live 6x clock for the whole app. Single interval, single source.
+  // Keep one live clock for the whole app. The server sends the rate (8):
+  // 3 real hours make one game day.
   useEffect(() => {
     if (!state) return;
-    const scale = config?.timeScale ?? 6;
+    const scale = config?.timeScale ?? 8;
     const update = () =>
       setLiveNow(new Date(Date.parse(state.save.now) + scale * (Date.now() - syncedAt)).toISOString());
     update();

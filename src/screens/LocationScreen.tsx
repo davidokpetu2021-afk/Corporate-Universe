@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Card, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
@@ -7,6 +7,8 @@ import { clock, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
 import { api } from "../lib/api";
 import type { MealOption } from "../types";
+
+const MATERNITY_HOSPITALS = ["meridian-general-hospital", "palm-grove-private-clinic", "railway-maternity-clinic"];
 
 /** Food and sleep actions that only appear inside the right building. */
 function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (line: string) => void }) {
@@ -120,6 +122,7 @@ export default function LocationScreen() {
   const { config, visit, purchase, busy, error, complainToHr, requestReview, completeOnboarding } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [summary, setSummary] = useState<string | null>(null);
   const [hrTopic, setHrTopic] = useState<string>("salary");
 
@@ -136,6 +139,15 @@ export default function LocationScreen() {
       navigate("/world", { replace: true });
     }
   }, [location, config, state.save.now, navigate]);
+
+  // A care notification opens this hospital. If the player is already inside,
+  // go straight to the family ward card. Otherwise the normal travel action stays.
+  const careRequested = params.get("care") === "1" && MATERNITY_HOSPITALS.includes(locationId ?? "");
+  useEffect(() => {
+    if (location && careRequested && state.character.location_id === location.id) {
+      navigate("/life?focus=hospital", { replace: true });
+    }
+  }, [location, careRequested, state.character.location_id, navigate]);
 
   if (!location) {
     return (
@@ -463,7 +475,7 @@ export default function LocationScreen() {
       ) : null}
 
       {health ? (
-        <Card>
+        <Card className={careRequested ? "accent" : ""}>
           <span className="section-label">Health facility</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{health.name}</span>
@@ -471,6 +483,16 @@ export default function LocationScreen() {
             <span className="small muted">Hours {health.openingHours}–{health.closingHours} · fee ₦{health.fee.toLocaleString()}</span>
             <span className="small muted">Services: {health.services.join(", ")}</span>
           </div>
+          {MATERNITY_HOSPITALS.includes(location.id) ? (
+            <>
+              {careRequested && state.character.location_id !== location.id ? (
+                <div className="banner">Hospital care is here. Travel to this hospital to open the family ward.</div>
+              ) : null}
+              <Link className="btn btn-sm btn-accent" to="/life?focus=hospital">
+                Open hospital care card
+              </Link>
+            </>
+          ) : null}
         </Card>
       ) : null}
 

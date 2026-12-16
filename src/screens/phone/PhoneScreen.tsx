@@ -23,7 +23,7 @@ import {
   WeatherApp,
   UniConnectApp,
 } from "./apps";
-import { clock, naira, shortDate } from "../../lib/format";
+import { clock, isMailNotification, naira, shortDate } from "../../lib/format";
 import { PhoneFrame } from "../../components/PhoneFrame";
 import { SilhouetteIcon } from "../../components/Icons";
 
@@ -77,13 +77,13 @@ export default function PhoneScreen() {
   const app = appId ? appById(appId) : null;
 
   useEffect(() => {
-    if (!app) return;
+    if (!app || app.id === "mail") return;
     const unread = state.notifications.filter((n) => !n.read && n.app === app.id);
     unread.forEach((n) => void markRead(n.id));
   }, [app?.id]);
 
   const badges: Record<string, number> = {
-    mail: state.notifications.filter((n) => !n.read && n.app === "mail").length,
+    mail: state.notifications.filter((n) => !n.read && isMailNotification(n)).length,
     newswire: state.notifications.filter((n) => !n.read && n.app === "newswire").length,
     calendar: state.calendar.filter((e) => e.status === "overdue").length,
     bills: state.bills.filter((b) => b.status !== "paid").length,

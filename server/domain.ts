@@ -892,22 +892,24 @@ export function tickPlayerTime(playerId: string): void {
     run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
     return;
   }
-  // Cap the gap after a long absence, then run the clock at the set rate.
-  const capped = Math.min(realElapsed, SIM.offlineCapMinutes * 60 * 1000);
-  const gameElapsed = capped * SIM.timeScale;
+  // Run the clock at the set rate for the whole absence. The ceiling only
+  // guards against a broken system clock, never a normal return.
+  const maxReal = (SIM.maxCatchUpGameDays * 86400000) / SIM.timeScale;
+  const gameElapsed = Math.min(realElapsed, maxReal) * SIM.timeScale;
   const oldNowMs = Date.parse(String(save.now));
   const newNowMs = oldNowMs + gameElapsed;
 
-  // Process each whole game day that elapses, so salary, rent, reviews and
-  // world events still happen while the player is away (fair offline progress).
+  // Process each calendar day the clock enters, so salary, rent, reviews and
+  // world events happen on the same calendar the player sees. Complete days
+  // are settled at their end; the current day settles at the new time.
   const msPerDay = 86400000;
-  const daysCrossed = Math.floor(gameElapsed / msPerDay);
-  let curMs = oldNowMs;
-  let curIso = String(save.now);
-  for (let k = 0; k < daysCrossed; k++) {
-    curMs += msPerDay;
-    curIso = new Date(curMs).toISOString();
-    processDay(playerId, curIso, k);
+  const oldDay = Math.floor(oldNowMs / msPerDay);
+  const newDay = Math.floor(newNowMs / msPerDay);
+  let daysCrossed = 0;
+  for (let d = oldDay + 1; d <= newDay; d += 1) {
+    const atMs = Math.min((d + 1) * msPerDay - 1, newNowMs);
+    processDay(playerId, new Date(atMs).toISOString(), daysCrossed);
+    daysCrossed += 1;
   }
   const finalIso = new Date(newNowMs).toISOString();
   if (daysCrossed > 0) {
@@ -1053,9 +1055,9 @@ export function notify(
     body,
     eventId,
     nowIso(),
-    extra?.sender ?? null,
+    extra?.sender ?? defaultNotificationSender(app),
     extra?.attachment ? JSON.stringify(extra.attachment) : null,
-    extra?.action ?? null,
+    extra?.action ?? defaultNotificationAction(app),
     extra?.priority ?? "normal",
     nowIso(),
   );
@@ -2852,13 +2854,15 @@ function defaultNotificationAction(app: string): string {
     case "business":
       return "/business";
     case "calendar":
-      return "/career";
+      return "/phone/calendar";
     case "bank":
       return "/phone/bank";
     case "bills":
       return "/phone/bills";
     case "newswire":
       return "/phone/newswire";
+    case "messages":
+      return "/phone/messages";
     case "hospital":
     case "family":
       return "/life";
@@ -2869,11 +2873,39 @@ function defaultNotificationAction(app: string): string {
   }
 }
 
+function defaultNotificationSender(app: string): string {
+  switch (app) {
+    case "mail":
+      return "Corporate Mail";
+    case "linkedwork":
+      return "LinkedWork";
+    case "business":
+      return "Business desk";
+    case "calendar":
+      return "Calendar";
+    case "bank":
+      return "Bank";
+    case "bills":
+      return "Billing";
+    case "newswire":
+      return "NewsWire";
+    case "messages":
+      return "Messages";
+    case "hospital":
+      return "Hospital";
+    case "family":
+      return "Family desk";
+    default:
+      return "CUNIVERSE";
+  }
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
   const player = one("SELECT * FROM players WHERE id = ?", playerId)!;
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  settleMedicalBills(playerId, save.now as string);
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   // An older save may still share a flat. Move the couple to a free one.
   const home = ensurePlayerHome(playerId);
@@ -3147,6 +3179,7 @@ export function getState(playerId: string) {
       }
       return {
         ...row,
+        sender: (row.sender as string) ?? defaultNotificationSender(String(row.app)),
         attachment,
         action: (row.action as string) ?? defaultNotificationAction(String(row.app)),
       };
@@ -3641,8 +3674,10 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
 
   const advanceTaskClock = () => {
     const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-    const taskNow = addMinutes(save.now as string, taskMinutes);
+    const taskStart = String(save.now);
+    const taskNow = addMinutes(taskStart, taskMinutes);
     run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", taskNow, dayOf(taskNow), playerId);
+    runDaysBetween(playerId, taskStart, taskNow);
     maybePostNews(playerId, taskNow);
     return taskNow;
   };
@@ -4668,6 +4703,28 @@ function processDay(playerId: string, now: string, i: number) {
   }
 }
 
+/** Run each calendar day the clock enters between two timestamps, in order. */
+function runDaysBetween(playerId: string, fromIso: string, toIso: string): number {
+  const fromMs = Date.parse(fromIso);
+  const toMs = Date.parse(toIso);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || toMs <= fromMs) return 0;
+  const msPerDay = 86400000;
+  const fromDay = Math.floor(fromMs / msPerDay);
+  const toDay = Math.floor(toMs / msPerDay);
+  if (toDay <= fromDay) return 0;
+  let days = 0;
+  for (let d = fromDay + 1; d <= toDay; d += 1) {
+    const atMs = Math.min((d + 1) * msPerDay - 1, toMs);
+    processDay(playerId, new Date(atMs).toISOString(), days);
+    days += 1;
+  }
+  if (days > 0) {
+    markMissedTasks(playerId, toIso);
+    resolveCompanyProjects(playerId, toIso);
+  }
+  return days;
+}
+
 export function advanceTime(playerId: string, days: unknown): { now: string; days: number } {
   tickPlayerTime(playerId);
   const requested = Number(days ?? 1);
@@ -4754,8 +4811,10 @@ export function visitLocation(playerId: string, locationId: unknown) {
   // A move inside one community is a VISIT of 2 to 11 minutes. A trip between
   // communities or districts uses the district travel time.
   const travel = visitMinutes(String(fromId), location.id);
-  const now = addMinutes(save.now as string, travel + 30);
+  const visitStart = String(save.now);
+  const now = addMinutes(visitStart, travel + 30);
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  runDaysBetween(playerId, visitStart, now);
   const rainExtra = weatherFor(String(save.now)).current.rain >= 70 ? 3 : 0;
   run(
     "UPDATE characters SET location_id = ?, energy = ?, food = ? WHERE player_id = ?",
@@ -5012,7 +5071,8 @@ export function sleepRest(playerId: string, rawHours: unknown) {
   );
   const food = Math.max(0, Number(character.food ?? 100) - hours * 2);
   const hydration = Math.min(100, Number(character.hydration ?? 100) + hours * SIM.hydrationRestPerHour);
-  const now = addMinutes(save.now as string, hours * 60);
+  const sleepStart = String(save.now);
+  const now = addMinutes(sleepStart, hours * 60);
   run(
     "UPDATE characters SET energy = ?, food = ?, hydration = ? WHERE player_id = ?",
     energy,
@@ -5021,6 +5081,7 @@ export function sleepRest(playerId: string, rawHours: unknown) {
     playerId,
   );
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  runDaysBetween(playerId, sleepStart, now);
   const where = place === "hotel" ? "the hotel" : "home";
   const eventId = recordEvent(playerId, "life.slept", { place, hours, fee }, "player_action");
   notify(playerId, "world", "Sleep", `You slept ${hours}h at ${where}.`, eventId);

@@ -1,12 +1,12 @@
 :root {
-  --bg: #0a0a0b;
-  --surface: #131316;
-  --surface-2: #1b1b1f;
-  --surface-3: #232329;
-  --line: #2b2b31;
-  --text: #f1f1f2;
-  --muted: #93939d;
-  --muted-2: #6b6b75;
+  --bg: #0d0f12;
+  --surface: #15181d;
+  --surface-2: #1c2027;
+  --surface-3: #262b34;
+  --line: #2e343e;
+  --text: #eceff4;
+  --muted: #aab0bd;
+  --muted-2: #8b93a3;
   --accent: #e9c46a;
   --accent-dim: #8a7434;
   --accent-2: #4ecdc4;
@@ -40,9 +40,9 @@ body {
     #050506;
   color: var(--text);
   font-family: "Trebuchet MS", "Segoe UI", Tahoma, Verdana, Arial, sans-serif;
-  font-size: 15px;
+  font-size: 15.5px;
   font-weight: 400;
-  line-height: 1.45;
+  line-height: 1.5;
   letter-spacing: 0;
   -webkit-font-smoothing: antialiased;
 }
@@ -406,7 +406,8 @@ p {
 }
 
 .small {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 1.42;
 }
 
 .mono {
@@ -1954,4 +1955,259 @@ p {
     transform: translateY(0);
     opacity: 1;
   }
+}
+
+/* ---------- readability, tabs and compact mail ---------- */
+
+.section-label {
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+}
+
+.stat-label {
+  font-size: 11px;
+}
+
+.card {
+  padding: 15px;
+  gap: 11px;
+}
+
+.page {
+  gap: 15px;
+}
+
+.pill {
+  font-size: 12px;
+}
+
+.btn:focus-visible,
+.seg-tab:focus-visible,
+.mail-head:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.seg-tabs {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  scrollbar-width: none;
+}
+
+.seg-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.seg-tab {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.seg-tab.active {
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.seg-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #17150c;
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.menu-row {
+  padding: 13px 15px;
+}
+
+.notif-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-top: 5px;
+  flex: none;
+}
+
+.notif-dot.read {
+  background: var(--line);
+}
+
+.notif-row {
+  text-align: left;
+  gap: 10px;
+}
+
+.notif-preview,
+.mail-preview {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+}
+
+.mail-item {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.mail-item.unread {
+  border-color: var(--accent-dim);
+}
+
+.mail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 12px 13px;
+  text-align: left;
+}
+
+.mail-meta {
+  font-size: 12px;
+  color: var(--muted-2);
+  line-height: 1.35;
+}
+
+.mail-subject {
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.mail-item.unread .mail-subject {
+  color: var(--accent);
+}
+
+.mail-preview {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.mail-item.open > .col {
+  padding: 0 13px 13px;
+}
+
+.mail-attach {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.notif-banner-title {
+  font-size: 14px;
+}
+
+.notif-banner-body {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Eye comfort: larger text, warm ink and a softer screen for long sessions. */
+html[data-comfort="on"] {
+  --bg: #121417;
+  --surface: #1a1d21;
+  --surface-2: #24292f;
+  --surface-3: #30363e;
+  --line: #3b424c;
+  --text: #e8e2d6;
+  --muted: #c0b9ac;
+  --muted-2: #a69f93;
+  --accent: #dfba68;
+  --accent-2: #79c9c2;
+}
+
+html[data-comfort="on"] body {
+  font-size: 17px;
+  line-height: 1.65;
+  letter-spacing: 0.005em;
+  background: #0e1012;
+}
+
+html[data-comfort="on"] .small {
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+html[data-comfort="on"] .card-text {
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+
+html[data-comfort="on"] .section-label {
+  font-size: 12px;
+}
+
+html[data-comfort="on"] .btn {
+  font-size: 15px;
+  min-height: 46px;
+}
+
+html[data-comfort="on"] input,
+html[data-comfort="on"] textarea,
+html[data-comfort="on"] select {
+  font-size: 17px;
+}
+
+html[data-comfort="on"] .notif-banner-body,
+html[data-comfort="on"] .mail-preview {
+  font-size: 13.5px;
+}
+
+.mail-toolbar {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.mail-toolbar .section-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.mail-toolbar .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mail-flag {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(235, 87, 87, 0.16);
+  border: 1px solid rgba(235, 87, 87, 0.45);
+  color: #ffb4b4;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
 }

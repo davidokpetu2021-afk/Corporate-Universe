@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { Card, Collapse, Empty, PageHead, Stat } from "../components/Bits";
+import { Card, Collapse, Empty, PageHead, Stat, Tabs } from "../components/Bits";
 import { clock, naira, shortDate } from "../lib/format";
 import { CompanyOps } from "../components/Work";
 
@@ -53,6 +53,7 @@ export default function BusinessScreen() {
   const [equipmentName, setEquipmentName] = useState("");
   const [loanAmount, setLoanAmount] = useState("500000");
   const [department, setDepartment] = useState("");
+  const [tab, setTab] = useState<"overview" | "growth">("overview");
 
   const category = categories.find((c) => c.id === (categoryId || categories[0]?.id)) ?? categories[0];
   const addresses = useMemo(
@@ -179,6 +180,20 @@ export default function BusinessScreen() {
         </>
       ) : (
         <>
+          {registration.status === "operating" ? (
+            <Tabs
+              label="Business sections"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { id: "overview", label: "Overview" },
+                { id: "growth", label: "Growth & operations" },
+              ]}
+            />
+          ) : null}
+
+          {tab === "overview" ? (
+            <>
           <Collapse
             title={registration.name}
             summary={`${STATUS_LABEL[registration.status] ?? registration.status} · ${registration.category_id.replace(/-/g, " ")}`}
@@ -357,9 +372,23 @@ export default function BusinessScreen() {
               </div>
             </Collapse>
           ) : null}
+            </>
+          ) : null}
 
           {registration.status === "operating" ? (
             <>
+              {tab === "overview" ? (
+                <Card className="accent">
+                  <span className="section-label">Boardroom</span>
+                  <span className="small muted">
+                    Board approvals change the budget, hiring, projects and payroll of this business.
+                  </span>
+                  <Link className="btn btn-sm btn-accent" to="/phone/boardportal" style={{ marginTop: 8 }}>
+                    Open BOARDROOM
+                  </Link>
+                </Card>
+              ) : (
+                <>
               <Collapse title="Growth and finance" summary="Branches, staff, loans, investors" defaultOpen>
                 <div className="col" style={{ gap: 10 }}>
                   <div className="row between">
@@ -517,17 +546,9 @@ export default function BusinessScreen() {
                 ))}
               </Collapse>
 
-              <Card>
-                <span className="section-label">Boardroom</span>
-                <span className="small muted">
-                  Board approvals change the budget, hiring, projects and payroll of this business.
-                </span>
-                <Link className="btn btn-sm btn-accent" to="/phone/boardroom" style={{ marginTop: 8 }}>
-                  Open BOARDROOM
-                </Link>
-              </Card>
-
               <CompanyOps />
+                </>
+              )}
             </>
           ) : null}
 

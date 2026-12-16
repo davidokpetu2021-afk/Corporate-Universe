@@ -269,7 +269,7 @@ function raiseBill(playerId: string, visit: Row, amount: number, title: string, 
     null,
     {
       sender: "Hospital billing",
-      action: "/life",
+      action: "/life?focus=hospital",
       attachment: { label: "Medical report", kind: "report", ref: `visit-${String(visit.id)}` },
       priority: "high",
     },
@@ -364,7 +364,7 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
     null,
     {
       sender: "Hospital",
-      action: "/life",
+      action: `/world/${String(pregnancy.hospital_id ?? SIM.maternityHospitals[0])}?care=1`,
       attachment: { label: "Delivery report", kind: "report", ref: `pregnancy-${String(pregnancy.id)}` },
       priority: "high",
     },
@@ -400,7 +400,10 @@ export function advanceFamily(playerId: string, now: string): void {
       "Kemi may be pregnant.",
       conceived,
     );
-    hook.notify(playerId, "mail", "Kemi may be pregnant", "Kemi missed her period. A test at the clinic will confirm it.", null);
+    hook.notify(playerId, "mail", "Kemi may be pregnant", "Kemi missed her period. A test at the clinic will confirm it.", null, {
+      sender: "Family clinic",
+      action: "/life?focus=family",
+    });
     return;
   }
 
@@ -440,9 +443,9 @@ export function advanceFamily(playerId: string, now: string): void {
       addDays(String(pregnancy.due_at), 84),
       KEMI,
     );
-    hook.notify(playerId, "world", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
+    hook.notify(playerId, "mail", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
       sender: "Antenatal clinic",
-      action: "/life",
+      action: "/life?focus=family",
       priority: "high",
     });
   }
@@ -476,10 +479,10 @@ export function advanceFamily(playerId: string, now: string): void {
       hook.notify(
         playerId,
         "mail",
-        "Kemi is in labour",
-        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. You can go to the hospital to be with her.`,
+        "Kemi has arrived at the hospital",
+        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. Open the hospital location and travel there to be with her.`,
         null,
-        { sender: "Hospital", action: "/life", priority: "high" },
+        { sender: "Hospital", action: `/world/${hospital}?care=1`, priority: "high" },
       );
     }
     run("UPDATE family_pregnancies SET stage = 'labour', hospital_id = ?, labour_at = ? WHERE id = ?", hospital, now, pregnancy.id);
@@ -503,7 +506,10 @@ export function advanceFamily(playerId: string, now: string): void {
     if (weeksAfter >= SIM.postpartumWeeks) {
       run("UPDATE family_pregnancies SET stage = 'complete' WHERE id = ?", pregnancy.id);
       run("UPDATE employments SET status = 'active', leave_reason = NULL, maternity_until = NULL WHERE person_id = ? AND person_kind = 'npc' AND status = 'leave'", KEMI);
-      hook.notify(playerId, "world", "Kemi is back at work", "Postpartum recovery is over. Kemi is back at her workplace.", null);
+      hook.notify(playerId, "mail", "Kemi is back at work", "Postpartum recovery is over. Kemi is back at her workplace.", null, {
+        sender: "Human resources",
+        action: "/life?focus=family",
+      });
       if (Number(pregnancy.number) < SIM.lifetimePregnancies) {
         const delivered = String(pregnancy.delivered_at);
         const seed = hashText(`${playerId}:second`);
@@ -904,7 +910,10 @@ export function nameChild(
   );
   const hook = gameHooks();
   hook.recordEvent(playerId, "family.named", { childId: child.id, name: full, delegate: Boolean(delegate) }, "player_action");
-  hook.notify(playerId, "world", "The baby has a name", `${full} is now on the family record.`, null);
+  hook.notify(playerId, "mail", "The baby has a name", `${full} is now on the family record.`, null, {
+    sender: "Family registry",
+    action: "/life?focus=family",
+  });
   return { message: `The baby is now ${full}.` };
 }
 
@@ -918,6 +927,9 @@ export function completeBirthRegistration(playerId: string, visitId: unknown): {
   const now = nowOf(playerId);
   run("UPDATE hospital_visits SET status = 'registered', instructions = COALESCE(instructions,'') || ' Birth registered at the hospital.' WHERE id = ?", visit.id);
   const childName = String(one("SELECT name FROM npcs WHERE mother_id = ? AND father_id = ? AND death_date IS NULL ORDER BY birth_date DESC LIMIT 1", KEMI, PLAYER_FATHER)?.name ?? "the baby");
-  gameHooks().notify(playerId, "mail", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null);
+  gameHooks().notify(playerId, "mail", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
+    sender: "Hospital records",
+    action: "/life?focus=hospital",
+  });
   return { message: "Birth registration completed." };
 }

@@ -13,8 +13,8 @@ export const SIM = {
   timeScale: 8,
   /** Real hours of play that make one game day. The standard length. */
   realHoursPerGameDay: 3,
-  /** Most real minutes of progress granted after a long absence. */
-  offlineCapMinutes: 60,
+  /** Safety ceiling for one catch-up run, far above any normal absence. */
+  maxCatchUpGameDays: 3650,
   /** Day of the month when a salary is paid. */
   paydayDay: 25,
   /** Energy lost per hour of activity, in percentage points. */

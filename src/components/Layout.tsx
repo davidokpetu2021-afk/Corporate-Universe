@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { clock, fullDate, gameDay, relativeTime } from "../lib/format";
 import { Empty } from "./Bits";
 import { NotificationBanner } from "./NotificationBanner";
+import type { Notification } from "../types";
 
 const NAV = [
   { to: "/", label: "Home", icon: "⌂", end: true },
@@ -17,10 +18,19 @@ export default function Layout() {
   const { state, liveNow, error, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
 
   if (!state) return null;
   const unread = state.notifications.filter((n) => !n.read).length;
-  const nearNotification = state.notifications.slice(0, 12);
+  const nearNotification = [...state.notifications]
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .slice(0, 12);
+
+  const openNotification = (n: Notification) => {
+    setBellOpen(false);
+    if (!n.read) void markRead(n.id);
+    navigate(n.action ?? "/notifications");
+  };
 
   return (
     <div className="app-shell">
@@ -34,14 +44,11 @@ export default function Layout() {
         </div>
         <button
           className="btn btn-sm btn-ghost"
-          onClick={() => {
-            setBellOpen(true);
-            if (unread > 0) void markRead();
-          }}
-          aria-label="Notifications"
+          onClick={() => setBellOpen(true)}
+          aria-label={`Notifications, ${unread} unread`}
           style={{ position: "relative" }}
         >
-          ◦
+          <span aria-hidden>🔔</span>
           {unread > 0 ? <span className="pill accent" style={{ marginLeft: 2 }}>{unread}</span> : null}
         </button>
       </header>
@@ -90,34 +97,39 @@ export default function Layout() {
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="row between">
               <h3 className="card-title">Notifications</h3>
-              <button className="btn btn-sm btn-ghost" onClick={() => setBellOpen(false)}>
-                Close
-              </button>
+              <div className="row" style={{ gap: 6 }}>
+                <Link className="btn btn-sm btn-ghost" to="/notifications" onClick={() => setBellOpen(false)}>
+                  View all
+                </Link>
+                <button className="btn btn-sm btn-ghost" onClick={() => setBellOpen(false)}>
+                  Close
+                </button>
+              </div>
             </div>
             {nearNotification.length === 0 ? (
               <Empty>Nothing yet. The city is quiet.</Empty>
             ) : (
               <div className="list">
                 {nearNotification.map((n) => (
-                  <div key={n.id} className="list-item">
+                  <button key={n.id} type="button" className="list-item notif-row" onClick={() => openNotification(n)}>
+                    <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
                     <div className="grow col">
                       <div className="row between">
-                        <span style={{ fontWeight: 600, fontSize: 13.5 }}>{n.title}</span>
+                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5 }}>{n.title}</span>
                         <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
                       </div>
-                      <span className="small muted">{n.body}</span>
+                      <span className="small muted notif-preview">{n.body}</span>
                       <span className="small" style={{ color: "var(--muted-2)" }}>
-                        {n.app}
+                        {n.sender || n.app} · open ›
                       </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
         </div>
       ) : null}
-
     </div>
   );
 }

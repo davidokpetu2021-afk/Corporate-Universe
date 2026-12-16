@@ -119,3 +119,34 @@ export function PageHead({ title, sub, right }: { title: string; sub?: string; r
     </div>
   );
 }
+
+/** A compact row of tabs. It keeps long screens short and easy to scan. */
+export function Tabs<T extends string>({
+  label,
+  tabs,
+  value,
+  onChange,
+}: {
+  label: string;
+  tabs: { id: T; label: string; badge?: ReactNode }[];
+  value: T;
+  onChange: (id: T) => void;
+}) {
+  return (
+    <div className="seg-tabs" role="tablist" aria-label={label}>
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={value === tab.id}
+          className={`seg-tab ${value === tab.id ? "active" : ""}`.trim()}
+          onClick={() => onChange(tab.id)}
+        >
+          <span>{tab.label}</span>
+          {tab.badge ? <span className="seg-badge">{tab.badge}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
