@@ -389,7 +389,7 @@ export default function Onboarding() {
             <span style={{ fontWeight: 650 }}>{chosenPath?.name}</span>
             <span className="small muted">{chosenPath?.blurb}</span>
             <span className="small" style={{ color: "var(--accent)" }}>
-              Opening balance: ₦{(chosenPath?.cash ?? 0).toLocaleString("en-NG")}
+              Opening balance: ₦400,000 – ₦800,000, set when your life begins.
             </span>
           </div>
           <div className="card">

@@ -1849,6 +1849,12 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   const path = pathById(input.path);
   if (!path) throw new GameError("Choose a valid starting path.");
 
+  // Family background is system-selected, not chosen by the player.
+  const availableBackgrounds = BACKGROUNDS.map((b) => b.id);
+  // The system, not the player, chooses the family background.
+  const systemBackground = availableBackgrounds[Math.floor(Math.random() * availableBackgrounds.length)];
+  input.background = systemBackground;
+
   const { attributes, background } = computeAttributes(input);
   const playerId = randomUUID();
   const characterId = randomUUID();
@@ -1915,7 +1921,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   postTransaction({
     playerId,
     accountId: personalAccount,
-    amount: path.cash,
+    amount: 400000 + Math.floor(Math.random() * (800000 - 400000 + 1)),
     type: "opening_balance",
     description: "Opening balance - personal savings",
     reference: `open-${playerId.slice(0, 8)}`,
@@ -3732,8 +3738,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   run(
     "UPDATE characters SET xp = xp + ?, energy = ?, food = ? WHERE player_id = ?",
     success ? 12 : 4,
-    Math.max(0, energyNow - 2),
-    Math.max(0, foodNow - 4),
+    energyNow,
+    foodNow,
     playerId,
   );
   collapseFromExhaustion(playerId, stamp);
@@ -4844,8 +4850,8 @@ export function visitLocation(playerId: string, locationId: unknown) {
   run(
     "UPDATE characters SET location_id = ?, energy = ?, food = ? WHERE player_id = ?",
     location.id,
-    Math.max(0, Number(character.energy ?? 100) - (1 + Math.round(travel / 30) + rainExtra)),
-    Math.max(0, Number(character.food ?? 100) - (2 + Math.round(travel / 30))),
+    Number(character.energy ?? 100),
+    Number(character.food ?? 100),
     playerId,
   );
 

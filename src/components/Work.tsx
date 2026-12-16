@@ -86,6 +86,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const waiting = state.workTasks.filter((t) => t.status === "submitted");
   const recent = state.workTasks
     .filter((t) => t.status !== "open" && t.status !== "submitted")
+    .sort((a, b) => Date.parse(b.completed_at ?? b.created_at) - Date.parse(a.completed_at ?? a.created_at))
     .slice(0, compact ? 1 : 3);
   const performance = state.employment?.performance ?? 0;
   const openMinutes = open.reduce((sum, t) => sum + (t.estimate_minutes || 0), 0);

@@ -341,15 +341,15 @@ export const HOME_LOCATION = "ogene-villa";
 export const RESIDENTIAL_LOCATION_IDS = ["ogene-villa", "akinola-court", "bode-close", "eko-terraces"];
 
 export const DISTRICTS: DistrictDef[] = [
-  { id: "cbd", name: "Central Business District", identity: "High-rise corporate and professional core.", primaryDestinations: ["Corporate headquarters", "offices", "banks", "business hotels", "restaurants", "plazas"] },
-  { id: "old-town", name: "Old Town & Market Quarter", identity: "Older, dense, mixed-use urban centre.", primaryDestinations: ["Traditional markets", "shops", "workshops", "food vendors", "older apartments", "transport stops"] },
-  { id: "retail-entertainment", name: "Retail & Entertainment District", identity: "Modern shopping and leisure destination.", primaryDestinations: ["Shopping mall", "cinema", "restaurants", "retail stores", "public square"] },
-  { id: "high-income-residential", name: "High-Income Residential District", identity: "Planned estates and premium housing.", primaryDestinations: ["Gated estates", "detached homes", "apartments", "parks", "private services"] },
-  { id: "middle-income-residential", name: "Middle-Income Residential District", identity: "Mixed family housing and everyday services.", primaryDestinations: ["Apartments", "terraces", "local shops", "schools", "clinics", "neighbourhood parks"] },
-  { id: "high-density-residential", name: "High-Density Residential District", identity: "Compact, busy, lower-cost urban neighbourhoods.", primaryDestinations: ["Rooming houses", "walk-up apartments", "markets", "workshops", "bus stops", "community spaces"] },
-  { id: "industrial-logistics", name: "Industrial & Logistics District", identity: "Warehousing, production and distribution.", primaryDestinations: ["Factories", "depots", "warehouses", "logistics yards", "workshops", "freight access"] },
-  { id: "civic-institutional", name: "Civic & Institutional District", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
-  { id: "waterfront-sports", name: "Waterfront, Sports & Hospitality District", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
+  { id: "cbd", name: "Swellview", identity: "High-rise corporate and professional core.", primaryDestinations: ["Corporate headquarters", "offices", "banks", "business hotels", "restaurants", "plazas"] },
+  { id: "old-town", name: "Barbados", identity: "Older, dense, mixed-use urban centre.", primaryDestinations: ["Traditional markets", "shops", "workshops", "food vendors", "older apartments", "transport stops"] },
+  { id: "retail-entertainment", name: "Welluxe", identity: "Modern shopping and leisure destination.", primaryDestinations: ["Shopping mall", "cinema", "restaurants", "retail stores", "public square"] },
+  { id: "high-income-residential", name: "County side", identity: "Planned estates and premium housing.", primaryDestinations: ["Gated estates", "detached homes", "apartments", "parks", "private services"] },
+  { id: "middle-income-residential", name: "Forest view", identity: "Mixed family housing and everyday services.", primaryDestinations: ["Apartments", "terraces", "local shops", "schools", "clinics", "neighbourhood parks"] },
+  { id: "industrial-logistics", name: "Industrial", identity: "Warehousing, production and distribution.", primaryDestinations: ["Factories", "depots", "warehouses", "logistics yards", "workshops", "freight access"] },
+  { id: "high-density-residential", name: "Cullenia", identity: "Compact, busy, lower-cost urban neighbourhoods.", primaryDestinations: ["Rooming houses", "walk-up apartments", "markets", "workshops", "bus stops", "community spaces"] },
+  { id: "civic-institutional", name: "Zion", identity: "Public administration and essential institutions.", primaryDestinations: ["Government offices", "public service centres", "courts", "schools", "civic buildings"] },
+  { id: "waterfront-sports", name: "Tennesse", identity: "Leisure, events and visitor activity.", primaryDestinations: ["City stadium", "parks", "hotels", "conference venue", "waterfront promenade", "event spaces"] },
 ];
 
 // CITY -> DISTRICT -> COMMUNITY -> FACILITY. A district opens its communities,
