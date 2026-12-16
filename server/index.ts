@@ -608,6 +608,8 @@ app.post("/api/company/register", (req, res) => {
     structure: req.body?.structure,
     capital: req.body?.capital,
     locationId: req.body?.locationId,
+    operatingLocationId: req.body?.operatingLocationId,
+    ownership: req.body?.ownership,
   });
   res.status(201).json(result);
 });

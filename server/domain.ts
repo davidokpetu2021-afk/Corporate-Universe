@@ -68,7 +68,7 @@ import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMe
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
 import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
-import { businessOverview, runBusinessCycle, startBusiness } from "./business.ts";
+import { businessOverview, runBusinessCycle, seedFounderBusiness, startBusiness } from "./business.ts";
 import { boardroomOverview, ensureBoardMeetings } from "./boardroom.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
@@ -1366,8 +1366,18 @@ export function requestPerformanceReview(playerId: string): { message: string; s
   return { message: `Review recorded. Score ${score}/100.`, state: getState(playerId) };
 }
 
+/** The company this player owns, never another player's company. */
+function playerOwnedCompany(playerId: string): Row | undefined {
+  return one(
+    `SELECT c.* FROM companies c JOIN shareholdings s ON s.company_id = c.id
+     WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+     ORDER BY c.rowid LIMIT 1`,
+    playerId,
+  );
+}
+
 export function conveneBoardMeeting(playerId: string): { message: string; state: ReturnType<typeof getState> } {
-  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  const owned = playerOwnedCompany(playerId);
   if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = String(save.now);
@@ -1394,7 +1404,7 @@ const DEALS: Record<string, { name: string; cost: number; payout: number; days: 
 
 export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
   if (typeof dealId !== "string" || !DEALS[dealId]) throw new GameError("Unknown deal.", 404);
-  const owned = one("SELECT id, name, cash FROM companies WHERE player_owned = 1 LIMIT 1");
+  const owned = playerOwnedCompany(playerId);
   if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
   const deal = DEALS[dealId];
   if (Number(owned.cash) < deal.cost) throw new GameError("Company cash is too low for this deal.");
@@ -1422,7 +1432,7 @@ export function pursueDeal(playerId: string, dealId: unknown): { message: string
 export function recordBoardVote(playerId: string, resolutionId: unknown, vote: unknown): { message: string; state: ReturnType<typeof getState> } {
   if (typeof resolutionId !== "string" || typeof vote !== "string") throw new GameError("Choose a resolution and a vote.");
   if (!["Yes", "No", "Abstain"].includes(vote)) throw new GameError("Invalid vote.");
-  const owned = one("SELECT id, name FROM companies WHERE player_owned = 1 LIMIT 1");
+  const owned = playerOwnedCompany(playerId);
   if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
   const eventId = recordEvent(playerId, "board.vote", { resolutionId, vote, companyId: owned.id }, "player_action");
   return { message: `Vote recorded: ${vote}.`, state: getState(playerId) };
@@ -2028,12 +2038,16 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   }
 
   if (path.id === "founder") {
-    const companyId = "co-player-" + playerId.slice(0, 8);
+    // A fresh id keeps this company apart from any business started later.
+    const companyId = `co-player-${playerId.slice(0, 8)}-${randomUUID().slice(0, 6)}`;
+    const companyName = `${surname} Ventures`;
     run(
-      `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned)
-       VALUES (?, ?, 'Services', 'active', ?, ?, 0, 40, 'market-row', 2026, 1, 1)`,
+      `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned,
+         category_id, structure, ownership, registered_address, operating_location, licence_status, monthly_revenue, monthly_expenses)
+       VALUES (?, ?, 'Professional services', 'active', ?, ?, 0, 40, 'market-row', 2026, 1, 1,
+         'professional-services', 'limited_company', 'sole', 'market-row', 'market-row', 'active', 0, 0)`,
       companyId,
-      `${surname} Ventures`,
+      companyName,
       250000,
       250000,
     );
@@ -2044,7 +2058,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
        VALUES (?, ?, ?, 'company', 'NGN', 0, ?)`,
       companyAccount,
       playerId,
-      `${surname} Ventures - operating account`,
+      `${companyName} - operating account`,
       accountNumberFor(companyAccount),
     );
     postTransaction({
@@ -2063,10 +2077,21 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
       companyId,
       playerId,
     );
+    // The founder company starts fully registered, licensed and open.
+    seedFounderBusiness(playerId, {
+      companyId,
+      name: companyName,
+      capital: 250000,
+      categoryId: "professional-services",
+      locationId: "market-row",
+      addressId: "market-row",
+      startedAt: startTime,
+      now: startTime,
+    });
     const eventId = recordEvent(playerId, "company.founded", { companyId }, "character");
-    notify(playerId, "business", `${surname} Ventures registered`, "Civic Square accepted your registration. Operating base: Market Row.", eventId);
+    notify(playerId, "business", `${companyName} registered`, "Civic Square accepted your registration. Operating base: Market Row. Your business page is open.", eventId);
     notify(playerId, "calendar", "Company registration pick-up", "Collect your certificate at Civic Square.", eventId);
-    addPost(playerId, "Lekota Business Daily", "News account", `${surname} Ventures has been registered in Lekota. New services entrants are watching the retail supply chain closely.`, eventId, startTime);
+    addPost(playerId, "Lekota Business Daily", "News account", `${companyName} has been registered in Lekota. New services entrants are watching the retail supply chain closely.`, eventId, startTime);
   }
 
   if (path.id === "graduate") {
@@ -2809,7 +2834,7 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
   let energy = Number(character.energy ?? 100);
   let food = Number(character.food ?? 100);
   let hydration = Number(character.hydration ?? 100);
-  const foodFactor = food <= 5 ? 1.6 : food < 20 ? 1.3 : food < 50 ? 1.1 : 1;
+  const foodFactor = food <= 5 ? 1.15 : food < 20 ? 1.08 : 1;
   // Training makes a body use less energy, up to 30%.
   const fitness = Number(one("SELECT fitness FROM characters WHERE player_id = ?", playerId)?.fitness ?? 0);
   const fitnessFactor = 1 - Math.min(30, Math.max(0, fitness)) / 100;
@@ -2822,7 +2847,7 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
     const night = hour >= 23 || hour < 6;
     if (restPlace && night) {
       energy = Math.min(100, energy + 13 * span);
-      food = Math.max(0, food - span);
+      food = Math.max(0, food - SIM.foodPerHour * span);
       hydration = Math.min(100, hydration + SIM.hydrationRestPerHour * span);
     } else {
       let rate: number = SIM.energyPerHour.walking;
@@ -2831,7 +2856,7 @@ function drainEnergy(playerId: string, fromMs: number, toMs: number) {
       // A dry body tires faster than a fed one.
       const waterFactor = hydration < 10 ? 1.4 : hydration < SIM.lowHydration ? SIM.hydrationPenalty : 1;
       energy = Math.max(0, energy - rate * span * foodFactor * waterFactor * ageFactor * fitnessFactor);
-      food = Math.max(0, food - 1.5 * span);
+      food = Math.max(0, food - SIM.foodPerHour * span);
       hydration = Math.max(0, hydration - SIM.hydrationPerHour * span);
     }
     cursor = next;
@@ -3086,7 +3111,7 @@ export function getState(playerId: string) {
     "SELECT * FROM performance_reviews WHERE player_id = ? ORDER BY created_at DESC LIMIT 12",
     playerId,
   );
-  const ownedCompany = one("SELECT id FROM companies WHERE player_owned = 1 LIMIT 1");
+  const ownedCompany = playerOwnedCompany(playerId);
   const departments = ownedCompany
     ? many("SELECT * FROM company_departments WHERE company_id = ? ORDER BY name", ownedCompany.id)
     : [];
@@ -3707,8 +3732,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   run(
     "UPDATE characters SET xp = xp + ?, energy = ?, food = ? WHERE player_id = ?",
     success ? 12 : 4,
-    Math.max(0, energyNow - 10),
-    Math.max(0, foodNow - 6),
+    Math.max(0, energyNow - 2),
+    Math.max(0, foodNow - 4),
     playerId,
   );
   collapseFromExhaustion(playerId, stamp);
@@ -4135,7 +4160,7 @@ export function seedCompanyDepartments(companyId: string, operationsHeadcount = 
 }
 
 function ownedCompany(playerId: string): Row {
-  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  const company = playerOwnedCompany(playerId);
   if (!company) throw new GameError("You do not own a company.", 403);
   const account = one("SELECT * FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
   if (!account) throw new GameError("The company has no operating account.", 500);
@@ -4271,7 +4296,7 @@ export function startCompanyProject(playerId: string, templateId: unknown) {
 }
 
 function resolveCompanyProjects(playerId: string, now: string) {
-  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  const company = playerOwnedCompany(playerId);
   if (!company) return;
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
   if (!account) return;
@@ -4335,7 +4360,7 @@ function resolveCompanyProjects(playerId: string, now: string) {
 }
 
 function payCompanyPayroll(playerId: string, now: string) {
-  const company = one("SELECT * FROM companies WHERE player_owned = 1 LIMIT 1");
+  const company = playerOwnedCompany(playerId);
   if (!company) return;
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
   if (!account) return;
@@ -4819,8 +4844,8 @@ export function visitLocation(playerId: string, locationId: unknown) {
   run(
     "UPDATE characters SET location_id = ?, energy = ?, food = ? WHERE player_id = ?",
     location.id,
-    Math.max(0, Number(character.energy ?? 100) - (4 + Math.round(travel / 10) + rainExtra)),
-    Math.max(0, Number(character.food ?? 100) - (3 + Math.round(travel / 20))),
+    Math.max(0, Number(character.energy ?? 100) - (1 + Math.round(travel / 30) + rainExtra)),
+    Math.max(0, Number(character.food ?? 100) - (2 + Math.round(travel / 30))),
     playerId,
   );
 
@@ -5069,7 +5094,7 @@ export function sleepRest(playerId: string, rawHours: unknown) {
     Number(character.energy ?? 100),
     Math.min(ceiling, Number(character.energy ?? 100) + gain),
   );
-  const food = Math.max(0, Number(character.food ?? 100) - hours * 2);
+  const food = Math.max(0, Number(character.food ?? 100) - hours * SIM.foodPerHour);
   const hydration = Math.min(100, Number(character.hydration ?? 100) + hours * SIM.hydrationRestPerHour);
   const sleepStart = String(save.now);
   const now = addMinutes(sleepStart, hours * 60);
@@ -6252,7 +6277,7 @@ export function transferFunds(playerId: string, fromAccountId: unknown, toAccoun
     timestamp: now,
   });
   // Keep company cash in sync when a company account is involved.
-  const owned = one("SELECT id FROM companies WHERE player_owned = 1 LIMIT 1");
+  const owned = playerOwnedCompany(playerId);
   if (owned) {
     const compAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
     if (compAccount) syncCompanyCash(playerId, owned.id as string, compAccount.id as string);

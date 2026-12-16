@@ -386,7 +386,127 @@ export interface BusinessOverview {
   canScheduleBoard: boolean;
 }
 
+/**
+ * Give a founder path company its full business file. Old founder saves were
+ * seeded as a bare company row, so the business page did not see them and the
+ * formation flow could try to reuse the same company id. This backfills the
+ * registration, paid documents, paid licences and premises once.
+ */
+export function ensureFounderBusiness(playerId: string): void {
+  const now = nowFor(playerId);
+  const reg = registrationRow(playerId);
+  const owned = one(
+    `SELECT c.* FROM companies c JOIN shareholdings s ON s.company_id = c.id
+     WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+     ORDER BY c.rowid LIMIT 1`,
+    playerId,
+  );
+  if (reg) {
+    // A formation file from an old build can exist next to the founder company.
+    // Link it to that company so incorporation completes the same record.
+    if (!reg.company_id && owned) {
+      run("UPDATE business_registrations SET company_id = ? WHERE id = ?", owned.id, reg.id);
+    }
+    return;
+  }
+  if (!owned) return;
+  const categoryId = String(owned.category_id ?? "professional-services");
+  const category = businessCategory(categoryId) ?? businessCategory("professional-services")!;
+  const locationId = String(owned.operating_location ?? owned.headquarters ?? "market-row");
+  const addressId = String(owned.registered_address ?? owned.headquarters ?? "market-row");
+  const openedAt = now;
+  seedFounderBusiness(playerId, {
+    companyId: String(owned.id),
+    name: String(owned.name),
+    capital: Math.max(0, Number(owned.cash ?? 0)) || 250000,
+    categoryId: category.id,
+    locationId,
+    addressId,
+    startedAt: openedAt,
+    now,
+  });
+  run(
+    `UPDATE companies SET category_id = ?, structure = COALESCE(structure, 'limited_company'),
+       ownership = COALESCE(ownership, 'sole'), registered_address = COALESCE(registered_address, ?),
+       operating_location = COALESCE(operating_location, ?), licence_status = COALESCE(licence_status, 'active'),
+       status = CASE WHEN status = 'formation' THEN 'active' ELSE status END WHERE id = ?`,
+    category.id,
+    addressId,
+    locationId,
+    owned.id,
+  );
+}
+
+/** Seed the founder path company as a fully registered, operating business. */
+export function seedFounderBusiness(
+  playerId: string,
+  input: {
+    companyId: string;
+    name: string;
+    capital: number;
+    categoryId?: string;
+    locationId?: string;
+    addressId?: string;
+    startedAt?: string;
+    now: string;
+  },
+) {
+  const existing = one(
+    "SELECT id FROM business_registrations WHERE player_id = ? AND company_id = ?",
+    playerId,
+    input.companyId,
+  );
+  if (existing) return;
+  const category = businessCategory(input.categoryId ?? "professional-services") ?? businessCategory("professional-services")!;
+  const locationId = input.locationId ?? "market-row";
+  const addressId = input.addressId ?? locationId;
+  const structure = "limited_company";
+  const startedAt = input.startedAt ?? input.now;
+  const documents = documentChecklist(category, structure).map((doc) => ({
+    id: doc.id,
+    status: "paid",
+    paidAt: startedAt,
+  }));
+  const licences = licenceChecklist(category).map((lic) => ({
+    id: lic.id,
+    status: "paid",
+    paidAt: startedAt,
+  }));
+  const options = premisesOptions(category.id, locationId);
+  const option = options.find((o) => o.id === "rent-office") ?? options.find((o) => o.id === "rent-shop") ?? options[0];
+  const premises = {
+    ...option,
+    locationId,
+    acquiredAt: startedAt,
+    readyAt: startedAt,
+    paidFrom: "company",
+  };
+  run(
+    `INSERT INTO business_registrations
+      (id, player_id, company_id, category_id, name, structure, ownership, capital, registered_address, operating_location,
+       status, documents, licences, premises, equipment, branches, employees, customers, monthly_revenue, monthly_expenses,
+       tax_rate, last_cycle_at, created_at, opened_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'sole', ?, ?, ?, 'operating', ?, ?, ?, '[]', 0, 1, 35, 0, 0, 0.075, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    input.companyId,
+    category.id,
+    input.name,
+    structure,
+    input.capital,
+    addressId,
+    locationId,
+    JSON.stringify(documents),
+    JSON.stringify(licences),
+    JSON.stringify(premises),
+    input.now,
+    startedAt,
+    startedAt,
+  );
+}
+
 export function businessOverview(playerId: string): BusinessOverview {
+  ensureFounderBusiness(playerId);
   const company = companyFor(playerId);
   const reg = registrationRow(playerId);
   const category = reg ? businessCategory(String(reg.category_id)) : undefined;
@@ -603,22 +723,43 @@ export function payBusinessDocument(playerId: string, documentId: unknown) {
       `All documents are filed. You now need ₦${Number(reg.capital).toLocaleString("en-NG")} of opening capital in your wallet. It is short by ₦${Math.round(Number(reg.capital) - walletBalance).toLocaleString("en-NG")}.`,
     );
   }
-  const companyId = `co-player-${playerId.slice(0, 8)}`;
-  run(
-    `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned,
-       category_id, structure, ownership, registered_address, operating_location, licence_status, monthly_revenue, monthly_expenses)
-     VALUES (?, ?, ?, 'formation', 0, 0, 0, 40, ?, ?, 0, 1, ?, ?, ?, ?, ?, 'pending', 0, 0)`,
-    companyId,
-    String(reg.name),
-    category.industry,
-    String(reg.registered_address),
-    new Date(now).getUTCFullYear(),
-    category.id,
-    String(reg.structure),
-    String(reg.ownership),
-    String(reg.registered_address),
-    String(reg.operating_location),
-  );
+  // Link the registration to the company it already owns, or use a fresh id
+  // so two businesses never clash on the old fixed company id.
+  const linked = reg.company_id ? one("SELECT id FROM companies WHERE id = ?", reg.company_id) : undefined;
+  const companyId = linked ? String(linked.id) : `co-player-${playerId.slice(0, 8)}-${randomUUID().slice(0, 6)}`;
+  if (linked) {
+    run(
+      `UPDATE companies SET name = ?, industry = ?, status = 'formation', valuation = 0, cash = 0, debt = 0,
+         headquarters = ?, founded_year = ?, category_id = ?, structure = ?, ownership = ?, registered_address = ?,
+         operating_location = ?, licence_status = 'pending', monthly_revenue = 0, monthly_expenses = 0 WHERE id = ?`,
+      String(reg.name),
+      category.industry,
+      String(reg.registered_address),
+      new Date(now).getUTCFullYear(),
+      category.id,
+      String(reg.structure),
+      String(reg.ownership),
+      String(reg.registered_address),
+      String(reg.operating_location),
+      companyId,
+    );
+  } else {
+    run(
+      `INSERT INTO companies (id, name, industry, status, valuation, cash, debt, reputation, headquarters, founded_year, employees, player_owned,
+         category_id, structure, ownership, registered_address, operating_location, licence_status, monthly_revenue, monthly_expenses)
+       VALUES (?, ?, ?, 'formation', 0, 0, 0, 40, ?, ?, 0, 1, ?, ?, ?, ?, ?, 'pending', 0, 0)`,
+      companyId,
+      String(reg.name),
+      category.industry,
+      String(reg.registered_address),
+      new Date(now).getUTCFullYear(),
+      category.id,
+      String(reg.structure),
+      String(reg.ownership),
+      String(reg.registered_address),
+      String(reg.operating_location),
+    );
+  }
   // Departments for the sector. A trading firm needs sales and delivery, not
   // the same set as a clinic.
   seedSectorDepartments(companyId, category.id);
@@ -686,6 +827,8 @@ const SECTOR_DEPARTMENTS: Record<string, { name: string; salary: number }[]> = {
 };
 
 function seedSectorDepartments(companyId: string, categoryId: string) {
+  const count = one("SELECT COUNT(*) AS n FROM company_departments WHERE company_id = ?", companyId);
+  if (Number(count?.n ?? 0) > 0) return;
   const departments =
     SECTOR_DEPARTMENTS[categoryId] ?? [
       { name: "Operations", salary: 180_000 },

@@ -17,18 +17,27 @@ export const SIM = {
   maxCatchUpGameDays: 3650,
   /** Day of the month when a salary is paid. */
   paydayDay: 25,
-  /** Energy lost per hour of activity, in percentage points. */
+  /**
+   * Energy lost per hour of activity, in percentage points. A fed player who
+   * never rests collapses after about 7 game days (168 game hours).
+   */
   energyPerHour: {
-    resting: 0.4,
-    office: 1.8,
-    walking: 2.5,
-    chores: 2.5,
-    moderateWork: 4,
-    heavyWork: 6.5,
-    exercise: 10,
+    resting: 0.08,
+    office: 0.35,
+    walking: 0.38,
+    chores: 0.42,
+    moderateWork: 0.6,
+    heavyWork: 0.9,
+    exercise: 1.5,
   },
-  /** A fit, fed player can stay awake about 48 hours on light activity. */
-  lightActivityHours: 48,
+  /** A fit, fed player can stay awake about 7 game days on light activity. */
+  lightActivityHours: 168,
+  /**
+   * Food lost per hour, in percentage points. A full food bar lasts 1.25 game
+   * days: one whole day and a quarter of the next day (30 game hours).
+   */
+  foodFullHours: 30,
+  foodPerHour: 100 / 30,
   energyStates: [
     { min: 80, label: "Well rested" },
     { min: 60, label: "Normal" },

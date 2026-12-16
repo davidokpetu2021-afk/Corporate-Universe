@@ -33,8 +33,10 @@ export default function Layout() {
     navigate(n.action ?? "/notifications");
   };
 
+  const phoneRoute = location.pathname.startsWith("/phone");
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${phoneRoute ? "phone-shell" : ""}`.trim()}>
       <NotificationBanner />
       <header className="topbar">
         <div className="brand">
