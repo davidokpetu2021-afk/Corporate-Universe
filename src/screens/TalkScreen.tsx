@@ -62,8 +62,8 @@ export default function TalkScreen() {
 
   return (
     <div className="page thread">
-      <button className="back-link" onClick={() => navigate("/people")}>
-        ← People
+      <button className="back-link" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate("/people"))}>
+        ← Back
       </button>
       <Card className="thread-head talk-head">
         <div className="row" style={{ gap: 10 }}>
