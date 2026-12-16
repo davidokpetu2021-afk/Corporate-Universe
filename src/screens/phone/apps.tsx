@@ -330,6 +330,7 @@ export function MessageThread() {
 
       {suggestOpen ? (
         <SuggestionChips
+          key={thread.length}
           npcId={rel.npc_id}
           channel="phone"
           presets={presets}

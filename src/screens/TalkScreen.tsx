@@ -172,6 +172,7 @@ export default function TalkScreen() {
       ) : null}
 
       <SuggestionChips
+        key={thread.length}
         npcId={rel.npc_id}
         channel="face_to_face"
         presets={presets}
