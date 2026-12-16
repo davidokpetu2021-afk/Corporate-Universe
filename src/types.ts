@@ -494,7 +494,7 @@ export interface Company {
   hiring_approved?: number;
   monthly_revenue?: number;
   monthly_expenses?: number;
-  stakeholders?: { id: string; shareholder_id: string; name: string; pct: number; share_class: string; voting_rights: number }[];
+  stakeholders?: { id: string; shareholder_id: string; name: string; pct: number; share_class: string; voting_rights: number; position?: string }[];
 }
 
 export interface Relationship {

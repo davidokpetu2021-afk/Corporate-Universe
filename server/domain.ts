@@ -3001,6 +3001,10 @@ export function getState(playerId: string) {
         const npc = one("SELECT name FROM npcs WHERE id = ?", s.shareholder_id);
         if (npc?.name) name = String(npc.name);
       }
+      const position =
+        s.shareholder_id === playerId
+          ? "Founder"
+          : (one("SELECT role FROM npcs WHERE id = ?", s.shareholder_id)?.role as string) || "Shareholder";
       return {
         id: s.id,
         shareholder_id: s.shareholder_id,
@@ -3008,6 +3012,7 @@ export function getState(playerId: string) {
         pct: Number(s.pct),
         share_class: s.share_class,
         voting_rights: Number(s.voting_rights),
+        position,
       };
     });
     return { ...c, stakeholders };
@@ -3757,7 +3762,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 3.5) },
     { label: "Energy, food and workload", points: -stress },
   ];
-  const score = clamp(18 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 5, 99);
+  const score = clamp(18 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 5, 100);
   const success = score >= 50;
   const gain = finalPlayerStep ? (success ? (score >= 80 ? 4 : 3) : 1) : 1;
   const skillAfter = gainSkill(playerId, skillKey, gain, nowText);

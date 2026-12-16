@@ -364,7 +364,7 @@ export const COMMUNITIES: CommunityDef[] = [
   { id: "innovation-crescent", name: "Innovation Crescent", districtId: "retail-entertainment", character: "Start-up offices, co-working space and creative businesses.", residential: false },
   { id: "cedar-heights", name: "Cedar Heights", districtId: "high-income-residential", character: "Gated estates, detached houses, premium duplexes and private services.", residential: true },
   { id: "palm-grove-estate", name: "Palm Grove Estate", districtId: "high-income-residential", character: "Planned family estate with terraces, semi-detached homes and apartment blocks.", residential: true },
-  { id: "palm-heights", name: "Palm Heights", districtId: "high-income-residential", character: "Mixed family housing, local shops and walkable streets. Your community.", residential: true },
+  { id: "palm-heights", name: "Palm Heights", districtId: "middle-income-residential", character: "Mixed family housing, local shops and walkable streets. Your community.", residential: true },
   { id: "unity-park", name: "Unity Park", districtId: "middle-income-residential", character: "Older and newer apartment blocks, schools, clinics and a community park.", residential: true },
   { id: "railway-quarters", name: "Railway Quarters", districtId: "high-density-residential", character: "Compact walk-up flats, shared compounds and room rentals near the line.", residential: true },
   { id: "riverside-community", name: "Riverside Community", districtId: "high-density-residential", character: "Dense mixed housing, subdivided properties and low-cost rentals.", residential: true },

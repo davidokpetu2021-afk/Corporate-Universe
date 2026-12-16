@@ -224,7 +224,9 @@ export default function BusinessScreen() {
                 <span className="section-label">Stakeholders</span>
                 {owned.stakeholders.map((s) => (
                   <div key={s.id} className="row between small">
-                    <span>{s.name}</span>
+                    <span>
+                      {s.name}{s.position ? ` · ${s.position}` : ""}
+                    </span>
                     <span className="mono">{s.pct}%</span>
                   </div>
                 ))}
