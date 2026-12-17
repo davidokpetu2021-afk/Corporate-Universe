@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, Meter } from "../components/Bits";
@@ -10,6 +10,7 @@ export default function TalkScreen() {
   const { sendMessage, askForNumber, busy, error, config } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const [numberLine, setNumberLine] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -54,6 +55,12 @@ export default function TalkScreen() {
         ]
       : ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+
+  useEffect(() => {
+    if (!suggestOpen) return;
+    const id = setTimeout(() => setSuggestOpen(false), 20000);
+    return () => clearTimeout(id);
+  }, [suggestOpen]);
 
   const send = async () => {
     const text = draft.trim();
@@ -180,19 +187,25 @@ export default function TalkScreen() {
         </div>
       ) : null}
 
-      <SuggestionChips
-        key={thread.length}
-        npcId={rel.npc_id}
-        channel="face_to_face"
-        presets={presets}
-        disabled={busy !== null || !together}
-        onPick={(line) => void sendLine(line)}
-      />
+      {suggestOpen ? (
+        <SuggestionChips
+          key={thread.length}
+          npcId={rel.npc_id}
+          channel="face_to_face"
+          presets={presets}
+          disabled={busy !== null || !together}
+          onPick={(line) => {
+            setSuggestOpen(false);
+            void sendLine(line);
+          }}
+        />
+      ) : null}
 
       <div className="composer">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onFocus={() => setSuggestOpen(true)}
           placeholder={
             !together ? "You are not with them…" : rel.online === false ? "They are asleep…" : "Speak…"
           }

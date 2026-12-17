@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
+import { api } from "../lib/api";
 import { clock, naira, shortDate } from "../lib/format";
 import { Card, Empty, SectionLabel } from "./Bits";
 import type { CompanyDepartment, WorkTask } from "../types";
@@ -71,7 +72,7 @@ function TaskProgress({
 /** Open work tasks for the player's current job. Completing one moves performance. */
 export function WorkTasks({ compact = false }: { compact?: boolean }) {
   const state = useGameState();
-  const { completeTask, busy } = useGame();
+  const { completeTask, busy, refresh } = useGame();
   const [openId, setOpenId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [runTask, setRunTask] = useState<{ task: WorkTask; approach: (typeof APPROACHES)[number]["id"] } | null>(null);
@@ -111,6 +112,40 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
       <SectionLabel action={state.employment ? <span className="pill">Performance {performance}</span> : undefined}>
         Work inbox{open.length ? ` · ${open.length} open · ${openMinutes} min` : ""}
       </SectionLabel>
+      {state.employment &&
+      new Date(state.save.now).getUTCHours() === 12 &&
+      state.character.location_id === state.employment.company_location ? (
+        <Card>
+          <div className="row between">
+            <span className="section-label">Cafeteria</span>
+            <button
+              className="btn btn-sm btn-accent"
+              disabled={
+                busy !== null ||
+                state.character.cafeteria_meal_on === state.save.now.slice(0, 10)
+              }
+              onClick={async () => {
+                try {
+                  const result = await api.cafeteriaMeal();
+                  setNotice(result.message);
+                  await refresh();
+                } catch (e) {
+                  setNotice(e instanceof Error ? e.message : "Cafeteria closed.");
+                }
+              }}
+            >
+              {busy !== null
+                ? "…"
+                : state.character.cafeteria_meal_on === state.save.now.slice(0, 10)
+                  ? "Lunch eaten"
+                  : "Lunch"}
+            </button>
+          </div>
+          <span className="small muted">
+            At your workplace only, 12:00–1:00 p.m. once a day. Food +25.
+          </span>
+        </Card>
+      ) : null}
       <Card>
         {notice ? <div className="banner good">{notice}</div> : null}
         {!state.employment ? (
@@ -196,7 +231,10 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                         task.work_mode === "office" &&
                         state.character?.location_id !== state.employment?.company_location
                           ? "Requires office access."
-                          : task.work_mode === "online" &&
+                          : task.work_mode === "office" &&
+                              new Date(state.save.now).getUTCHours() < 8
+                            ? "Office tasks start at 8:00 a.m."
+                            : task.work_mode === "online" &&
                               new Date(state.save.now).getUTCHours() >= 20
                             ? "Online tasks close at 8:00 p.m."
                             : null;
@@ -207,7 +245,8 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                       disabled={
                         busy !== null ||
                         (task.work_mode === "office" &&
-                          state.character?.location_id !== state.employment?.company_location) ||
+                          (state.character?.location_id !== state.employment?.company_location ||
+                            new Date(state.save.now).getUTCHours() < 8)) ||
                         (task.work_mode === "online" &&
                           new Date(state.save.now).getUTCHours() >= 20)
                       }

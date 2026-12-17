@@ -171,31 +171,34 @@ export function MessagesApp() {
       const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
       const last = thread[thread.length - 1];
       const waiting = (state.pendingReplies ?? []).some((p) => p.npc_id === rel.npc_id);
-      return { rel, last, count: thread.length, waiting };
+      return { rel, last, waiting };
     })
-    .sort((a, b) => (b.last ? Date.parse(b.last.created_at) : 0) - (a.last ? Date.parse(a.last.created_at) : 0));
+    .sort((a, b) => {
+      const aTime = a.last ? Date.parse(a.last.created_at) : 0;
+      const bTime = b.last ? Date.parse(b.last.created_at) : 0;
+      if (aTime !== bTime) return bTime - aTime;
+      return a.rel.name.localeCompare(b.rel.name);
+    });
 
   return (
-    <div className="col" style={{ gap: 8 }}>
-      <span className="section-label">Conversations</span>
-      {threads.map(({ rel, last, count, waiting }) => (
-        <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card">
+    <div className="col" style={{ gap: 6 }}>
+      <span className="section-label">Chats</span>
+      {threads.map(({ rel, last, waiting }) => (
+        <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card wa-chat-card">
           <div className="row" style={{ gap: 10 }}>
             <Avatar name={rel.name} />
-            <div className="grow col">
+            <div className="grow col" style={{ gap: 2 }}>
               <div className="row between">
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>{rel.name}</span>
-                {waiting ? <span className="pill" style={{ marginLeft: 6 }}>Waiting</span> : null}
                 {last ? <span className="small muted">{relativeTime(last.created_at, state.save.now)}</span> : null}
               </div>
-              <span className="small muted truncate">{last ? last.body : rel.role}</span>
+              <div className="row between small">
+                <span className="muted truncate">
+                  {waiting ? "Typing…" : last ? (last.sender === "player" ? `You: ${last.body}` : last.body) : rel.role}
+                </span>
+
+              </div>
             </div>
-          </div>
-          <div className="row between small">
-            <span className="muted">{count} messages · Trust {rel.trust}</span>
-            <span className={`pill ${rel.online ? "good" : ""}`}>{
-              rel.online ? (rel.busy ? "Busy" : "Online") : "Offline"
-            }</span>
           </div>
         </Link>
       ))}

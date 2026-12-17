@@ -92,9 +92,6 @@ function priceFlat(householdId: string, site: Site) {
 
 /** Create the listing for every flat once, and keep its status current. */
 export function ensureListings(): void {
-  const homes = Number(one("SELECT COUNT(*) AS n FROM households")?.n ?? 0);
-  const listed = Number(one("SELECT COUNT(*) AS n FROM home_listings")?.n ?? 0);
-  if (homes > 0 && homes === listed) return;
   for (const [locationId, site] of Object.entries(SITES)) {
     for (const flat of many("SELECT id, label FROM households WHERE location_id = ? ORDER BY id", locationId)) {
       const id = String(flat.id);
@@ -121,7 +118,8 @@ export function ensureListings(): void {
       );
       const player = one("SELECT player_id FROM characters WHERE household_id = ?", id);
       const occupied = Boolean(player) || Boolean(one("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL LIMIT 1", id));
-      run("UPDATE home_listings SET status = ?, label = ? WHERE id = ?", occupied ? "occupied" : "available", String(flat.label), id);
+      // A flat reserved by a pending move keeps its reserved state.
+      run("UPDATE home_listings SET status = ?, label = ? WHERE id = ? AND status != 'reserved'", occupied ? "occupied" : "available", String(flat.label), id);
     }
   }
 }
@@ -186,8 +184,25 @@ export function housingOverview(playerId: string) {
     waste: SIM.homeCharges.waste,
     maintenance: SIM.homeCharges.maintenance,
   };
+  const pendingRow = one(
+    "SELECT * FROM tenancies WHERE player_id = ? AND status = 'awaiting_move_in' ORDER BY started_at DESC LIMIT 1",
+    playerId,
+  );
+  const pendingListing = pendingRow ? one("SELECT * FROM home_listings WHERE id = ?", pendingRow.household_id) : undefined;
+  const pendingLocation = pendingListing ? String(pendingListing.location_id) : "";
   return {
     now,
+    pendingMoveIn:
+      pendingRow && pendingListing
+        ? {
+            householdId: String(pendingRow.household_id),
+            label: String(pendingListing.label),
+            locationId: pendingLocation,
+            building: SITES[pendingLocation]?.name ?? pendingLocation,
+            mode: String(pendingRow.mode),
+            monthly_rent: Number(pendingRow.monthly_rent),
+          }
+        : null,
     home: home
       ? {
           id: home.id,
@@ -277,24 +292,44 @@ function quoteFor(listing: Row, mode: "rent" | "lease" | "buy" | "mortgage") {
   };
 }
 
+/** End every active tenancy and turn the old flat back into a normal home. */
 function vacate(playerId: string, now: string): string {
-  const tenancy = activeTenancy(playerId);
-  if (!tenancy) return "";
-  const started = Date.parse(String(tenancy.started_at));
-  const monthsHeld = Number.isFinite(started) ? (Date.parse(now) - started) / (30 * 86400000) : 99;
+  const active = many("SELECT * FROM tenancies WHERE player_id = ? AND status = 'active' ORDER BY started_at DESC", playerId);
   let line = "";
-  if (monthsHeld < 6 && Number(tenancy.deposit) > 0) {
-    const kept = Math.round(Number(tenancy.deposit) * SIM.tenancyFees.earlyExitPenaltyPct);
-    gameHooks().credit(playerId, Number(tenancy.deposit) - kept, "tenancy", "Security deposit refund after early exit", now);
-    line = ` The landlord kept ₦${kept.toLocaleString("en-NG")} of the deposit as an early exit penalty.`;
-  } else if (Number(tenancy.deposit) > 0) {
-    gameHooks().credit(playerId, Number(tenancy.deposit), "tenancy", "Security deposit refund", now);
-    line = " The security deposit was returned in full.";
+  for (const tenancy of active) {
+    const started = Date.parse(String(tenancy.started_at));
+    const monthsHeld = Number.isFinite(started) ? (Date.parse(now) - started) / (30 * 86400000) : 99;
+    if (monthsHeld < 6 && Number(tenancy.deposit) > 0) {
+      const kept = Math.round(Number(tenancy.deposit) * SIM.tenancyFees.earlyExitPenaltyPct);
+      gameHooks().credit(playerId, Number(tenancy.deposit) - kept, "tenancy", "Security deposit refund after early exit", now);
+      line += ` The landlord kept ₦${kept.toLocaleString("en-NG")} of the deposit as an early exit penalty.`;
+    } else if (Number(tenancy.deposit) > 0) {
+      gameHooks().credit(playerId, Number(tenancy.deposit), "tenancy", "Security deposit refund", now);
+      line += " The security deposit was returned in full.";
+    }
+    run("UPDATE tenancies SET status = 'ended', note = ? WHERE id = ?", `Ended on ${now}.`, tenancy.id);
   }
-  run("UPDATE tenancies SET status = 'ended', note = ? WHERE id = ?", `Ended on ${now}.`, tenancy.id);
   const character = one("SELECT household_id FROM characters WHERE player_id = ?", playerId);
-  if (character?.household_id) run("UPDATE households SET kind = 'resident', tenancy = NULL, monthly_rent = 0 WHERE id = ?", character.household_id);
+  if (character?.household_id) {
+    run("UPDATE households SET kind = 'resident', tenancy = NULL, monthly_rent = 0 WHERE id = ?", character.household_id);
+    refreshListing(String(character.household_id));
+  }
   return line;
+}
+
+/** Put a flat back on the market when nobody lives there. */
+function refreshListing(householdId: string): void {
+  const listing = one("SELECT status FROM home_listings WHERE id = ?", householdId);
+  if (!listing) return;
+  const occupied =
+    Boolean(one("SELECT 1 FROM characters WHERE household_id = ? LIMIT 1", householdId)) ||
+    Boolean(one("SELECT 1 FROM npcs WHERE household_id = ? AND death_date IS NULL LIMIT 1", householdId));
+  const stamp = new Date().toISOString();
+  if (occupied) {
+    run("UPDATE home_listings SET status = 'occupied', updated_at = ? WHERE id = ?", stamp, householdId);
+  } else if (listing.status !== "reserved") {
+    run("UPDATE home_listings SET status = 'available', updated_at = ? WHERE id = ?", stamp, householdId);
+  }
 }
 
 /** Move every member of the player's household into a new flat. */
@@ -312,11 +347,21 @@ function moveHousehold(playerId: string, householdId: string, mode: string, rent
   run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", householdId);
   run("UPDATE characters SET household_id = ? WHERE player_id = ?", householdId, playerId);
   run("UPDATE households SET kind = 'player', tenancy = ?, monthly_rent = ? WHERE id = ?", mode, rent, householdId);
+  // The old flat becomes a normal home again and returns to the market.
+  if (oldHome && oldHome !== householdId) {
+    run("UPDATE households SET kind = 'resident', tenancy = NULL, monthly_rent = 0 WHERE id = ?", oldHome);
+    refreshListing(oldHome);
+  }
   const site = SITES[String(one("SELECT location_id FROM households WHERE id = ?", householdId)?.location_id)] ?? SITES["ogene-villa"];
   run("UPDATE characters SET home_neighbourhood = ? WHERE player_id = ?", site.neighbourhood, playerId);
 }
 
-/** Rent or lease a flat. The family moves in at once. */
+function assertNoPendingMove(playerId: string): void {
+  const pending = one("SELECT id FROM tenancies WHERE player_id = ? AND status = 'awaiting_move_in' LIMIT 1", playerId);
+  if (pending) throw new RuleError("You already have a home waiting. Move into it from Life > Home first.");
+}
+
+/** Rent or lease a flat. The keys are ready; the player chooses when to move in. */
 export function rentHome(playerId: string, householdId: unknown, rawMode: unknown) {
   ensureListings();
   if (typeof householdId !== "string") throw new RuleError("Choose a home.");
@@ -324,6 +369,7 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
   const listing = one("SELECT * FROM home_listings WHERE id = ?", householdId);
   if (!listing) throw new RuleError("That home is not on the market.");
   if (listing.status !== "available") throw new RuleError("That flat is already taken.");
+  assertNoPendingMove(playerId);
   if (mode === "rent" && Number(listing.monthly_payment) !== 1) {
     throw new RuleError("This landlord takes the full year in advance. Choose the yearly rent, a lease or a purchase.");
   }
@@ -333,13 +379,11 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
   if (!hook.charge(playerId, quote.total, "housing", `${mode === "lease" ? "Lease" : "Rent"} - ${listing.label}`, now)) {
     throw new RuleError(`This move costs ₦${quote.total.toLocaleString("en-NG")}. Your wallet is short.`);
   }
-  const oldLine = vacate(playerId, now);
-  moveHousehold(playerId, householdId, mode === "lease" ? "Leased" : "Rented", mode === "lease" ? Number(listing.monthly_rent) : Number(listing.monthly_rent), now);
   const endsAt = new Date(Date.parse(now) + SIM.tenancyFees.leaseMonths * 30 * 86400000).toISOString();
   run(
     `INSERT INTO tenancies (id, player_id, household_id, mode, monthly_rent, annual_rent, deposit, service_charge, landlord,
        monthly_payment, started_at, ends_at, status, note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_move_in', ?)`,
     randomUUID(),
     playerId,
     householdId,
@@ -352,22 +396,22 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
     mode === "rent" ? Number(listing.monthly_payment) : 0,
     now,
     mode === "lease" ? endsAt : new Date(Date.parse(now) + 365 * 86400000).toISOString(),
-    `${listing.label}. ${mode === "lease" ? `${SIM.tenancyFees.leaseMonths}-month lease, ${SIM.tenancyFees.leaseAdvanceMonths} months paid in advance.` : Number(listing.monthly_payment) === 1 ? "Monthly rent." : "One year paid in advance."}`,
+    `${listing.label}. ${mode === "lease" ? `${SIM.tenancyFees.leaseMonths}-month lease, ${SIM.tenancyFees.leaseAdvanceMonths} months paid in advance.` : Number(listing.monthly_payment) === 1 ? "Monthly rent." : "One year paid in advance."} Keys ready. Move in from Life > Home.`,
   );
-  run("UPDATE home_listings SET status = 'occupied' WHERE id = ?", householdId);
-  const eventId = hook.recordEvent(playerId, "housing.moved", { householdId, mode, total: quote.total }, "player_action");
+  run("UPDATE home_listings SET status = 'reserved' WHERE id = ?", householdId);
+  const eventId = hook.recordEvent(playerId, "housing.acquired", { householdId, mode, total: quote.total }, "player_action");
   hook.notify(
     playerId,
     "mail",
-    `New home - ${listing.label}`,
-    `You paid ₦${quote.total.toLocaleString("en-NG")} to move into ${listing.label}. Kemi and the family moved with you.${oldLine}`,
+    `New home ready - ${listing.label}`,
+    `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live in Ogene Villa until you choose Move in under Life > Home.`,
     eventId,
     { sender: "Estate office", action: "/life?focus=home", priority: "high" },
   );
-  return { message: `You moved into ${listing.label} for ₦${quote.total.toLocaleString("en-NG")}. Kemi and the family came with you.${oldLine}` };
+  return { message: `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. Choose Move in under Life > Home to leave Ogene Villa and move your family.` };
 }
 
-/** Buy a home with cash or with a mortgage. */
+/** Buy a home with cash or with a mortgage. The player chooses when to move in. */
 export function buyHome(playerId: string, householdId: unknown, rawMode: unknown) {
   ensureListings();
   if (typeof householdId !== "string") throw new RuleError("Choose a home.");
@@ -375,19 +419,18 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
   const listing = one("SELECT * FROM home_listings WHERE id = ?", householdId);
   if (!listing) throw new RuleError("That home is not on the market.");
   if (listing.status !== "available") throw new RuleError("That flat is already taken.");
+  assertNoPendingMove(playerId);
   const hook = gameHooks();
   const now = hook.getNow(playerId);
   const quote = quoteFor(listing, mode);
   if (!hook.charge(playerId, quote.total, "housing", `${mode === "mortgage" ? "Mortgage deposit" : "Purchase"} - ${listing.label}`, now)) {
     throw new RuleError(`This purchase needs ₦${quote.total.toLocaleString("en-NG")} up front. Your wallet is short.`);
   }
-  const oldLine = vacate(playerId, now);
   const price = Math.round(Number(listing.annual_rent) * SIM.purchaseYears);
-  moveHousehold(playerId, householdId, mode === "mortgage" ? "Mortgaged" : "Owned", Number(quote.monthly ?? 0), now);
   run(
     `INSERT INTO tenancies (id, player_id, household_id, mode, monthly_rent, annual_rent, deposit, service_charge, landlord,
        monthly_payment, started_at, ends_at, status, note)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'Own title', 1, ?, NULL, 'active', ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'Own title', 1, ?, NULL, 'awaiting_move_in', ?)`,
     randomUUID(),
     playerId,
     householdId,
@@ -396,9 +439,9 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     Number(listing.annual_rent),
     Number(listing.service_charge),
     now,
-    `Title verified. ${mode === "mortgage" ? `Mortgage: ${SIM.mortgage.downPct * 100}% down, ${SIM.mortgage.years} years at ${SIM.mortgage.annualRate * 100}%.` : "Full cash purchase."} Registration and legal costs paid.`,
+    `Title verified. ${mode === "mortgage" ? `Mortgage: ${SIM.mortgage.downPct * 100}% down, ${SIM.mortgage.years} years at ${SIM.mortgage.annualRate * 100}%.` : "Full cash purchase."} Registration and legal costs paid. Keys ready. Move in from Life > Home.`,
   );
-  run("UPDATE home_listings SET status = 'occupied' WHERE id = ?", householdId);
+  run("UPDATE home_listings SET status = 'reserved' WHERE id = ?", householdId);
   run(
     `INSERT INTO player_assets (id, player_id, property_id, kind, name, price, value, monthly_income, monthly_upkeep, status, acquired_at, note)
      VALUES (?, ?, ?, 'house', ?, ?, ?, 0, ?, 'owned', ?, ?)`,
@@ -417,11 +460,79 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     playerId,
     "mail",
     `Title deed - ${listing.label}`,
-    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. Kemi and the family moved with you.${oldLine}`,
+    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live in Ogene Villa until you choose Move in under Life > Home.`,
     eventId,
     { sender: "Property registry", action: "/life?focus=home", priority: "high" },
   );
-  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Kemi and the family moved in.${oldLine}` };
+  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Choose Move in under Life > Home to leave Ogene Villa and move your family.` };
+}
+
+/** Move into a home the player has already rented, leased or bought. */
+export function moveInHome(playerId: string, householdId: unknown) {
+  if (typeof householdId !== "string") throw new RuleError("Choose a home to move into.");
+  const tenancy = one(
+    "SELECT * FROM tenancies WHERE player_id = ? AND household_id = ? AND status = 'awaiting_move_in' ORDER BY started_at DESC LIMIT 1",
+    playerId,
+    householdId,
+  );
+  if (!tenancy) throw new RuleError("There is no home waiting for you to move into.");
+  const listing = one("SELECT * FROM home_listings WHERE id = ?", householdId);
+  if (!listing) throw new RuleError("That home is not on record.");
+  const hook = gameHooks();
+  const now = hook.getNow(playerId);
+  const character = one("SELECT household_id FROM characters WHERE player_id = ?", playerId);
+  const oldHomeId = character?.household_id ? String(character.household_id) : null;
+  const oldHome = oldHomeId ? one("SELECT label, location_id FROM households WHERE id = ?", oldHomeId) : undefined;
+  const oldPlace = oldHome
+    ? SITES[String(oldHome.location_id)]?.name ?? String(oldHome.label)
+    : "Ogene Villa";
+  const sameHome = oldHomeId === householdId;
+  if (!sameHome && listing.status !== "reserved") throw new RuleError("That home is no longer reserved for you.");
+  // Leave the old flat first: end its rent, clear the tenancy and free the listing.
+  const oldLine = sameHome ? "" : vacate(playerId, now);
+  if (!sameHome && oldHomeId) {
+    run(
+      "UPDATE tenancies SET status = 'ended', note = ? WHERE player_id = ? AND household_id = ? AND status IN ('active','awaiting_move_in')",
+      `Vacated on ${now}.`,
+      playerId,
+      oldHomeId,
+    );
+    run("UPDATE households SET kind = 'resident', tenancy = NULL, monthly_rent = 0 WHERE id = ?", oldHomeId);
+    refreshListing(oldHomeId);
+  }
+  const mode = String(tenancy.mode);
+  const label = mode === "lease" ? "Leased" : mode === "rent" ? "Rented" : mode === "mortgage" ? "Mortgaged" : "Owned";
+  moveHousehold(playerId, householdId, label, Number(tenancy.monthly_rent), now);
+  const targetLocation = String(listing.location_id ?? "ogene-villa");
+  const site = SITES[targetLocation] ?? SITES["ogene-villa"];
+  run("UPDATE characters SET location_id = ? WHERE player_id = ?", targetLocation, playerId);
+  run(
+    "UPDATE tenancies SET status = 'active', started_at = ?, ends_at = ?, note = ? WHERE id = ?",
+    now,
+    tenancy.ends_at ?? null,
+    `${listing.label}. Moved in on ${now.slice(0, 10)}.`,
+    tenancy.id,
+  );
+  run("UPDATE home_listings SET status = 'occupied' WHERE id = ?", householdId);
+  if (!sameHome && oldHomeId) {
+    run("UPDATE households SET kind = 'resident', tenancy = NULL, monthly_rent = 0 WHERE id = ?", oldHomeId);
+    refreshListing(oldHomeId);
+  }
+  const eventId = hook.recordEvent(
+    playerId,
+    "housing.moved",
+    { householdId, mode, movedFrom: oldHome ? String(oldHome.location_id) : null, movedTo: targetLocation },
+    "player_action",
+  );
+  hook.notify(
+    playerId,
+    "mail",
+    `Moved in - ${listing.label}`,
+    `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family moved with you.${oldLine}`,
+    eventId,
+    { sender: "Estate office", action: "/life?focus=home", priority: "high" },
+  );
+  return { message: `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family came with you.${oldLine}` };
 }
 
 /**

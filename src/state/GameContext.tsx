@@ -99,6 +99,7 @@ interface GameContextValue {
   gymTrain: () => Promise<string | null>;
   rentHome: (householdId: string, mode: "rent" | "lease") => Promise<string | null>;
   buyHome: (householdId: string, mode: "buy" | "mortgage") => Promise<string | null>;
+  moveInHome: (householdId: string) => Promise<string | null>;
   payHospitalBill: (billId: string) => Promise<string | null>;
   nameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) => Promise<string | null>;
   registerBirth: (visitId: string) => Promise<string | null>;
@@ -916,6 +917,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (householdId: string, mode: "buy" | "mortgage") => act("housing", () => api.housingBuy(householdId, mode)),
     [act],
   );
+  const moveInHome = useCallback(
+    (householdId: string) => act("housing", () => api.housingMoveIn(householdId)),
+    [act],
+  );
   const payHospitalBill = useCallback((billId: string) => act("hospital", () => api.hospitalPayBill(billId)), [act]);
   const nameChild = useCallback(
     (pregnancyId: string, firstName: string, surname: string, delegate: boolean) =>
@@ -995,6 +1000,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       gymTrain,
       rentHome,
       buyHome,
+      moveInHome,
       payHospitalBill,
       nameChild,
       registerBirth,
@@ -1056,12 +1062,14 @@ export function GameProvider({ children }: { children: ReactNode }) {
       pursueDeal,
       startTraining,
       act,
+      moveInHome,
       gymJoin,
       gymPay,
       gymCancel,
       gymTrain,
       rentHome,
       buyHome,
+      moveInHome,
       payHospitalBill,
       nameChild,
       registerBirth,

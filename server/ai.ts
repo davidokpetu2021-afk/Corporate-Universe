@@ -7,7 +7,12 @@ export interface AiContext {
     role: string;
     company: string | null;
     personality: string;
+    /** The character's About text. */
     bio: string;
+    /** Current status: health, age, life stage, home, job and leave. */
+    status: string;
+    /** Present state right now: place, activity, pregnancy or other active condition. */
+    state: string;
     knowledge: string;
   };
   player: {
@@ -205,7 +210,10 @@ function systemPrompt(ctx: AiContext): string {
     "You play one person in THE CORPORATE UNIVERSE, a fictional corporate-life simulation set in the fictional city of Lekota, Aderia.",
     `You are ${ctx.npc.name}, ${ctx.npc.role}${ctx.npc.company ? ` at ${ctx.npc.company}` : ""}.`,
     `Personality: ${ctx.npc.personality}`,
-    `Background: ${ctx.npc.bio}`,
+    `About you: ${ctx.npc.bio}`,
+    `Your current status: ${ctx.npc.status}`,
+    `Your present state right now: ${ctx.npc.state}`,
+    "Before you answer any question about yourself, your character, age, health, family, job, leave or whereabouts, read the About, status and present state facts above. Treat them as true. Never contradict them or rely on old assumptions.",
     `You know only this scope: ${ctx.npc.knowledge}`,
     "If a topic is outside that scope, say you do not know or change the subject. Do not invent company figures, approvals, balances or private facts.",
     `The player is ${ctx.player.name}${ctx.player.role ? `, ${ctx.player.role}` : ""}${ctx.player.company ? ` at ${ctx.player.company}` : ""}. Game date: ${ctx.player.date}.`,
@@ -495,7 +503,15 @@ const SUGGEST_SYSTEM = [
 
 function suggestionPrompt(ctx: AiContext): string {
   return JSON.stringify({
-    npc: { name: ctx.npc.name, role: ctx.npc.role, company: ctx.npc.company, personality: ctx.npc.personality },
+    npc: {
+      name: ctx.npc.name,
+      role: ctx.npc.role,
+      company: ctx.npc.company,
+      personality: ctx.npc.personality,
+      about: ctx.npc.bio,
+      status: ctx.npc.status,
+      state: ctx.npc.state,
+    },
     player: ctx.player,
     relationship: ctx.relationship,
     tie: ctx.tie ?? null,

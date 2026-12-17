@@ -77,10 +77,48 @@ const NEIGHBOURHOOD_HOMES: Record<string, string[]> = {
   "riverside-community": ["riverside-court", "bode-close", "akinola-court", "ogene-villa"],
 };
 
+/** The residential buildings and the neighbourhood each one belongs to. */
+const HOME_NEIGHBOURHOOD: Record<string, string> = {
+  "ogene-villa": "new-market-gardens",
+  "akinola-court": "unity-park",
+  "bode-close": "railway-quarters",
+  "eko-terraces": "cedar-heights",
+  "riverside-court": "riverside-community",
+};
+const HOME_LOCATIONS = Object.keys(HOME_NEIGHBOURHOOD);
+/** Buildings on the player housing market. Each keeps some flats open to buy or rent. */
+const SALE_HOME_LOCATIONS = new Set(["ogene-villa", "akinola-court", "bode-close", "eko-terraces"]);
+const RESERVED_VACANCIES = 2;
+/** Only a few residents stay in Ogene Villa. The player and Kemi are kept. */
+const MAX_OGENE_RESIDENT_NPCS = 4;
+
 function hashText(text: string): number {
   let hash = 0;
   for (const ch of text) hash = (hash * 31 + ch.charCodeAt(0)) % 1000003;
   return hash;
+}
+
+/** Living NPCs in resident households at one residential building. */
+function residentsAt(locationId: string): number {
+  return Number(
+    one(
+      `SELECT COUNT(*) AS n FROM npcs n JOIN households h ON h.id = n.household_id
+       WHERE h.location_id = ? AND h.kind = 'resident' AND n.death_date IS NULL`,
+      locationId,
+    )?.n ?? 0,
+  );
+}
+
+/** Spread groups over the emptiest building first, then the preferred area. */
+function balancedHomeOrder(preferredNeighbourhood: string): string[] {
+  const preferred = NEIGHBOURHOOD_HOMES[preferredNeighbourhood] ?? [];
+  return [...HOME_LOCATIONS].sort((a, b) => {
+    const load = residentsAt(a) - residentsAt(b);
+    if (load !== 0) return load;
+    const pa = preferred.indexOf(a);
+    const pb = preferred.indexOf(b);
+    return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb);
+  });
 }
 
 /**
@@ -187,7 +225,7 @@ export function assignHouseholds(): void {
 
   for (const group of groups.values()) {
     const neighbourhood = String(group[0].neighbourhood_id ?? "new-market-gardens");
-    const homes = NEIGHBOURHOOD_HOMES[neighbourhood] ?? NEIGHBOURHOOD_HOMES["new-market-gardens"];
+    const homes = balancedHomeOrder(neighbourhood);
     let placed = false;
     for (const locationId of homes) {
       const flat = many(
@@ -221,6 +259,186 @@ export function assignHouseholds(): void {
   linkFamilies();
 }
 
+/** True when a flat belongs to a player, Kemi's home, or a reserved deal. */
+function householdIsProtected(householdId: string): boolean {
+  const home = one("SELECT kind FROM households WHERE id = ?", householdId);
+  if (!home || home.kind !== "resident") return true;
+  if (one("SELECT 1 FROM characters WHERE household_id = ? LIMIT 1", householdId)) return true;
+  if (one("SELECT 1 FROM npcs WHERE id = 'npc-kemi' AND household_id = ? LIMIT 1", householdId)) return true;
+  if (one("SELECT 1 FROM tenancies WHERE household_id = ? AND status IN ('active','awaiting_move_in') LIMIT 1", householdId)) return true;
+  return false;
+}
+
+/** Empty resident flats at one building, ready for a new family. */
+function emptyResidentFlats(locationId: string): string[] {
+  return many(
+    `SELECT h.id FROM households h
+     WHERE h.location_id = ? AND h.kind = 'resident'
+       AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.household_id = h.id)
+       AND NOT EXISTS (SELECT 1 FROM npcs n WHERE n.household_id = h.id AND n.death_date IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM tenancies t WHERE t.household_id = h.id AND t.status IN ('active','awaiting_move_in'))
+       AND NOT EXISTS (SELECT 1 FROM home_listings l WHERE l.id = h.id AND l.status = 'reserved')
+     ORDER BY h.id`,
+    locationId,
+  ).map((row) => String(row.id));
+}
+
+/** Move every living and expected member of one household into another flat. */
+function relocateHousehold(sourceHouseholdId: string, targetHouseholdId: string): boolean {
+  const members = many("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL", sourceHouseholdId);
+  if (members.length === 0) return false;
+  const target = one("SELECT location_id FROM households WHERE id = ?", targetHouseholdId);
+  const neighbourhood = HOME_NEIGHBOURHOOD[String(target?.location_id ?? "")] ?? "new-market-gardens";
+  for (const member of members) {
+    run("UPDATE npcs SET household_id = ?, neighbourhood_id = ? WHERE id = ?", targetHouseholdId, neighbourhood, member.id);
+    run("UPDATE npc_pregnancies SET household_id = ? WHERE mother_id = ? AND status = 'expecting'", targetHouseholdId, member.id);
+  }
+  return true;
+}
+
+/** Swap two whole households between their flats. Used when no flat is empty. */
+function swapHouseholdHomes(firstId: string, secondId: string): void {
+  const first = many("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL", firstId);
+  const second = many("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL", secondId);
+  if (first.length === 0 || second.length === 0) return;
+  const firstHome = one("SELECT location_id FROM households WHERE id = ?", firstId);
+  const secondHome = one("SELECT location_id FROM households WHERE id = ?", secondId);
+  const firstNeighbourhood = HOME_NEIGHBOURHOOD[String(firstHome?.location_id ?? "")] ?? "new-market-gardens";
+  const secondNeighbourhood = HOME_NEIGHBOURHOOD[String(secondHome?.location_id ?? "")] ?? "new-market-gardens";
+  for (const member of first) {
+    run("UPDATE npcs SET household_id = ?, neighbourhood_id = ? WHERE id = ?", secondId, secondNeighbourhood, member.id);
+    run("UPDATE npc_pregnancies SET household_id = ? WHERE mother_id = ? AND status = 'expecting'", secondId, member.id);
+  }
+  for (const member of second) {
+    run("UPDATE npcs SET household_id = ?, neighbourhood_id = ? WHERE id = ?", firstId, firstNeighbourhood, member.id);
+    run("UPDATE npc_pregnancies SET household_id = ? WHERE mother_id = ? AND status = 'expecting'", firstId, member.id);
+  }
+}
+
+/** Flats that may take a new family without eating the homes left on sale. */
+function usableEmptyFlats(locationId: string): string[] {
+  const reserve = SALE_HOME_LOCATIONS.has(locationId) ? RESERVED_VACANCIES : 0;
+  return emptyResidentFlats(locationId).slice(reserve);
+}
+
+/** Free a few flats in one building by letting small resident households share. */
+function consolidateForVacancies(locationId: string, reserve: number): void {
+  for (let step = 0; step < 12; step += 1) {
+    if (emptyResidentFlats(locationId).length >= reserve) return;
+    const homes = many(
+      `SELECT h.id, COUNT(n.id) AS n FROM households h
+       JOIN npcs n ON n.household_id = h.id AND n.death_date IS NULL
+       WHERE h.location_id = ? AND h.kind = 'resident'
+       GROUP BY h.id ORDER BY n ASC, h.id`,
+      locationId,
+    )
+      .map((row) => ({ id: String(row.id), size: Number(row.n) }))
+      .filter((row) => row.size > 0 && !householdIsProtected(row.id));
+    let merged = false;
+    for (const small of homes) {
+      const dest = homes.find((other) => other.id !== small.id && other.size + small.size <= SIM.householdMax);
+      if (!dest) continue;
+      if (relocateHousehold(small.id, dest.id)) {
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) return;
+  }
+}
+
+/** Best other building for a household of this size. Returns a flat or home id. */
+function destinationFor(sourceId: string, size: number, excludeLocation: string): string | null {
+  const targets = HOME_LOCATIONS.filter((loc) => loc !== excludeLocation).sort(
+    (a, b) => residentsAt(a) - residentsAt(b),
+  );
+  for (const target of targets) {
+    const flat = usableEmptyFlats(target).find(
+      (id) => Number(one("SELECT capacity FROM households WHERE id = ?", id)?.capacity ?? 0) >= size,
+    );
+    if (flat) return flat;
+  }
+  for (const target of targets) {
+    const host = many(
+      `SELECT h.id, h.capacity, COUNT(n.id) AS n FROM households h
+       JOIN npcs n ON n.household_id = h.id AND n.death_date IS NULL
+       WHERE h.location_id = ? AND h.kind = 'resident'
+       GROUP BY h.id HAVING COUNT(n.id) > 0 AND h.capacity - COUNT(n.id) >= ?
+       ORDER BY COUNT(n.id) DESC, h.id`,
+      target,
+      size,
+    ).find((row) => !householdIsProtected(String(row.id)));
+    if (host) return String(host.id);
+  }
+  void sourceId;
+  return null;
+}
+
+/**
+ * Spread residents across the residential buildings. Only a few people stay in
+ * Ogene Villa; the player's household and Kemi never move.
+ */
+export function disperseResidents(): void {
+  if (HOME_LOCATIONS.length < 2) return;
+
+  // 1. Keep a few empty flats on sale in every housing building.
+  for (const loc of SALE_HOME_LOCATIONS) {
+    if (loc !== "ogene-villa") consolidateForVacancies(loc, RESERVED_VACANCIES);
+  }
+
+  // 2. Move whole households out of Ogene Villa until only a few remain.
+  for (let step = 0; step < 60; step += 1) {
+    if (residentsAt("ogene-villa") <= MAX_OGENE_RESIDENT_NPCS) break;
+    const sources = many(
+      `SELECT h.id, COUNT(n.id) AS n FROM households h
+       JOIN npcs n ON n.household_id = h.id AND n.death_date IS NULL
+       WHERE h.location_id = 'ogene-villa' AND h.kind = 'resident'
+       GROUP BY h.id ORDER BY n DESC, h.id`,
+    ).filter((row) => !householdIsProtected(String(row.id)));
+    let moved = false;
+    for (const source of sources) {
+      const sourceId = String(source.id);
+      const destination = destinationFor(sourceId, Number(source.n), "ogene-villa");
+      if (!destination) continue;
+      if (relocateHousehold(sourceId, destination)) moved = true;
+      break;
+    }
+    if (!moved) break;
+  }
+
+  // 3. Balance the other four buildings. Ogene Villa never gets refilled here.
+  const others = HOME_LOCATIONS.filter((loc) => loc !== "ogene-villa");
+  for (let step = 0; step < 24; step += 1) {
+    const loads = others.map((loc) => ({ loc, n: residentsAt(loc) })).sort((a, b) => a.n - b.n);
+    const low = loads[0];
+    const high = loads[loads.length - 1];
+    if (!low || !high || high.n - low.n <= 8) break;
+    const pickHouseholds = (loc: string, largest: boolean) =>
+      many(
+        `SELECT h.id, COUNT(n.id) AS n FROM households h
+         JOIN npcs n ON n.household_id = h.id AND n.death_date IS NULL
+         WHERE h.location_id = ? AND h.kind = 'resident'
+         GROUP BY h.id ORDER BY n ${largest ? "DESC" : "ASC"}, h.id`,
+        loc,
+      )
+        .filter((row) => !householdIsProtected(String(row.id)))
+        .map((row) => ({ id: String(row.id), size: Number(row.n) }));
+    const highHomes = pickHouseholds(high.loc, true);
+    const lowHomes = pickHouseholds(low.loc, false);
+    if (highHomes.length === 0 || lowHomes.length === 0) break;
+    let moved = false;
+    for (const source of highHomes) {
+      const flat = usableEmptyFlats(low.loc).find(
+        (id) => Number(one("SELECT capacity FROM households WHERE id = ?", id)?.capacity ?? 0) >= source.size,
+      );
+      if (!flat) continue;
+      if (relocateHousehold(source.id, flat)) moved = true;
+      break;
+    }
+    if (!moved) swapHouseholdHomes(highHomes[0].id, lowHomes[0].id);
+  }
+}
+
 /** A flat with no living resident. */
 function emptyFlat(locationId?: string): string | null {
   const rows = many(
@@ -246,6 +464,13 @@ export function ensurePlayerHome(playerId?: string): string | null {
   const key = String(character.player_id);
   const current = character.household_id ? one("SELECT * FROM households WHERE id = ?", character.household_id) : undefined;
   const ownChildren = "(COALESCE(mother_id,'') = 'npc-kemi' OR COALESCE(father_id,'') = 'player')";
+
+  // A player who moved into a home outside Ogene Villa keeps that home.
+  if (current && current.kind === "player" && current.location_id !== "ogene-villa") {
+    run("UPDATE characters SET household_id = ? WHERE player_id = ?", current.id, key);
+    run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", current.id);
+    return String(current.id);
+  }
 
   if (current && current.location_id === "ogene-villa") {
     // Move every unrelated resident out, as a family group, to a free flat.
@@ -331,12 +556,13 @@ function notifyContacts(npcId: string, app: string, title: string, body: string,
   );
   for (const contact of contacts) {
     run(
-      "INSERT INTO notifications (id, player_id, app, title, body, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
+      "INSERT INTO notifications (id, player_id, app, title, body, read, created_at, priority, banner_at) VALUES (?, ?, ?, ?, ?, 0, ?, 'high', ?)",
       randomUUID(),
       contact.player_id,
       app,
       title,
       body,
+      at,
       at,
     );
   }
@@ -414,9 +640,11 @@ export function advanceLifeCycle(now: string): void {
     if (health === "healthy" && Math.random() < (age >= 80 ? 0.0008 : 0.0003)) {
       run("UPDATE npcs SET health_status = 'managing condition' WHERE id = ?", npc.id);
       recordLife(String(npc.id), "health.condition", "Started regular treatment for a long-term condition.", now);
+      notifyContacts(String(npc.id), "world", `${npc.name} is managing a condition`, `${npc.name} has started regular treatment for a long-term health condition.`, now);
     } else if (health !== "healthy" && Math.random() < 0.001) {
       run("UPDATE npcs SET health_status = 'healthy' WHERE id = ?", npc.id);
       recordLife(String(npc.id), "health.recovered", "Health improved.", now);
+      notifyContacts(String(npc.id), "world", `${npc.name}'s health improved`, `${npc.name} is healthy again.`, now);
     }
   }
 
@@ -524,25 +752,27 @@ function arriveMigrant(now: string): void {
   const [first, last] = pool[Math.floor(Math.random() * pool.length)];
   const age = 21 + Math.floor(Math.random() * 18);
   const gender = ["Aisha", "Chinasa", "Fatima", "Nneka", "Titilayo", "Halima", "Ebere", "Olamide"].includes(first) ? "female" : "male";
-  const spot = many("SELECT id, capacity FROM households WHERE kind = 'resident' ORDER BY id").find(
-    (h) => householdSize(String(h.id)) < Number(h.capacity),
-  );
+  const spot = many("SELECT id, capacity, location_id FROM households WHERE kind = 'resident' ORDER BY location_id, id")
+    .filter((h) => householdSize(String(h.id)) < Number(h.capacity))
+    .sort((a, b) => residentsAt(String(a.location_id)) - residentsAt(String(b.location_id)))[0];
   if (!spot) return;
   const id = uniqueNpcId("npc-migrant");
   const role = MIGRANT_ROLES[Math.floor(Math.random() * MIGRANT_ROLES.length)];
-  const location = one("SELECT location_id, block FROM households WHERE id = ?", spot.id);
+  const locationId = String(spot.location_id ?? "ogene-villa");
+  const neighbourhood = HOME_NEIGHBOURHOOD[locationId] ?? "new-market-gardens";
   const birth = new Date(Date.parse(now) - age * 365.25 * 86400000).toISOString();
   run(
     `INSERT INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope,
        neighbourhood_id, health_status, extra, birth_date, gender, life_stage, household_id, stamina)
-     VALUES (?, ?, ?, NULL, ?, 'New to the city, careful with strangers.', ?, ?, ?, 'new-market-gardens', 'healthy', 1, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, NULL, ?, 'New to the city, careful with strangers.', ?, ?, ?, ?, 'healthy', 1, ?, ?, ?, ?, ?)`,
     id,
     `${first} ${last}`,
     role,
     age,
     `${first} moved to Lekota from another state to look for steady work as a ${role.toLowerCase()}.`,
-    String(location?.location_id ?? "ogene-villa"),
+    locationId,
     "Their own trade and their first weeks in the city. Nothing about the player.",
+    neighbourhood,
     birth,
     gender,
     lifeStageFor(age).id,
@@ -570,15 +800,17 @@ function birthChild(motherId: string, fatherId: string | null, householdId: stri
     ? String(one("SELECT household_id FROM npcs WHERE id = ?", fatherId)?.household_id ?? householdId)
     : householdId;
   const location = one("SELECT location_id FROM households WHERE id = ?", home);
+  const birthLocation = String(location?.location_id ?? "ogene-villa");
   run(
     `INSERT INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope,
        neighbourhood_id, health_status, extra, birth_date, gender, life_stage, household_id, mother_id, father_id, stamina)
-     VALUES (?, ?, 'Child', NULL, 0, 'New to the world.', ?, ?, ?, 'new-market-gardens', 'healthy', 1, ?, ?, 'infant', ?, ?, ?, 100)`,
+     VALUES (?, ?, 'Child', NULL, 0, 'New to the world.', ?, ?, ?, ?, 'healthy', 1, ?, ?, 'infant', ?, ?, ?, 100)`,
     id,
     `${first} ${surname}`,
     `${first} was born to ${mother.name}${father ? ` and ${father.name}` : ""}.`,
-    String(location?.location_id ?? "ogene-villa"),
+    birthLocation,
     "Nothing yet. A baby.",
+    HOME_NEIGHBOURHOOD[birthLocation] ?? "new-market-gardens",
     bornAt,
     gender,
     home,

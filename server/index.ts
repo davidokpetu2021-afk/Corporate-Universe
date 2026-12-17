@@ -17,6 +17,7 @@ import {
   completeWorkTask,
   listMeals,
   orderMeal,
+  cafeteriaMeal,
   sleepRest,
   listBusinesses,
   purchaseFromBusiness,
@@ -57,6 +58,7 @@ import {
   gymSession,
   housingRent,
   housingPurchase,
+  housingMoveIn,
   hospitalPayBill,
   familyNameChild,
   familyRegisterBirth,
@@ -211,6 +213,12 @@ app.get("/api/meals", (req, res) => {
 app.post("/api/meals", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = orderMeal(player.id as string, req.body?.mealId);
+  res.json(result);
+});
+
+app.post("/api/cafeteria", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = cafeteriaMeal(player.id as string);
   res.json(result);
 });
 
@@ -500,6 +508,11 @@ app.post("/api/housing/rent", (req, res) => {
 app.post("/api/housing/buy", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(housingPurchase(player.id as string, req.body?.householdId, req.body?.mode));
+});
+
+app.post("/api/housing/move-in", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(housingMoveIn(player.id as string, req.body?.householdId));
 });
 
 app.post("/api/hospital/bills/:id/pay", (req, res) => {

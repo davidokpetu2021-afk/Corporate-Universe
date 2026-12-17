@@ -41,6 +41,13 @@ export default function WorldScreen() {
   const currentName = currentPlace?.name ?? "Home";
   const districtLabel = MAP.flat().find((d) => d.id === openDistrict)?.label ?? "City";
   const outside = locations.filter((l) => !MAP.flat().some((d) => d.id === l.districtId));
+  const businessReg = state.business?.registration ?? null;
+  const businessLocId =
+    businessReg && businessReg.status !== "sold"
+      ? businessReg.operating_location ?? businessReg.registered_address ?? null
+      : null;
+  const businessLocation = businessLocId ? locations.find((l) => l.id === businessLocId) : undefined;
+  const businessName = businessReg?.name ?? null;
 
   const districtCommunities = useMemo(
     () => communities.filter((c) => c.districtId === openDistrict),
@@ -76,6 +83,7 @@ export default function WorldScreen() {
                   const group = locations.filter((l) => l.districtId === d.id);
                   const openCount = group.filter((l) => isOpen(l.id)).length;
                   const active = openDistrict === d.id;
+                  const hasBusiness = businessLocation?.districtId === d.id;
                   return (
                     <button
                       key={d.id}
@@ -89,6 +97,11 @@ export default function WorldScreen() {
                     >
                       <span className="map-tile-name">{d.label}</span>
                       <span className="map-tile-count">{openCount}/{group.length} open</span>
+                      {hasBusiness && businessName ? (
+                        <span className="map-pin" title={`Your business: ${businessName}`}>
+                          <i aria-hidden /> {businessName}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -146,6 +159,11 @@ export default function WorldScreen() {
                           <div className="grow col">
                             <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
                             <span className="small muted">{hoursText(config?.locationHours?.[l.id])}</span>
+                            {businessLocId === l.id && businessName ? (
+                              <span className="small" style={{ color: "#ffd34d" }}>
+                                Your business: {businessName}
+                              </span>
+                            ) : null}
                           </div>
                           {l.id === current ? (
                             <span className="pill accent">You are here</span>
@@ -177,6 +195,20 @@ export default function WorldScreen() {
           ) : null}
         </div>
       </Card>
+
+      {businessLocation && businessName ? (
+        <Card className="flat">
+          <span className="section-label">Your business on the map</span>
+          <div className="row between">
+            <span>
+              {businessName} · {businessLocation.name}
+            </span>
+            <Link className="btn btn-sm" to="/business">
+              Open business
+            </Link>
+          </div>
+        </Card>
+      ) : null}
 
       {outside.length > 0 ? (
         <Card>

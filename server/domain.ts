@@ -66,7 +66,7 @@ import {
 import { SIM, businessCategory } from "./sim.ts";
 import { setGameHooks, type NotificationExtra } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
-import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, rentHome } from "./housing.ts";
+import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, moveInHome, rentHome } from "./housing.ts";
 import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
 import { businessOverview, runBusinessCycle, seedFounderBusiness, startBusiness } from "./business.ts";
@@ -89,6 +89,7 @@ import {
   advanceLifeCycle,
   assignHouseholds,
   backfillBirthDates,
+  disperseResidents,
   ensureBisiDistance,
   ensureHouseholds,
   ensurePlayerHome,
@@ -1795,6 +1796,7 @@ backfillBirthDates();
 ensureOrphans();
 ensureShopStaff();
 assignHouseholds();
+disperseResidents();
 ensureBisiDistance();
 ensureListings();
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
@@ -3708,6 +3710,9 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     if (String(characterLoc.location_id) !== String(employment.company_location)) {
       throw new GameError("This task requires office access. Travel to your workplace.");
     }
+    if (nowHour < 8) {
+      throw new GameError("Office tasks start at 8:00 a.m.");
+    }
   }
 
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
@@ -4879,13 +4884,13 @@ export function visitLocation(playerId: string, locationId: unknown) {
     return String(comp?.headquarters ?? "") === location.id;
   })();
   if (!locationOpen(location.id, new Date(save.now as string))) {
-    // Allow entering the active workplace one hour before it opens.
+    // Allow entering the active workplace three hours before it opens.
     let earlyAllowed = false;
     if (isWorkplace) {
       const hours = locationHoursAt(location.id, save.now as string, PUBLIC_HOLIDAYS.has(String(save.now).slice(0, 10)));
       if (hours) {
         const mins = new Date(save.now as string).getUTCHours() * 60 + new Date(save.now as string).getUTCMinutes();
-        if (mins >= hours.open - 60 && mins < hours.open) earlyAllowed = true;
+        if (mins >= hours.open - 180 && mins < hours.open) earlyAllowed = true;
       }
     }
     if (!earlyAllowed) {
@@ -5152,6 +5157,35 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
   };
 }
 
+/** A simple cafeteria lunch: only 12:00-13:00, once per day, about a quarter food bar. */
+export function cafeteriaMeal(playerId: string) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const employment = activeEmployment(playerId);
+  if (!employment) throw new GameError("You need a workplace before you can use its cafeteria.");
+  const company = one("SELECT headquarters FROM companies WHERE id = ?", employment.company_id);
+  const workLocation = String(company?.headquarters ?? "");
+  const now = new Date(save.now as string);
+  const hour = now.getUTCHours();
+  if (hour !== 12) throw new GameError("The cafeteria serves lunch from 12:00 to 1:00 p.m. only.");
+  const character = one("SELECT energy, food, cafeteria_meal_on, location_id FROM characters WHERE player_id = ?", playerId)!;
+  if (String(character.location_id) !== workLocation) {
+    throw new GameError("The cafeteria is at your workplace. Go to work to have lunch.");
+  }
+  const today = String(save.now).slice(0, 10);
+  if (String(character.cafeteria_meal_on ?? "") === today) {
+    throw new GameError("You already had your cafeteria lunch today.");
+  }
+  const food = Math.min(100, Number(character.food ?? 100) + 25);
+  const energy = Math.min(100, Number(character.energy ?? 100) + 5);
+  run("UPDATE characters SET energy = ?, food = ?, cafeteria_meal_on = ? WHERE player_id = ?", energy, food, today, playerId);
+  const eventId = recordEvent(playerId, "life.ate", { meal: "cafeteria", food: 25 }, "player_action");
+  notify(playerId, "world", "Cafeteria lunch", "You had a quick cafeteria lunch. Food +25.", eventId);
+  return { message: "Cafeteria lunch. Food +25.", state: getState(playerId) };
+}
+
 // A hotel bed or the bed at home. The player must stand in that building.
 export function sleepRest(playerId: string, rawHours: unknown) {
   tickPlayerTime(playerId);
@@ -5280,12 +5314,24 @@ function collapseFromExhaustion(playerId: string, when: string): string | null {
   const eventId = recordEvent(playerId, "life.collapsed", { bill, relief, shortfall }, "world_simulation");
   notify(
     playerId,
-    "bills",
+    "mail",
     "Collapse",
-    `You collapsed. One day passed. Hospital bill ₦${bill.toLocaleString("en-NG")}; employer relief ₦${relief.toLocaleString("en-NG")}.`,
+    `You collapsed from empty energy. One day passed. Hospital bill ₦${bill.toLocaleString("en-NG")}; employer relief ₦${relief.toLocaleString("en-NG")}.`,
     eventId,
+    { sender: "Meridian General Hospital", action: "/world/meridian-general-hospital", priority: "high" },
   );
-  const leaveLine = employment ? `, and ${leaveDays} days off work` : "";
+  if (employment) {
+    const leaveEvent = recordEvent(playerId, "employment.sick_leave", { until: leaveUntil, days: leaveDays }, "world_simulation");
+    notify(
+      playerId,
+      "mail",
+      "Sick leave",
+      `Your workplace placed you on sick leave for ${leaveDays} days, until ${dateLabel(leaveUntil)}. Work tasks wait until you return.`,
+      leaveEvent,
+      { sender: "Human resources", action: "/notifications", priority: "high" },
+    );
+  }
+  const leaveLine = employment ? `, and ${leaveDays} days of sick leave` : "";
   return `You collapsed from empty energy. You wake in Meridian General Hospital one day later. Bill ₦${bill.toLocaleString("en-NG")}, relief ₦${relief.toLocaleString("en-NG")}${leaveLine}.`;
 }
 
@@ -5823,7 +5869,7 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
 
 // One place that turns a contact and the present moment into an AI context.
 // The reply and the suggested lines must see the same facts and history.
-function dialogueContext(
+export function dialogueContext(
   playerId: string,
   npc: Row,
   relationship: Row,
@@ -5844,6 +5890,47 @@ function dialogueContext(
   );
   const company = npc.company_id ? one("SELECT name FROM companies WHERE id = ?", npc.company_id) : undefined;
 
+  // Every NPC gets their own current status, about text and present state.
+  // The model must read these before it answers questions about them.
+  const bio = String(npc.bio ?? "");
+  const lifeStage = npc.life_stage
+    ? String(npc.life_stage).replace(/_/g, " ")
+    : lifeStageFor(Number(npc.age ?? 30)).label;
+  const health = String(npc.health_status ?? "healthy");
+  const household = npc.household_id ? one("SELECT label FROM households WHERE id = ?", npc.household_id) : undefined;
+  const npcEmp = one(
+    `SELECT e.status, e.leave_reason, e.leave_until, e.maternity_until, e.role, c.name AS company_name
+     FROM employments e LEFT JOIN companies c ON c.id = e.company_id
+     WHERE e.person_id = ? AND e.person_kind = 'npc' ORDER BY e.start_date DESC LIMIT 1`,
+    npc.id,
+  );
+  const preg =
+    one(
+      "SELECT stage, due_at FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND delivered_at IS NULL ORDER BY created_at DESC LIMIT 1",
+      playerId,
+      npc.id,
+    ) ??
+    one("SELECT 'expecting' AS stage, due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' LIMIT 1", npc.id);
+  const statusParts: string[] = [];
+  if (npc.death_date) statusParts.push(`deceased (died ${String(npc.death_date).slice(0, 10)})`);
+  statusParts.push(`health: ${health}`);
+  statusParts.push(`age ${String(npc.age ?? "-")}, ${lifeStage}${npc.gender ? `, ${String(npc.gender)}` : ""}`);
+  if (household?.label) statusParts.push(`home: ${String(household.label)}`);
+  if (npcEmp) {
+    const empStatus = String(npcEmp.status ?? "");
+    let job = `${String(npcEmp.role ?? npc.role)}${npcEmp.company_name ? ` at ${String(npcEmp.company_name)}` : ""}`;
+    if (empStatus === "leave") {
+      const until = npcEmp.maternity_until ?? npcEmp.leave_until;
+      job += ` (on ${String(npcEmp.leave_reason ?? "leave")} leave${until ? ` until ${String(until).slice(0, 10)}` : ""})`;
+    } else if (empStatus) {
+      job += ` (${empStatus})`;
+    }
+    statusParts.push(`work: ${job}`);
+  }
+  if (preg) statusParts.push(`pregnant (stage: ${String(preg.stage ?? "suspected")}, due ${String(preg.due_at ?? "").slice(0, 10)})`);
+  const stateParts = [`at ${locationName(npcLocationAt(npc, now))}`, `currently ${npcActivityAt(npc, now)}`];
+  if (npc.death_date) stateParts.push("deceased");
+
   return {
     npc: {
       id: npc.id as string,
@@ -5851,7 +5938,9 @@ function dialogueContext(
       role: npc.role as string,
       company: (company?.name as string) ?? null,
       personality: npc.personality as string,
-      bio: npc.bio as string,
+      bio,
+      status: statusParts.join("; "),
+      state: stateParts.join("; "),
       knowledge: npc.knowledge_scope as string,
     },
     player: {
@@ -7227,6 +7316,12 @@ export function housingRent(playerId: string, householdId: unknown, mode: unknow
 export function housingPurchase(playerId: string, householdId: unknown, mode: unknown) {
   tickPlayerTime(playerId);
   const result = buyHome(playerId, householdId, mode);
+  return { ...result, state: getState(playerId) };
+}
+
+export function housingMoveIn(playerId: string, householdId: unknown) {
+  tickPlayerTime(playerId);
+  const result = moveInHome(playerId, householdId);
   return { ...result, state: getState(playerId) };
 }
 

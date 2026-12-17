@@ -814,7 +814,7 @@ export const LOCATIONS: LocationDef[] = [
     id: "ogene-villa",
     name: "Ogene Villa",
     district: "Residential",
-    districtId: "middle-income-residential",
+    districtId: "high-income-residential",
     blurb: "Your rented flat, your neighbours, your rent. Home is here.",
     actions: [
       { id: "rest", name: "Rest at home", detail: "Recover energy and discipline." },

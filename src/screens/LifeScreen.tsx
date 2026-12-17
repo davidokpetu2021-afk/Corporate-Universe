@@ -44,6 +44,7 @@ export default function LifeScreen() {
     gymTrain,
     rentHome,
     buyHome,
+    moveInHome,
     payHospitalBill,
     nameChild,
     registerBirth,
@@ -406,6 +407,28 @@ export default function LifeScreen() {
 
       {tab === "home" && housing ? (
         <Card>
+          {housing.pendingMoveIn ? (
+            <div className="col" style={{ gap: 6, marginBottom: 10 }}>
+              <div className="row between">
+                <span style={{ fontWeight: 650 }}>{housing.pendingMoveIn.label}</span>
+                <span className="pill accent">Ready to move in</span>
+              </div>
+              <span className="small muted">
+                {housing.pendingMoveIn.building} · {housing.pendingMoveIn.mode}
+              </span>
+              <button
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null}
+                onClick={() => void moveInHome(housing.pendingMoveIn!.householdId).then(say)}
+              >
+                {busy === "housing" ? "Moving…" : "Move in now"}
+              </button>
+              <span className="small muted">
+                This moves you out of {housing.home?.building ?? "Ogene Villa"} to {housing.pendingMoveIn.building}.
+                Kemi and the whole family move with you.
+              </span>
+            </div>
+          ) : null}
           <span className="section-label">Home</span>
           {housing.home ? (
             <>
@@ -537,7 +560,9 @@ export default function LifeScreen() {
                             ? `Buy · ${naira(upfront)}`
                             : `Mortgage · ${naira(upfront)} down`}
                     </button>
-                    <span className="small muted">Kemi and the whole family move with you.</span>
+                    <span className="small muted">
+                      After you pay, choose Move in to leave Ogene Villa. Kemi and the whole family move with you.
+                    </span>
                   </div>
                 </Collapse>
               );

@@ -354,6 +354,7 @@ export interface Character {
   hydration?: number;
   hunger?: number;
   household_id?: string | null;
+  cafeteria_meal_on?: string | null;
   hospital_until?: string | null;
   jail_until?: string | null;
   jail_reason?: string | null;
@@ -897,6 +898,14 @@ export interface HousingListing {
 
 export interface HousingInfo {
   now: string;
+  pendingMoveIn: {
+    householdId: string;
+    label: string;
+    locationId: string;
+    building: string;
+    mode: string;
+    monthly_rent: number;
+  } | null;
   home: {
     id: string;
     label: string;

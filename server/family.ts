@@ -168,7 +168,13 @@ export function kemiRoutine(now: string): { location: string; activity: string }
     addDays(now, -2),
   );
   if (visit) return { location: String(visit.hospital_id), activity: "at an antenatal appointment" };
-  if (hour >= 8 && hour < 17) return { location: "ogene-villa", activity: "resting at home on maternity leave" };
+  if (hour >= 8 && hour < 17) {
+    const home = one(
+      "SELECT h.location_id FROM npcs n JOIN households h ON h.id = n.household_id WHERE n.id = ?",
+      KEMI,
+    );
+    return { location: String(home?.location_id ?? "ogene-villa"), activity: "resting at home on maternity leave" };
+  }
   return null;
 }
 
@@ -497,7 +503,15 @@ export function advanceFamily(playerId: string, now: string): void {
   if (stage === "delivery" && pregnancy.delivered_at) {
     run("UPDATE family_pregnancies SET stage = 'postpartum' WHERE id = ?", pregnancy.id);
     const household = one("SELECT household_id FROM characters WHERE player_id = ?", playerId)?.household_id;
-    if (household) run("UPDATE npcs SET location_id = ?, household_id = ? WHERE id = ?", "ogene-villa", household, KEMI);
+    if (household) {
+      const home = one("SELECT location_id FROM households WHERE id = ?", household);
+      run(
+        "UPDATE npcs SET location_id = ?, household_id = ? WHERE id = ?",
+        String(home?.location_id ?? "ogene-villa"),
+        household,
+        KEMI,
+      );
+    }
     return;
   }
 

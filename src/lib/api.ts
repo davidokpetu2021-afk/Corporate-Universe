@@ -47,6 +47,8 @@ export const api = {
   meals: () => request<{ place: "home" | "restaurant" | "hotel"; meals: MealOption[] }>(`/api/meals?key=${encodeURIComponent(getPlayerKey())}`),
   orderMeal: (mealId: string) =>
     request<{ message: string; state: GameState }>("/api/meals", { playerKey: getPlayerKey(), mealId }),
+  cafeteriaMeal: () =>
+    request<{ message: string; state: GameState }>("/api/cafeteria", { playerKey: getPlayerKey() }),
   sleep: (hours: number) =>
     request<{ message: string; state: GameState }>("/api/sleep", { playerKey: getPlayerKey(), hours }),
   purchase: (businessId: string, category: string, quantity: number) =>
@@ -266,6 +268,8 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/housing/rent", { playerKey: getPlayerKey(), householdId, mode }),
   housingBuy: (householdId: string, mode: "buy" | "mortgage") =>
     request<{ message: string; state: GameState }>("/api/housing/buy", { playerKey: getPlayerKey(), householdId, mode }),
+  housingMoveIn: (householdId: string) =>
+    request<{ message: string; state: GameState }>("/api/housing/move-in", { playerKey: getPlayerKey(), householdId }),
   hospitalPayBill: (billId: string) =>
     request<{ message: string; state: GameState }>(`/api/hospital/bills/${encodeURIComponent(billId)}/pay`, {
       playerKey: getPlayerKey(),
