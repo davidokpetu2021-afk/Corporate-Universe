@@ -69,9 +69,14 @@ import {
   adminLogout,
   adminPlayers,
   adminStatus,
+  checkAdminRateLimit,
+  clearAdminRateLimit,
+  regenerateAdminRecoveryCode,
   requireAdmin,
+  resetAdminPassword,
   setupAdminPassword,
 } from "./admin.ts";
+import { deletePlayerByKey } from "./account.ts";
 import { RuleError } from "./hooks.ts";
 import { one, run } from "./domain.ts";
 import {
@@ -121,6 +126,7 @@ import {
 } from "./boardroom.ts";
 
 const app = express();
+app.set("trust proxy", true);
 app.use(express.json({ limit: "64kb" }));
 
 const asyncRoute =
@@ -134,16 +140,44 @@ const PORT = Number(process.env.PORT ?? 3010);
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
 
 // ---- Admin page: double tap the header, set a password, read player summaries.
+function adminClientIp(req: express.Request): string {
+  const flyIp = req.headers["fly-client-ip"];
+  if (typeof flyIp === "string" && flyIp.trim()) return flyIp.trim();
+  if (Array.isArray(flyIp) && flyIp[0]) return flyIp[0];
+  return req.ip ?? req.socket.remoteAddress ?? "unknown";
+}
+
 app.get("/api/admin/status", (_req, res) => {
   res.json(adminStatus());
 });
 
 app.post("/api/admin/setup", (req, res) => {
-  res.status(201).json(setupAdminPassword(req.body?.password));
+  const ip = adminClientIp(req);
+  checkAdminRateLimit("setup", ip);
+  const result = setupAdminPassword(req.body?.password);
+  clearAdminRateLimit("setup", ip);
+  res.status(201).json(result);
 });
 
 app.post("/api/admin/login", (req, res) => {
-  res.json(adminLogin(req.body?.password));
+  const ip = adminClientIp(req);
+  checkAdminRateLimit("login", ip);
+  const result = adminLogin(req.body?.password);
+  clearAdminRateLimit("login", ip);
+  res.json(result);
+});
+
+app.post("/api/admin/reset", (req, res) => {
+  const ip = adminClientIp(req);
+  checkAdminRateLimit("reset", ip);
+  const result = resetAdminPassword(req.body?.recoveryCode, req.body?.newPassword);
+  clearAdminRateLimit("reset", ip);
+  res.json(result);
+});
+
+app.post("/api/admin/recovery", (req, res) => {
+  requireAdmin(req.headers.authorization);
+  res.status(201).json(regenerateAdminRecoveryCode());
 });
 
 app.post("/api/admin/logout", (req, res) => {
@@ -153,6 +187,12 @@ app.post("/api/admin/logout", (req, res) => {
 app.get("/api/admin/players", (req, res) => {
   requireAdmin(req.headers.authorization);
   res.json(adminPlayers());
+});
+
+// Start a new game: the old save on this device is deleted for good.
+app.post("/api/player/delete", (req, res) => {
+  const result = deletePlayerByKey(req.body?.playerKey);
+  res.json(result);
 });
 
 app.get("/api/config", (_req, res) => {

@@ -145,6 +145,10 @@ export default function AdminScreen() {
   const [data, setData] = useState<AdminPlayersResponse | null>(null);
   const [query, setQuery] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState("");
+  const [pendingRecovery, setPendingRecovery] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const loadPlayers = useCallback(async (token: string): Promise<boolean> => {
     try {
@@ -187,6 +191,37 @@ export default function AdminScreen() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (forgot) {
+      if (!recoveryInput.trim()) {
+        setError("Enter your recovery code.");
+        return;
+      }
+      if (password.length < 6) {
+        setError("Use at least 6 characters for the new password.");
+        return;
+      }
+      if (password !== confirm) {
+        setError("The two passwords do not match.");
+        return;
+      }
+      setBusy(true);
+      try {
+        const result = await api.adminReset(recoveryInput, password);
+        setAdminToken(result.token);
+        setHasPassword(true);
+        setForgot(false);
+        setRecoveryInput("");
+        setPassword("");
+        setConfirm("");
+        setCopied(false);
+        setPendingRecovery(result.recoveryCode);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not reset the password.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (hasPassword === false) {
       if (password.length < 6) {
         setError("Use at least 6 characters for the admin password.");
@@ -207,11 +242,58 @@ export default function AdminScreen() {
       setHasPassword(true);
       setPassword("");
       setConfirm("");
-      await loadPlayers(result.token);
+      if (result.recoveryCode) {
+        setCopied(false);
+        setPendingRecovery(result.recoveryCode);
+      } else {
+        await loadPlayers(result.token);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Admin sign-in failed.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const acknowledgeRecovery = async () => {
+    setPendingRecovery(null);
+    setCopied(false);
+    const token = getAdminToken();
+    if (!token) return;
+    setLoading(true);
+    await loadPlayers(token);
+    setLoading(false);
+  };
+
+  const copyRecovery = async () => {
+    if (!pendingRecovery) return;
+    try {
+      await navigator.clipboard.writeText(pendingRecovery);
+      setCopied(true);
+    } catch {
+      setError("Could not copy the code. Write it down by hand.");
+    }
+  };
+
+  const regenerateRecovery = async () => {
+    const token = getAdminToken();
+    if (!token) return;
+    setRefreshing(true);
+    setError(null);
+    try {
+      const result = await api.adminRecovery(token);
+      setData(null);
+      setCopied(false);
+      setPendingRecovery(result.recoveryCode);
+    } catch (err) {
+      if (err instanceof ApiError && /sign|expired|required/i.test(err.message)) {
+        setAdminToken("");
+        setData(null);
+        setHasPassword(true);
+      }
+      setError(err instanceof Error ? err.message : "Could not create a new recovery code.");
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -278,29 +360,67 @@ export default function AdminScreen() {
             <div className="spinner" />
             <span>Checking admin access…</span>
           </div>
+        ) : pendingRecovery ? (
+          <>
+            <div>
+              <h1 className="page-title">Save your recovery code</h1>
+              <p className="page-sub">
+                If you forget the admin password, enter this code to set a new one. It is shown only once.
+              </p>
+            </div>
+            <div className="card col admin-recovery">
+              <code className="admin-recovery-code">{pendingRecovery}</code>
+              <button className="btn btn-sm" type="button" onClick={() => void copyRecovery()}>
+                {copied ? "Copied" : "Copy code"}
+              </button>
+            </div>
+            {error ? <div className="banner bad">{error}</div> : null}
+            <button className="btn btn-accent" type="button" onClick={() => void acknowledgeRecovery()}>
+              I saved it — continue
+            </button>
+          </>
         ) : !data ? (
           <>
             <div>
-              <h1 className="page-title">{hasPassword ? "Admin sign in" : "Set admin password"}</h1>
+              <h1 className="page-title">
+                {forgot ? "Reset admin password" : hasPassword ? "Admin sign in" : "Set admin password"}
+              </h1>
               <p className="page-sub">
-                {hasPassword
-                  ? "Enter the admin password to read the summary of every player."
-                  : "Choose a password. Anyone who knows it can see all player summaries."}
+                {forgot
+                  ? "Enter your recovery code and choose a new admin password. Other admin sessions are closed."
+                  : hasPassword
+                    ? "Enter the admin password to read the summary of every player."
+                    : "Choose a password. Anyone who knows it can see all player summaries."}
               </p>
             </div>
             <form className="card col admin-form" onSubmit={(e) => void submit(e)}>
+              {forgot ? (
+                <label className="field">
+                  <span className="small muted">Recovery code</span>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={recoveryInput}
+                    onChange={(e) => setRecoveryInput(e.target.value)}
+                    placeholder="XXXX-XXXX-XXXX-XXXX"
+                    autoFocus
+                  />
+                </label>
+              ) : null}
               <label className="field">
-                <span className="small muted">{hasPassword ? "Admin password" : "New admin password"}</span>
+                <span className="small muted">
+                  {forgot ? "New admin password" : hasPassword ? "Admin password" : "New admin password"}
+                </span>
                 <input
                   type="password"
-                  autoComplete={hasPassword ? "current-password" : "new-password"}
+                  autoComplete={hasPassword && !forgot ? "current-password" : "new-password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
-                  autoFocus
+                  autoFocus={!forgot}
                 />
               </label>
-              {hasPassword === false ? (
+              {hasPassword === false || forgot ? (
                 <label className="field">
                   <span className="small muted">Confirm password</span>
                   <input
@@ -314,8 +434,36 @@ export default function AdminScreen() {
               ) : null}
               {error ? <div className="banner bad">{error}</div> : null}
               <button className="btn btn-accent" type="submit" disabled={busy}>
-                {busy ? "Opening…" : hasPassword ? "Sign in" : "Set password and open"}
+                {busy ? "Opening…" : forgot ? "Set new password" : hasPassword ? "Sign in" : "Set password and open"}
               </button>
+              {forgot ? (
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  onClick={() => {
+                    setForgot(false);
+                    setError(null);
+                    setRecoveryInput("");
+                    setPassword("");
+                    setConfirm("");
+                  }}
+                >
+                  Back to sign in
+                </button>
+              ) : hasPassword ? (
+                <button
+                  className="btn btn-ghost"
+                  type="button"
+                  onClick={() => {
+                    setForgot(true);
+                    setError(null);
+                    setPassword("");
+                    setConfirm("");
+                  }}
+                >
+                  Forgot password? Use recovery code
+                </button>
+              ) : null}
             </form>
           </>
         ) : (
@@ -330,6 +478,9 @@ export default function AdminScreen() {
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn btn-sm" type="button" onClick={() => void refresh()} disabled={refreshing}>
                   {refreshing ? "Loading…" : "Refresh"}
+                </button>
+                <button className="btn btn-sm btn-ghost" type="button" onClick={() => void regenerateRecovery()} disabled={refreshing}>
+                  New recovery code
                 </button>
                 <button className="btn btn-sm btn-ghost" type="button" onClick={() => void lock()}>
                   Lock

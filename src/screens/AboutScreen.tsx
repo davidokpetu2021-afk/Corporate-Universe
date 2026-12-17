@@ -92,7 +92,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     title: "Your save",
     lines: [
       "The save lives on the server and is tied to this device key.",
-      "Start a new game from the Profile tab. The old save stays on the server but this device will not open it again.",
+      "Start a new game from the Profile tab. The old save and all its data are deleted forever from the server before the new game begins.",
       "AI chat uses a model and a fallback model. Without an API key the game uses scripted replies.",
     ],
   },

@@ -101,9 +101,16 @@ export interface AdminPlayersResponse {
 
 export const api = {
   config: () => request<GameConfig>("/api/config"),
-  adminStatus: () => request<{ hasPassword: boolean }>("/api/admin/status"),
-  adminSetup: (password: string) => request<{ token: string }>("/api/admin/setup", { password }),
-  adminLogin: (password: string) => request<{ token: string }>("/api/admin/login", { password }),
+  deleteGame: () => request<{ ok: boolean }>("/api/player/delete", { playerKey: getPlayerKey() }),
+  adminStatus: () => request<{ hasPassword: boolean; hasRecoveryCode: boolean }>("/api/admin/status"),
+  adminSetup: (password: string) =>
+    request<{ token: string; recoveryCode: string }>("/api/admin/setup", { password }),
+  adminLogin: (password: string) =>
+    request<{ token: string; recoveryCode?: string }>("/api/admin/login", { password }),
+  adminReset: (recoveryCode: string, newPassword: string) =>
+    request<{ token: string; recoveryCode: string }>("/api/admin/reset", { recoveryCode, newPassword }),
+  adminRecovery: (token: string) =>
+    request<{ recoveryCode: string }>("/api/admin/recovery", {}, { Authorization: `Bearer ${token}` }),
   adminLogout: (token: string) => request<{ ok: boolean }>("/api/admin/logout", { token }),
   adminPlayers: (token: string) =>
     request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),

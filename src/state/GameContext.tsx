@@ -932,9 +932,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
 
   const startNewGame = useCallback(async () => {
-    resetPlayerKey();
-    setState(null);
-    await refresh();
+    setBusy("new-game");
+    setError(null);
+    try {
+      // Delete the old save on the server first. Keep it if that fails.
+      await api.deleteGame();
+      resetPlayerKey();
+      setState(null);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not delete the old save.");
+    } finally {
+      setBusy(null);
+    }
   }, [refresh]);
 
   const value = useMemo<GameContextValue>(

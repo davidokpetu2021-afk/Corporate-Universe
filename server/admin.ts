@@ -31,6 +31,51 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 
 const SESSION_HOURS = 12;
 const MIN_PASSWORD_LENGTH = 6;
+const RATE_WINDOW_MS = 15 * 60_000;
+const RATE_MAX_ATTEMPTS = 5;
+
+type AdminAction = "setup" | "login" | "reset";
+
+interface RateEntry {
+  count: number;
+  resetAt: number;
+}
+
+const adminAttempts = new Map<string, RateEntry>();
+
+function rateKey(action: AdminAction, ip: string): string {
+  return `${action}:${ip || "unknown"}`;
+}
+
+/** Allow a few tries per window, then block the address for a short time. */
+export function checkAdminRateLimit(action: AdminAction, ip: string): void {
+  const key = rateKey(action, ip);
+  const now = Date.now();
+  const entry = adminAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    adminAttempts.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    if (adminAttempts.size > 5000) {
+      for (const [oldKey, oldValue] of adminAttempts) {
+        if (oldValue.resetAt <= now) adminAttempts.delete(oldKey);
+      }
+    }
+    return;
+  }
+  if (entry.count >= RATE_MAX_ATTEMPTS) {
+    const minutes = Math.max(1, Math.ceil((entry.resetAt - now) / 60_000));
+    throw new RuleError(
+      `Too many admin attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      429,
+    );
+  }
+  entry.count += 1;
+  adminAttempts.set(key, entry);
+}
+
+/** Clear the block after a successful attempt. */
+export function clearAdminRateLimit(action: AdminAction, ip: string): void {
+  adminAttempts.delete(rateKey(action, ip));
+}
 
 function getSetting(key: string): string | null {
   const row = one("SELECT value FROM admin_settings WHERE key = ?", key);
@@ -57,6 +102,42 @@ function checkPasswordShape(raw: unknown): string {
   return raw;
 }
 
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function normalizeRecovery(raw: unknown): string {
+  return typeof raw === "string" ? raw.toUpperCase().replace(/[^A-Z0-9]/g, "") : "";
+}
+
+function newRecoveryCode(): string {
+  const bytes = randomBytes(16);
+  let code = "";
+  for (let i = 0; i < 16; i += 1) {
+    code += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+    if (i % 4 === 3 && i < 15) code += "-";
+  }
+  return code;
+}
+
+/** Write a fresh recovery code. Only its hash is kept. */
+function createRecoveryCode(): string {
+  const code = newRecoveryCode();
+  const salt = randomBytes(16).toString("hex");
+  setSetting("recovery_salt", salt);
+  setSetting("recovery_hash", passwordHash(normalizeRecovery(code), salt));
+  setSetting("recovery_set_at", new Date().toISOString());
+  return code;
+}
+
+function verifyRecoveryCode(raw: unknown): boolean {
+  const stored = getSetting("recovery_hash");
+  const salt = getSetting("recovery_salt");
+  const normalized = normalizeRecovery(raw);
+  if (!stored || !salt || !normalized) return false;
+  const expected = Buffer.from(stored, "hex");
+  const actual = Buffer.from(passwordHash(normalized, salt), "hex");
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
 function createSession(): string {
   const token = randomBytes(32).toString("hex");
   const now = new Date();
@@ -71,22 +152,26 @@ function createSession(): string {
   return token;
 }
 
-export function adminStatus(): { hasPassword: boolean } {
-  return { hasPassword: Boolean(getSetting("password_hash")) };
+export function adminStatus(): { hasPassword: boolean; hasRecoveryCode: boolean } {
+  return {
+    hasPassword: Boolean(getSetting("password_hash")),
+    hasRecoveryCode: Boolean(getSetting("recovery_hash")),
+  };
 }
 
 /** First-time setup. Works only while no admin password exists. */
-export function setupAdminPassword(raw: unknown): { token: string } {
+export function setupAdminPassword(raw: unknown): { token: string; recoveryCode: string } {
   const password = checkPasswordShape(raw);
   if (getSetting("password_hash")) throw new RuleError("Admin password is already set. Sign in instead.");
   const salt = randomBytes(16).toString("hex");
   setSetting("password_salt", salt);
   setSetting("password_hash", passwordHash(password, salt));
   setSetting("password_set_at", new Date().toISOString());
-  return { token: createSession() };
+  const recoveryCode = createRecoveryCode();
+  return { token: createSession(), recoveryCode };
 }
 
-export function adminLogin(raw: unknown): { token: string } {
+export function adminLogin(raw: unknown): { token: string; recoveryCode?: string } {
   const stored = getSetting("password_hash");
   const salt = getSetting("password_salt");
   if (!stored || !salt) throw new RuleError("No admin password is set yet.");
@@ -95,7 +180,33 @@ export function adminLogin(raw: unknown): { token: string } {
   const actual = Buffer.from(passwordHash(raw, salt), "hex");
   const valid = expected.length === actual.length && timingSafeEqual(expected, actual);
   if (!valid) throw new RuleError("Wrong admin password.", 401);
-  return { token: createSession() };
+  // Older setups have no recovery code yet. Give one on the next sign-in.
+  const recoveryCode = getSetting("recovery_hash") ? undefined : createRecoveryCode();
+  return recoveryCode ? { token: createSession(), recoveryCode } : { token: createSession() };
+}
+
+/** Use a recovery code to set a new password. Old sessions are closed. */
+export function resetAdminPassword(
+  rawRecoveryCode: unknown,
+  rawPassword: unknown,
+): { token: string; recoveryCode: string } {
+  const password = checkPasswordShape(rawPassword);
+  if (!getSetting("recovery_hash") || !getSetting("recovery_salt")) {
+    throw new RuleError("No recovery code is set yet. Sign in with your password once to create one.");
+  }
+  if (!verifyRecoveryCode(rawRecoveryCode)) throw new RuleError("Recovery code is wrong.", 401);
+  const salt = randomBytes(16).toString("hex");
+  setSetting("password_salt", salt);
+  setSetting("password_hash", passwordHash(password, salt));
+  setSetting("password_set_at", new Date().toISOString());
+  const recoveryCode = createRecoveryCode();
+  run("DELETE FROM admin_sessions");
+  return { token: createSession(), recoveryCode };
+}
+
+/** Replace the recovery code from an already signed-in admin page. */
+export function regenerateAdminRecoveryCode(): { recoveryCode: string } {
+  return { recoveryCode: createRecoveryCode() };
 }
 
 export function adminLogout(raw: unknown): { ok: true } {
