@@ -241,9 +241,10 @@ export function askForNumber(playerId: string, npcId: unknown) {
   tickPlayerTime(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
-  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
   const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!npc || !relationship) throw new GameError("Person not found.", 404);
+  if (!rawNpc || !relationship) throw new GameError("Person not found.", 404);
+  const npc = npcForPlayer(rawNpc, playerId);
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
   const now = save.now as string;
   if (npcLocationAt(npc, now) !== character.location_id) {
@@ -478,6 +479,34 @@ function npcKey(npc: Row): string {
   return String(npc.npc_id ?? npc.id ?? "");
 }
 
+/**
+ * Kemi has one shared row in the world, so her home is resolved per viewer.
+ * Every player sees her living in that player's own home with their family.
+ */
+function npcForPlayer(npc: Row, playerId: string): Row {
+  if (npcKey(npc) !== "npc-kemi") return { ...npc, player_id: playerId };
+  const home = one(
+    "SELECT h.id, h.label FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?",
+    playerId,
+  );
+  if (!home) return { ...npc, player_id: playerId };
+  return { ...npc, household_id: home.id, household_label: home.label, player_id: playerId };
+}
+
+/** Where this player actually lives. */
+function playerHomeInfo(playerId: string): { id: string; locationId: string; label: string } | null {
+  const home = one(
+    "SELECT h.id, h.location_id, h.label FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?",
+    playerId,
+  );
+  if (!home) return null;
+  return { id: String(home.id), locationId: String(home.location_id), label: String(home.label) };
+}
+
+function homeLocationFor(playerId: string): string {
+  return playerHomeInfo(playerId)?.locationId ?? DEFAULT_HOME;
+}
+
 /** The routine stored on the NPC row wins. Role text is only the fallback. */
 function routineKindOf(npc: Row): string {
   const stored = String(npc.routine_kind ?? "");
@@ -485,16 +514,16 @@ function routineKindOf(npc: Row): string {
 }
 
 function npcRoutine(npc: Row, iso: string): { location: string; activity: string } {
-  // Kemi keeps a home routine while she is expecting or recovering.
-  if (npcKey(npc) === "npc-kemi") {
-    const special = kemiRoutine(iso);
-    if (special) return special;
-  }
   // Every resident goes home to their own flat, not to the player's flat.
   const homeRow = npc.household_id
     ? one("SELECT location_id FROM households WHERE id = ?", npc.household_id)
     : undefined;
   const HOME_LOCATION = String(homeRow?.location_id ?? DEFAULT_HOME);
+  // Kemi keeps a home routine while she is expecting or recovering.
+  if (npcKey(npc) === "npc-kemi") {
+    const special = kemiRoutine(iso, HOME_LOCATION, typeof npc.player_id === "string" ? npc.player_id : undefined);
+    if (special) return special;
+  }
   const date = new Date(iso);
   const hour = date.getUTCHours();
   const minute = date.getUTCMinutes();
@@ -1931,7 +1960,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     new Date(startTime).getUTCFullYear() - input.age,
   );
   // The player and Kemi move into a free flat in Ogene Villa.
-  ensurePlayerHome(playerId);
+  const starterHome = ensurePlayerHome(playerId);
+  if (starterHome) run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", starterHome);
   // The marriage is fixed. Kemi is the wife from the first day.
   ensureMarriage(playerId);
 
@@ -3031,7 +3061,9 @@ export function getState(playerId: string) {
      LEFT JOIN households h ON h.id = n.household_id
      WHERE r.player_id = ? ORDER BY n.name`,
     playerId,
-  ).map((r: any) => ({
+  ).map((raw: any) => {
+    const r = npcForPlayer(raw, playerId);
+    return {
     ...r,
     rank: npcRank(r.role),
     phone: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")) ? phoneForNpc(r.npc_id as string) : null,
@@ -3065,7 +3097,8 @@ export function getState(playerId: string) {
     stage: (r.stage as string) ?? "stranger",
     last_npc_message_at: (r.last_npc_message_at as string) ?? null,
     extra: Number(r.extra ?? 0) === 1,
-  }));
+    };
+  });
   const transactions = many(
     "SELECT * FROM transactions WHERE player_id = ? ORDER BY timestamp DESC LIMIT 40",
     playerId,
@@ -4952,15 +4985,20 @@ export function visitLocation(playerId: string, locationId: unknown) {
     "market-row": "You walk the rows. Prices are up, foot traffic is thin, and two shop owners complain about supplier terms.",
     "vault-quarter": "The queue at the counter is long. You hear a credit officer refuse a small business loan.",
     "foundry-belt": "Forklifts, diesel fumes and a shift supervisor who says capacity is at 70%.",
-    "ogene-villa": "You go home to Ogene Villa, cook, and sleep properly for the first time this week.",
+    "ogene-villa": "You walk around Ogene Villa and the estate shops.",
     "civic-square": "Forty minutes of queue, then a clerk tells you the registry system is slow today.",
     "summit-centre": "A panel on capital in African cities. Half the room is looking for deal flow.",
     "airport-hub": "Departures board flickers. Regional travel is possible but expensive.",
   };
   const collapseMessage = collapseFromExhaustion(playerId, now);
   const sameCommunity = communityOf(String(fromId)) && communityOf(String(fromId)) === communityOf(location.id);
+  const atOwnHome = homeLocationFor(playerId) === location.id;
+  const homeSummary = atOwnHome
+    ? `You go home to ${location.name}, cook, and sleep properly for the first time this week.`
+    : null;
   const summary =
     collapseMessage ??
+    homeSummary ??
     tone[location.id] ??
     (sameCommunity
       ? `You visit ${location.name}. The walk took ${travel} minutes.`
@@ -5011,8 +5049,8 @@ export function eatMeal(playerId: string) {
 // inside the right building: home, a restaurant or a hotel.
 type MealPlace = "home" | "restaurant" | "hotel";
 
-function mealPlaceFor(locationId: string): MealPlace | null {
-  if (locationId === DEFAULT_HOME) return "home";
+function mealPlaceFor(playerId: string, locationId: string): MealPlace | null {
+  if (locationId === homeLocationFor(playerId)) return "home";
   if (HOTEL_IDS.includes(locationId)) return "hotel";
   const shop = many("SELECT * FROM businesses WHERE centre_id = ? AND status = 'active'", locationId).find(
     (b) => b.type === "restaurant" || b.type === "food vendor",
@@ -5090,7 +5128,7 @@ export function listMeals(playerId: string) {
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
-  const place = mealPlaceFor(String(character?.location_id ?? ""));
+  const place = mealPlaceFor(playerId, String(character?.location_id ?? ""));
   if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
   return { place, meals: menuFor(place, String(save.now)) };
 }
@@ -5101,7 +5139,7 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
-  const place = mealPlaceFor(String(character.location_id));
+  const place = mealPlaceFor(playerId, String(character.location_id));
   if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
   const meals = menuFor(place, save.now as string);
   const meal = meals.find((m) => m.id === rawMealId);
@@ -5194,7 +5232,8 @@ export function sleepRest(playerId: string, rawHours: unknown) {
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
   const locationId = String(character.location_id);
-  const place: MealPlace | null = locationId === DEFAULT_HOME ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
+  const place: MealPlace | null =
+    locationId === homeLocationFor(playerId) ? "home" : HOTEL_IDS.includes(locationId) ? "hotel" : null;
   if (!place) throw new GameError("You can only sleep at home or in a hotel.");
   const cap = place === "hotel" ? 8 : 5;
   const hours = Math.max(1, Math.min(cap, Math.floor(Number(rawHours) || 1)));
@@ -5878,6 +5917,7 @@ export function dialogueContext(
   channelKey: "phone" | "face_to_face",
   now: string,
 ): AiContext {
+  const viewNpc = npcForPlayer(npc, playerId);
   const recent = many(
     `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
     playerId,
@@ -5897,7 +5937,7 @@ export function dialogueContext(
     ? String(npc.life_stage).replace(/_/g, " ")
     : lifeStageFor(Number(npc.age ?? 30)).label;
   const health = String(npc.health_status ?? "healthy");
-  const household = npc.household_id ? one("SELECT label FROM households WHERE id = ?", npc.household_id) : undefined;
+  const household = viewNpc.household_id ? one("SELECT label FROM households WHERE id = ?", viewNpc.household_id) : undefined;
   const npcEmp = one(
     `SELECT e.status, e.leave_reason, e.leave_until, e.maternity_until, e.role, c.name AS company_name
      FROM employments e LEFT JOIN companies c ON c.id = e.company_id
@@ -5928,7 +5968,7 @@ export function dialogueContext(
     statusParts.push(`work: ${job}`);
   }
   if (preg) statusParts.push(`pregnant (stage: ${String(preg.stage ?? "suspected")}, due ${String(preg.due_at ?? "").slice(0, 10)})`);
-  const stateParts = [`at ${locationName(npcLocationAt(npc, now))}`, `currently ${npcActivityAt(npc, now)}`];
+  const stateParts = [`at ${locationName(npcLocationAt(viewNpc, now))}`, `currently ${npcActivityAt(viewNpc, now)}`];
   if (npc.death_date) stateParts.push("deceased");
 
   return {
@@ -5956,7 +5996,7 @@ export function dialogueContext(
       rivalry: Number(relationship.rivalry),
     },
     tie: (relationship.kind as string) ?? "colleague",
-    moment: momentAt(now, character.location_id, npcLocationAt(npc, now), npcActivityAt(npc, now)),
+    moment: momentAt(now, character.location_id, npcLocationAt(viewNpc, now), npcActivityAt(viewNpc, now)),
     channel: channelKey,
     recent: recent.map((m) => ({
       sender: m.sender as string,
@@ -6038,11 +6078,12 @@ export async function retryPendingReplies(): Promise<number> {
     const npcId = String(first.npc_id);
     const lastTry = group.reduce((max, row) => Math.max(max, row.last_try_at ? Date.parse(String(row.last_try_at)) : 0), 0);
     if (Date.now() - lastTry < 20_000) continue;
-    const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+    const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
     const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
     const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
     const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
     const ids = group.map((row) => String(row.id));
+    const npc = rawNpc ? npcForPlayer(rawNpc, playerId) : undefined;
     if (!npc || !relationship || !character || !save) {
       for (const id of ids) run("DELETE FROM pending_replies WHERE id = ?", id);
       continue;
@@ -6111,9 +6152,10 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   if (body.length < 1 || body.length > 500) throw new GameError("Message must be 1-500 characters.");
   const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
 
-  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
   const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+  if (!rawNpc || !relationship) throw new GameError("Contact not found.", 404);
+  const npc = npcForPlayer(rawNpc, playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   // Phone chat needs the number. In-person chat needs the same room and standing.
@@ -6380,9 +6422,10 @@ const SUGGEST_TTL_MS = 10 * 60_000;
 export async function suggestReplies(playerId: string, npcId: unknown, channel: unknown = "phone", refresh: unknown = false): Promise<SuggestionBody> {
   if (typeof npcId !== "string") throw new GameError("Choose a contact.");
   const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
-  const npc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
   const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!npc || !relationship) throw new GameError("Contact not found.", 404);
+  if (!rawNpc || !relationship) throw new GameError("Contact not found.", 404);
+  const npc = npcForPlayer(rawNpc, playerId);
 
   const last = one(
     `SELECT id FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ?
@@ -7201,15 +7244,17 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         const hoursSince = last ? (nowMs - last) / 3600000 : 999;
         if (hoursSince < 8) continue;
         // Nobody sends a chat while asleep or on a shift.
-        const availability = npcAvailability(one("SELECT * FROM npcs WHERE id = ?", rel.npc_id) ?? {}, now);
+        const rawNpc = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
+        const availability = npcAvailability(rawNpc ? npcForPlayer(rawNpc, playerId) : {}, now);
         if (availability.asleep || availability.busy) continue;
         const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
         if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
         // Never jump in while the player is waiting for an answer.
         if (lastMsg && lastMsg.sender === "player") continue;
         if (Math.random() > 0.2) continue;
-        const npcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
-        if (!npcRow) continue;
+        const rawNpcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
+        if (!rawNpcRow) continue;
+        const npcRow = npcForPlayer(rawNpcRow, playerId);
         if (!takeAiBudget(playerId)) continue;
         const company = npcRow.company_id ? one("SELECT name FROM companies WHERE id = ?", npcRow.company_id) : undefined;
         const recent = many(

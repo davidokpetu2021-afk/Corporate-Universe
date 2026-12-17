@@ -141,13 +141,21 @@ export function housingOverview(playerId: string) {
   const householdId = character?.household_id ? String(character.household_id) : null;
   const home = householdId ? one("SELECT * FROM households WHERE id = ?", householdId) : undefined;
   const tenancy = activeTenancy(playerId);
-  const members = householdId
+  // Kemi is shown in every player's household, plus the children and family
+  // who physically live in this flat.
+  const kemiMember = householdId
+    ? one("SELECT id, name, age, gender, life_stage, role FROM npcs WHERE id = 'npc-kemi'")
+    : undefined;
+  const otherMembers = householdId
     ? many(
         `SELECT id, name, age, gender, life_stage, role FROM npcs
-         WHERE household_id = ? AND death_date IS NULL ORDER BY age DESC`,
+         WHERE household_id = ? AND death_date IS NULL AND id != 'npc-kemi' ORDER BY age DESC`,
         householdId,
       )
     : [];
+  const members = [...(kemiMember ? [kemiMember] : []), ...otherMembers].sort(
+    (a, b) => Number(b.age ?? 0) - Number(a.age ?? 0),
+  );
   // A flat with a resident is never on the market.
   for (const occupied of many(
     "SELECT id FROM home_listings WHERE status = 'available' AND (EXISTS (SELECT 1 FROM characters c WHERE c.household_id = home_listings.id) OR EXISTS (SELECT 1 FROM npcs n WHERE n.household_id = home_listings.id AND n.death_date IS NULL))",
@@ -399,16 +407,21 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
     `${listing.label}. ${mode === "lease" ? `${SIM.tenancyFees.leaseMonths}-month lease, ${SIM.tenancyFees.leaseAdvanceMonths} months paid in advance.` : Number(listing.monthly_payment) === 1 ? "Monthly rent." : "One year paid in advance."} Keys ready. Move in from Life > Home.`,
   );
   run("UPDATE home_listings SET status = 'reserved' WHERE id = ?", householdId);
+  const currentHome = one(
+    "SELECT h.label FROM characters c LEFT JOIN households h ON h.id = c.household_id WHERE c.player_id = ?",
+    playerId,
+  );
+  const currentPlace = String(currentHome?.label ?? "your current home");
   const eventId = hook.recordEvent(playerId, "housing.acquired", { householdId, mode, total: quote.total }, "player_action");
   hook.notify(
     playerId,
     "mail",
     `New home ready - ${listing.label}`,
-    `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live in Ogene Villa until you choose Move in under Life > Home.`,
+    `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live at ${currentPlace} until you choose Move in under Life > Home.`,
     eventId,
     { sender: "Estate office", action: "/life?focus=home", priority: "high" },
   );
-  return { message: `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. Choose Move in under Life > Home to leave Ogene Villa and move your family.` };
+  return { message: `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. Choose Move in under Life > Home to leave ${currentPlace} and move your family.` };
 }
 
 /** Buy a home with cash or with a mortgage. The player chooses when to move in. */
@@ -455,16 +468,21 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     now,
     `Purchased ${mode === "mortgage" ? "with a mortgage" : "with cash"}.`,
   );
+  const currentHome = one(
+    "SELECT h.label FROM characters c LEFT JOIN households h ON h.id = c.household_id WHERE c.player_id = ?",
+    playerId,
+  );
+  const currentPlace = String(currentHome?.label ?? "your current home");
   const eventId = hook.recordEvent(playerId, "housing.bought", { householdId, mode, price }, "player_action");
   hook.notify(
     playerId,
     "mail",
     `Title deed - ${listing.label}`,
-    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live in Ogene Villa until you choose Move in under Life > Home.`,
+    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live at ${currentPlace} until you choose Move in under Life > Home.`,
     eventId,
     { sender: "Property registry", action: "/life?focus=home", priority: "high" },
   );
-  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Choose Move in under Life > Home to leave Ogene Villa and move your family.` };
+  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Choose Move in under Life > Home to leave ${currentPlace} and move your family.` };
 }
 
 /** Move into a home the player has already rented, leased or bought. */

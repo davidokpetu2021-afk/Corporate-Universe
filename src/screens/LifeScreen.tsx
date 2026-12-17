@@ -424,7 +424,7 @@ export default function LifeScreen() {
                 {busy === "housing" ? "Moving…" : "Move in now"}
               </button>
               <span className="small muted">
-                This moves you out of {housing.home?.building ?? "Ogene Villa"} to {housing.pendingMoveIn.building}.
+                This moves you out of {housing.home?.building ?? "your current home"} to {housing.pendingMoveIn.building}.
                 Kemi and the whole family move with you.
               </span>
             </div>
@@ -561,7 +561,7 @@ export default function LifeScreen() {
                             : `Mortgage · ${naira(upfront)} down`}
                     </button>
                     <span className="small muted">
-                      After you pay, choose Move in to leave Ogene Villa. Kemi and the whole family move with you.
+                      After you pay, choose Move in to leave {housing.home?.building ?? "your current home"}. Kemi and the whole family move with you.
                     </span>
                   </div>
                 </Collapse>

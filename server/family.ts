@@ -149,11 +149,17 @@ export function kemiOnLeave(): boolean {
 }
 
 /** Kemi's day while she is expecting. Null means her normal routine applies. */
-export function kemiRoutine(now: string): { location: string; activity: string } | null {
-  const pregnancy = one(
-    "SELECT * FROM family_pregnancies WHERE mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
-    KEMI,
-  );
+export function kemiRoutine(now: string, homeLocation?: string, playerId?: string): { location: string; activity: string } | null {
+  const pregnancy = playerId
+    ? one(
+        "SELECT * FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
+        playerId,
+        KEMI,
+      )
+    : one(
+        "SELECT * FROM family_pregnancies WHERE mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
+        KEMI,
+      );
   if (!pregnancy) return null;
   const hour = new Date(now).getUTCHours();
   if (pregnancy.stage === "labour" || pregnancy.stage === "delivery") {
@@ -169,10 +175,9 @@ export function kemiRoutine(now: string): { location: string; activity: string }
   );
   if (visit) return { location: String(visit.hospital_id), activity: "at an antenatal appointment" };
   if (hour >= 8 && hour < 17) {
-    const home = one(
-      "SELECT h.location_id FROM npcs n JOIN households h ON h.id = n.household_id WHERE n.id = ?",
-      KEMI,
-    );
+    const home = homeLocation
+      ? { location_id: homeLocation }
+      : one("SELECT h.location_id FROM npcs n JOIN households h ON h.id = n.household_id WHERE n.id = ?", KEMI);
     return { location: String(home?.location_id ?? "ogene-villa"), activity: "resting at home on maternity leave" };
   }
   return null;

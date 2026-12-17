@@ -468,7 +468,6 @@ export function ensurePlayerHome(playerId?: string): string | null {
   // A player who moved into a home outside Ogene Villa keeps that home.
   if (current && current.kind === "player" && current.location_id !== "ogene-villa") {
     run("UPDATE characters SET household_id = ? WHERE player_id = ?", current.id, key);
-    run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", current.id);
     return String(current.id);
   }
 
@@ -481,7 +480,6 @@ export function ensurePlayerHome(playerId?: string): string | null {
     );
     if (strangers.length === 0) {
       run("UPDATE characters SET household_id = ? WHERE player_id = ?", current.id, key);
-      run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", current.id);
       run("UPDATE households SET kind = 'player' WHERE id = ?", current.id);
       return String(current.id);
     }
@@ -491,7 +489,8 @@ export function ensurePlayerHome(playerId?: string): string | null {
     }
   }
 
-  const home = emptyFlat("ogene-villa");
+  // Prefer Ogene Villa for a starter home, but use any free flat if it is full.
+  const home = emptyFlat("ogene-villa") ?? emptyFlat();
   if (!home) return current ? String(current.id) : null;
   // Leave the old flat behind as a normal home again.
   if (current) run("UPDATE households SET kind = 'resident' WHERE id = ?", current.id);
@@ -500,7 +499,6 @@ export function ensurePlayerHome(playerId?: string): string | null {
   const rent = minRent + Math.round(((maxRent - minRent) * (seed % 100)) / 100 / 1000) * 1000;
   run("UPDATE households SET kind = 'player', tenancy = 'Rented', monthly_rent = ? WHERE id = ?", rent, home);
   run("UPDATE characters SET household_id = ? WHERE player_id = ?", home, key);
-  run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", home);
   return home;
 }
 

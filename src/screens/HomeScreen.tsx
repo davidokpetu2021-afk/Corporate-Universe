@@ -22,6 +22,7 @@ export default function HomeScreen() {
   const news = state.posts.slice(0, 3);
   const hour = new Date(liveNow).getUTCHours();
   const firstName = state.character.preferred_name || state.character.first_name;
+  const homeLocation = state.housing?.home?.location_id ?? "ogene-villa";
 
   return (
     <div className="page">
@@ -47,7 +48,7 @@ export default function HomeScreen() {
           <Link className="btn btn-accent grow" to="/phone">
             Phone
           </Link>
-          <Link className="btn grow" to="/world/ogene-villa">
+          <Link className="btn grow" to={`/world/${homeLocation}`}>
             Go home
           </Link>
           <Link className="btn grow" to="/life">
