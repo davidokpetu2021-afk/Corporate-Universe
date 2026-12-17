@@ -64,6 +64,14 @@ import {
   familyRegisterBirth,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
+import {
+  adminLogin,
+  adminLogout,
+  adminPlayers,
+  adminStatus,
+  requireAdmin,
+  setupAdminPassword,
+} from "./admin.ts";
 import { RuleError } from "./hooks.ts";
 import { one, run } from "./domain.ts";
 import {
@@ -124,6 +132,28 @@ const asyncRoute =
 const PORT = Number(process.env.PORT ?? 3010);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true }));
+
+// ---- Admin page: double tap the header, set a password, read player summaries.
+app.get("/api/admin/status", (_req, res) => {
+  res.json(adminStatus());
+});
+
+app.post("/api/admin/setup", (req, res) => {
+  res.status(201).json(setupAdminPassword(req.body?.password));
+});
+
+app.post("/api/admin/login", (req, res) => {
+  res.json(adminLogin(req.body?.password));
+});
+
+app.post("/api/admin/logout", (req, res) => {
+  res.json(adminLogout(req.body?.token));
+});
+
+app.get("/api/admin/players", (req, res) => {
+  requireAdmin(req.headers.authorization);
+  res.json(adminPlayers());
+});
 
 app.get("/api/config", (_req, res) => {
   res.json({

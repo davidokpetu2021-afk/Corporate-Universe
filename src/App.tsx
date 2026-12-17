@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import Onboarding from "./screens/Onboarding";
 import HomeScreen from "./screens/HomeScreen";
@@ -16,10 +16,16 @@ import ProfileScreen from "./screens/ProfileScreen";
 import LifeScreen from "./screens/LifeScreen";
 import AboutScreen from "./screens/AboutScreen";
 import PhoneScreen from "./screens/phone/PhoneScreen";
+import AdminScreen from "./screens/AdminScreen";
 import { GameProvider, useGame } from "./state/GameContext";
 
 function Root() {
   const { state, loading, config, error } = useGame();
+  const location = useLocation();
+
+  // The admin page is hidden behind a double tap on the header. It also works
+  // from a direct link without a player character on this device.
+  if (location.pathname === "/admin") return <AdminScreen />;
 
   if (loading) {
     return (

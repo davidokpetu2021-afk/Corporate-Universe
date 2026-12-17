@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { clock, gameDay, relativeTime, shortDate } from "../lib/format";
@@ -18,8 +18,21 @@ const NAV = [
 export default function Layout() {
   const { state, liveNow, error, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
+  const lastTapRef = useRef(0);
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Double tap (or double click) the sticky header to open the private admin page.
+  const onHeaderTap = (event: PointerEvent<HTMLElement>) => {
+    if ((event.target as HTMLElement).closest("button, a")) return;
+    const now = Date.now();
+    if (now - lastTapRef.current < 500) {
+      lastTapRef.current = 0;
+      navigate("/admin");
+    } else {
+      lastTapRef.current = now;
+    }
+  };
 
   if (!state) return null;
   const unread = state.notifications.filter((n) => !n.read).length;
@@ -38,7 +51,7 @@ export default function Layout() {
   return (
     <div className={`app-shell ${phoneRoute ? "phone-shell" : ""}`.trim()}>
       <NotificationBanner />
-      <header className="topbar">
+      <header className="topbar" onPointerUp={onHeaderTap} onDoubleClick={() => navigate("/admin")}>
         <div className="brand">
           <span className="brand-mark">CUNIVERSE 2</span>
           <span className="brand-sub">

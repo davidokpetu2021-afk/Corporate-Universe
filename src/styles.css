@@ -3714,3 +3714,87 @@ svg {
   line-height: 1.35;
 }
 
+/* ---------- admin page ---------- */
+
+.app-shell.admin-shell {
+  max-width: 760px;
+  padding-bottom: 28px;
+}
+
+@media (min-width: 900px) {
+  .app-shell.admin-shell {
+    max-width: 760px;
+  }
+}
+
+.admin-page {
+  gap: 14px;
+}
+
+.admin-form {
+  gap: 12px;
+}
+
+.admin-tools {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.admin-player {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-player-head {
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.admin-player-name {
+  font-size: 16px;
+}
+
+.admin-facts {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin: 0;
+}
+
+@media (min-width: 620px) {
+  .admin-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.admin-facts > div {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.admin-facts dt {
+  color: var(--muted);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-top: 2px;
+}
+
+.admin-facts dd {
+  margin: 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.admin-note {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+

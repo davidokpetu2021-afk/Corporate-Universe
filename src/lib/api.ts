@@ -19,12 +19,14 @@ export function resetPlayerKey(): string {
 
 export class ApiError extends Error {}
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   let response: Response;
+  const headers: Record<string, string> = { ...(extraHeaders ?? {}) };
+  if (body) headers["Content-Type"] = "application/json";
   try {
     response = await fetch(path, {
       method: body ? "POST" : "GET",
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: Object.keys(headers).length ? headers : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -36,8 +38,75 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+const ADMIN_TOKEN_STORAGE = "cuniverse.admin-token";
+
+export function getAdminToken(): string {
+  try {
+    return localStorage.getItem(ADMIN_TOKEN_STORAGE) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setAdminToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(ADMIN_TOKEN_STORAGE, token);
+    else localStorage.removeItem(ADMIN_TOKEN_STORAGE);
+  } catch {
+    // The page still works for this visit if storage is blocked.
+  }
+}
+
+export interface AdminPlayerSummary {
+  id: string;
+  displayName: string;
+  createdAt: string;
+  game: { now: string | null; day: number; objective: string; lastSeenAt: string | null } | null;
+  character: {
+    name: string;
+    age: number;
+    background: string;
+    personality: string;
+    startPath: string;
+    xp: number;
+    energy: number;
+    food: number;
+    hydration: number;
+    status: string;
+    locationId: string;
+    locationName: string;
+  } | null;
+  home: {
+    label: string;
+    locationId: string;
+    locationName: string;
+    kind: string;
+    tenancy: string | null;
+    monthlyRent: number;
+    householdSize: number;
+  } | null;
+  job: { role: string; company: string | null; department: string; salary: number; status: string } | null;
+  accounts: { count: number; wallet: number; totalBalance: number };
+  companies: { id: string; name: string; industry: string; status: string; valuation: number; cash: number }[];
+  assets: { count: number; value: number };
+  loans: { active: number; outstanding: number };
+  activity: { unreadNotifications: number; contacts: number; messages: number };
+}
+
+export interface AdminPlayersResponse {
+  generatedAt: string;
+  totalPlayers: number;
+  players: AdminPlayerSummary[];
+}
+
 export const api = {
   config: () => request<GameConfig>("/api/config"),
+  adminStatus: () => request<{ hasPassword: boolean }>("/api/admin/status"),
+  adminSetup: (password: string) => request<{ token: string }>("/api/admin/setup", { password }),
+  adminLogin: (password: string) => request<{ token: string }>("/api/admin/login", { password }),
+  adminLogout: (token: string) => request<{ ok: boolean }>("/api/admin/logout", { token }),
+  adminPlayers: (token: string) =>
+    request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),
   loadState: () => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(getPlayerKey())}`),
   createCharacter: (input: Record<string, unknown>) =>
     request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
