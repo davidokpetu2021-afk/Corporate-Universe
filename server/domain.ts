@@ -6083,6 +6083,15 @@ export function dialogueContext(
       role: (employment?.role as string) ?? null,
       company: (employment?.company_name as string) ?? null,
       date: now.slice(0, 10),
+      // Bars show on the face and body in person only. Phone talks do not sense them.
+      vitals:
+        channelKey === "face_to_face"
+          ? {
+              energy: Math.round(Math.max(0, Math.min(100, Number(character.energy ?? 100)))),
+              food: Math.round(Math.max(0, Math.min(100, Number(character.food ?? 100)))),
+              water: Math.round(Math.max(0, Math.min(100, Number(character.hydration ?? 100)))),
+            }
+          : null,
     },
     relationship: {
       trust: Number(relationship.trust),

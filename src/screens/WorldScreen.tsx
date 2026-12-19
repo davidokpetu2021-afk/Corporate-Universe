@@ -23,6 +23,27 @@ const MAP: { id: string; label: string; color: string }[][] = [
   ],
 ];
 
+// Preset searches only. Each one traces a key facility to the building that holds it.
+const FACILITY_PRESETS = [
+  { id: "gym", label: "Gym" },
+  { id: "church", label: "Church" },
+  { id: "mosque", label: "Mosque" },
+  { id: "school", label: "School" },
+  { id: "office", label: "Office" },
+  { id: "hospital", label: "Hospital" },
+  { id: "hotel", label: "Hotel" },
+  { id: "restaurant", label: "Restaurant" },
+] as const;
+
+type FacilityPresetId = (typeof FACILITY_PRESETS)[number]["id"];
+
+interface FacilityHit {
+  key: string;
+  name: string;
+  locationId: string;
+  detail?: string;
+}
+
 export default function WorldScreen() {
   const state = useGameState();
   const { config } = useGame();
@@ -36,6 +57,8 @@ export default function WorldScreen() {
     currentPlace?.districtId ?? "cbd",
   );
   const [openCommunity, setOpenCommunity] = useState<string | null>(currentPlace?.communityId ?? null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [preset, setPreset] = useState<FacilityPresetId | null>(null);
 
   const isOpen = (id: string) => isOpenNow(config?.locationHours?.[id], now, holidays);
   const currentName = currentPlace?.name ?? "Home";
@@ -56,6 +79,62 @@ export default function WorldScreen() {
   const placesIn = (communityId: string) => locations.filter((l) => l.communityId === communityId);
   const openPlaces = districtCommunities.flatMap((c) => placesIn(c.id)).filter((l) => isOpen(l.id));
 
+  const districtName = (id: string | null | undefined) => MAP.flat().find((d) => d.id === id)?.label ?? "";
+  const searchHits = (id: FacilityPresetId): FacilityHit[] => {
+    switch (id) {
+      case "gym":
+        return (state.gym?.gyms ?? []).map((g) => ({
+          key: g.id,
+          name: g.name,
+          locationId: g.locationId,
+          detail: g.address,
+        }));
+      case "church":
+      case "mosque":
+        return (config?.religiousInstitutions ?? [])
+          .filter((r) => r.type === id)
+          .map((r) => ({
+            key: r.id,
+            name: r.name,
+            locationId: r.locationId,
+            detail: id === "church" ? "Church" : "Mosque",
+          }));
+      case "school":
+        return (config?.schools ?? []).map((s) => ({
+          key: s.id,
+          name: s.name,
+          locationId: s.locationId,
+          detail: `${s.level} · ${s.type}`,
+        }));
+      case "office":
+        return (config?.corporateLocations ?? []).map((c) => ({
+          key: c.id,
+          name: c.name,
+          locationId: c.locationId,
+          detail: c.type.replace(/_/g, " "),
+        }));
+      case "hospital":
+        return (config?.healthFacilities ?? []).map((h) => ({
+          key: h.id,
+          name: h.name,
+          locationId: h.locationId,
+          detail: h.type.replace(/_/g, " "),
+        }));
+      case "hotel":
+        return locations
+          .filter((l) => l.actions.some((a) => a.id === "stay"))
+          .map((l) => ({ key: l.id, name: l.name, locationId: l.id, detail: "Hotel" }));
+      case "restaurant":
+        return (config?.businesses ?? [])
+          .filter((b) => b.type === "restaurant")
+          .map((b) => ({ key: b.id, name: b.name, locationId: b.centreId, detail: "Restaurant" }));
+      default:
+        return [];
+    }
+  };
+  const hits = preset ? searchHits(preset) : [];
+  const presetLabel = FACILITY_PRESETS.find((p) => p.id === preset)?.label ?? "Facility";
+
   return (
     <div className="page">
       <PageHead title="Lekota" />
@@ -73,8 +152,93 @@ export default function WorldScreen() {
       <div className="city-map">
         <div className="map-top">
           <span className="map-title">Lekota city plan</span>
-          <span className="map-scale">N ↑ · 0 — 5 km</span>
+          <div className="map-top-tools">
+            <span className="map-scale">N ↑ · 0 — 5 km</span>
+            <button
+              type="button"
+              className={`map-search-btn ${searchOpen ? "active" : ""}`}
+              aria-expanded={searchOpen}
+              aria-controls="world-facility-search"
+              onClick={() => setSearchOpen((open) => !open)}
+            >
+              <svg viewBox="0 0 20 20" width="13" height="13" aria-hidden="true">
+                <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                <path d="M13 13l4 4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+              </svg>
+              Search
+            </button>
+          </div>
         </div>
+        {searchOpen ? (
+          <div id="world-facility-search" className="map-search-panel">
+            <span className="small muted">Find a key facility. Pick a preset.</span>
+            <div className="chips" role="group" aria-label="Facility filters">
+              {FACILITY_PRESETS.map((p) => {
+                const active = preset === p.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`chip ${active ? "selected" : ""}`.trim()}
+                    aria-pressed={active}
+                    onClick={() => setPreset(active ? null : p.id)}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+            {preset ? (
+              <div className="col" style={{ gap: 6 }}>
+                <span className="small muted">
+                  {presetLabel} · {hits.length} found
+                </span>
+                <div className="list">
+                  {hits.map((hit) => {
+                    const loc = locations.find((l) => l.id === hit.locationId);
+                    const open = loc ? isOpen(loc.id) : false;
+                    const community = loc?.communityId
+                      ? communities.find((c) => c.id === loc.communityId)?.name ?? ""
+                      : "";
+                    const area = loc
+                      ? [loc.name !== hit.name ? loc.name : null, community, districtName(loc.districtId)]
+                          .filter(Boolean)
+                          .join(" · ")
+                      : "Not on the city map";
+                    const detail = [hit.detail, area].filter(Boolean).join(" · ");
+                    const body = (
+                      <>
+                        <div className="grow col" style={{ gap: 2 }}>
+                          <span style={{ fontWeight: 600, fontSize: 13.5 }}>{hit.name}</span>
+                          <span className="small muted">{detail}</span>
+                        </div>
+                        {!loc ? (
+                          <span className="pill">Not found</span>
+                        ) : loc.id === current ? (
+                          <span className="pill accent">You are here</span>
+                        ) : open ? (
+                          <span className="pill good">Open</span>
+                        ) : (
+                          <span className="pill">Closed</span>
+                        )}
+                      </>
+                    );
+                    return loc && open ? (
+                      <Link key={hit.key} to={`/world/${loc.id}`} className="list-item">
+                        {body}
+                      </Link>
+                    ) : (
+                      <div key={hit.key} className="list-item closed-card" aria-disabled="true">
+                        {body}
+                      </div>
+                    );
+                  })}
+                  {hits.length === 0 ? <p className="card-text">No facility in this preset yet.</p> : null}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <div className="map-canvas">
           <div className="map-grid">
             {MAP.map((row, i) => (

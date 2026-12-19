@@ -20,6 +20,8 @@ export interface AiContext {
     role: string | null;
     company: string | null;
     date: string;
+    /** Player bars that can be seen in person only. Phone talks leave this null. */
+    vitals?: { energy: number; food: number; water: number } | null;
   };
   relationship: { trust: number; respect: number; loyalty: number; rivalry: number };
   // How this NPC knows the player: friend, partner, spouse or colleague.
@@ -207,6 +209,22 @@ function momentPrompt(ctx: AiContext): string {
   ].join(" ");
 }
 
+function lookCues(vitals: { energy: number; food: number; water: number }): string {
+  const cue = (value: number, low: string, mid: string) => (value <= 20 ? low : value < 50 ? mid : null);
+  const cues = [
+    cue(vitals.energy, "exhausted", "tired"),
+    cue(vitals.food, "very hungry", "hungry"),
+    cue(vitals.water, "very thirsty", "thirsty"),
+  ].filter(Boolean);
+  return cues.length ? cues.join(", ") : "rested, fed and hydrated";
+}
+
+function vitalsPrompt(ctx: AiContext): string {
+  const vitals = ctx.channel === "face_to_face" ? ctx.player.vitals : null;
+  if (!vitals) return "";
+  return `You are face to face with the player and can see their face and body. Player bars right now: energy ${vitals.energy}/100, food ${vitals.food}/100, water ${vitals.water}/100 (0 is empty, 100 is full). They look ${lookCues(vitals)}. You may notice this in your own words if it fits what they say or how they look. Do not list the bars like a report.`;
+}
+
 function systemPrompt(ctx: AiContext): string {
   return [
     "You play one person in THE CORPORATE UNIVERSE, a fictional corporate-life simulation set in the fictional city of Lekota, Aderia.",
@@ -219,6 +237,7 @@ function systemPrompt(ctx: AiContext): string {
     `You know only this scope: ${ctx.npc.knowledge}`,
     "If a topic is outside that scope, say you do not know or change the subject. Do not invent company figures, approvals, balances or private facts.",
     `The player is ${ctx.player.name}${ctx.player.role ? `, ${ctx.player.role}` : ""}${ctx.player.company ? ` at ${ctx.player.company}` : ""}. Game date: ${ctx.player.date}.`,
+    vitalsPrompt(ctx),
     `Relationship with the player: trust ${ctx.relationship.trust}, respect ${ctx.relationship.respect}, loyalty ${ctx.relationship.loyalty}, rivalry ${ctx.relationship.rivalry}. This colours your tone but does not make you dishonest.`,
     tiePrompt(ctx),
     momentPrompt(ctx),
