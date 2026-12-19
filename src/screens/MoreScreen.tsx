@@ -15,10 +15,10 @@ export default function MoreScreen() {
   const unread = state.notifications.filter((n) => !n.read).length;
   const links = [
     { to: "/life", title: "Life", meta: "Family, home, gym, hospital" },
-    { to: "/people", title: "People", meta: `${state.relationships.length} contacts` },
-    { to: "/finance", title: "Finance", meta: `${state.accounts.length} accounts` },
+    { to: "/people", title: "People", meta: `${state.relationships.length} contact${state.relationships.length === 1 ? "" : "s"}` },
+    { to: "/finance", title: "Finance", meta: `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"}` },
     { to: "/business", title: "Business", meta: owned?.name ?? "Start a business" },
-    { to: "/phone/boardportal", title: "BOARDROOM", meta: "Board meetings and papers" },
+    { to: "/phone/boardportal", title: "Boardroom", meta: "Board meetings and papers" },
     { to: "/phone/dealroom", title: "DealRoom", meta: "Business contracts" },
     { to: "/phone/mail", title: "Corporate Mail", meta: "Official notices and letters" },
     { to: "/notifications", title: "Notifications", meta: `${unread} unread` },

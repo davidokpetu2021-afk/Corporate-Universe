@@ -26,7 +26,7 @@ export const PHONE_APPS: PhoneApp[] = [
   { id: "calendar", name: "Calendar", glyph: "🗓️", status: "live", color: "#C4A66A", dock: true },
   { id: "contacts", name: "Contacts", glyph: "📇", status: "live", color: "#6D9FD6", dock: true },
   { id: "training", name: "Training", glyph: "🎓", status: "live", color: "#6D9FD6" },
-  { id: "boardportal", name: "BOARDROOM", glyph: "🗂️", status: "live", color: "#C4A66A" },
+  { id: "boardportal", name: "Boardroom", glyph: "🗂️", status: "live", color: "#C4A66A" },
   { id: "dealroom", name: "DealRoom", glyph: "🤝", status: "live", color: "#20A477" },
 ];
 

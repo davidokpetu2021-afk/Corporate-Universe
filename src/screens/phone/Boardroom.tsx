@@ -36,7 +36,7 @@ function MeetingCard({
   const start = `${shortDate(meeting.start_time)} ${clock(meeting.start_time)}`;
   return (
     <Card className={open ? "accent" : ""}>
-      <div className="row between">
+      <div className="row between" style={{ flexWrap: "wrap", gap: "4px 10px" }}>
         <span style={{ fontWeight: 650, fontSize: 13.5 }}>{meeting.title}</span>
         <span className="pill">{meeting.type_label}</span>
       </div>
@@ -358,15 +358,15 @@ export function BoardroomApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const [showSchedule, setShowSchedule] = useState(false);
 
-  if (!board) return <Empty>BOARDROOM is loading.</Empty>;
+  if (!board) return <Empty>Boardroom is loading.</Empty>;
   if (!board.available) {
     return (
       <div className="col" style={{ gap: 10 }}>
-        <Empty>{board.reason ?? "BOARDROOM is not open to you."}</Empty>
+        <Empty>{board.reason ?? "Boardroom is not open to you."}</Empty>
         <Card>
           <span className="section-label">Access</span>
           <span className="small muted">
-            BOARDROOM is for company owners and invited employees. You cannot enter a meeting just because it exists.
+            Boardroom is for company owners and invited employees. You cannot enter a meeting just because it exists.
           </span>
         </Card>
       </div>

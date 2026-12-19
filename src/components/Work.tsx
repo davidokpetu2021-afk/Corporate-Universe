@@ -189,7 +189,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                     ))}
                   </div>
                 ) : null}
-                <div className="row between small">
+                <div className="row between small task-meta">
                   <span className="muted">
                     {task.department} · start {shortDate(task.created_at)} {clock(task.created_at)} · ~{task.estimate_minutes} min · due {shortDate(task.due_at)}
                   </span>

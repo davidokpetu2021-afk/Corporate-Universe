@@ -14,6 +14,13 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 // Eat and Sleep card loading animations run for five real seconds in the UI.
 const ACTION_ANIM_MS = 5000;
 
+/** Turn a data value such as "general_hospital" into "General Hospital". */
+const prettyType = (value: string) =>
+  String(value ?? "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+const countText = (value: number) => Number(value ?? 0).toLocaleString("en-NG");
+
 /** Food and sleep actions that only appear inside the right building. */
 function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (line: string) => void }) {
   const { sleep, busy, refresh } = useGame();
@@ -616,7 +623,7 @@ export default function LocationScreen() {
           <span className="section-label">School</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{school.name}</span>
-            <span className="small muted">{school.level} · {school.type} · capacity {school.capacity}</span>
+            <span className="small muted">{prettyType(school.level)} · {prettyType(school.type)} · capacity {countText(school.capacity)}</span>
             <span className="small muted">Hours {school.openingHours}–{school.closingHours} · fee ₦{school.fee.toLocaleString()}</span>
             <span className="small muted">Facilities: {school.facilities.join(", ")}</span>
           </div>
@@ -628,7 +635,7 @@ export default function LocationScreen() {
           <span className="section-label">Health facility</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{health.name}</span>
-            <span className="small muted">{health.type.replace("_", " ")} · {health.emergency ? "emergency dept open 24/7" : "outpatient"}</span>
+            <span className="small muted">{prettyType(health.type)} · {health.emergency ? "emergency dept open 24/7" : "outpatient"}</span>
             <span className="small muted">Hours {health.openingHours}–{health.closingHours} · fee ₦{health.fee.toLocaleString()}</span>
             <span className="small muted">Services: {health.services.join(", ")}</span>
           </div>
@@ -650,7 +657,7 @@ export default function LocationScreen() {
           <span className="section-label">Religious institution</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{religious.name}</span>
-            <span className="small muted">{religious.faith} · {religious.type} · {religious.size} · capacity {religious.capacity}</span>
+            <span className="small muted">{prettyType(religious.faith)} · {prettyType(religious.type)} · {religious.size} · capacity {countText(religious.capacity)}</span>
             <span className="small muted">Hours {religious.openingHours}–{religious.closingHours}</span>
             <span className="small muted">Facilities: {religious.facilities.join(", ")}</span>
           </div>
@@ -662,7 +669,7 @@ export default function LocationScreen() {
           <span className="section-label">Sports facility</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{sport.name}</span>
-            <span className="small muted">{sport.type.replace("_", " ")} · capacity {sport.capacity}</span>
+            <span className="small muted">{prettyType(sport.type)} · capacity {countText(sport.capacity)}</span>
             <span className="small muted">Hours {sport.openingHours}–{sport.closingHours} · fee ₦{sport.fee.toLocaleString()}</span>
             <span className="small muted">Facilities: {sport.facilities.join(", ")}</span>
           </div>
@@ -674,7 +681,7 @@ export default function LocationScreen() {
           <span className="section-label">Civic institution</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{civic.name}</span>
-            <span className="small muted">{civic.type.replace("_", " ")} · {civic.emergency ? "24/7 emergency" : "office hours"}</span>
+            <span className="small muted">{prettyType(civic.type)} · {civic.emergency ? "24/7 emergency" : "office hours"}</span>
             <span className="small muted">Hours {civic.openingHours}–{civic.closingHours}</span>
             <span className="small muted">Services: {civic.services.join(", ")}</span>
           </div>
@@ -686,7 +693,7 @@ export default function LocationScreen() {
           <span className="section-label">Corporate location</span>
           <div className="col" style={{ gap: 4 }}>
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{corporate.name}</span>
-            <span className="small muted">{corporate.type.replace("_", " ")} · capacity {corporate.capacity}</span>
+            <span className="small muted">{prettyType(corporate.type)} · capacity {countText(corporate.capacity)}</span>
             <span className="small muted">Hours {corporate.openingHours}–{corporate.closingHours}</span>
             <span className="small muted">Facilities: {corporate.facilities.join(", ")}</span>
           </div>

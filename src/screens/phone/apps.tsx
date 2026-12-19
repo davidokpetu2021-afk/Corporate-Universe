@@ -734,10 +734,9 @@ export function BankApp() {
         <Card key={a.id}>
           <span className="small muted">{a.label}</span>
           <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{naira(a.balance)}</span>
-          <div className="row between small">
-            <span className="muted">{a.kind === "personal" ? "Personal" : "Company"} account</span>
-            <span>Credit limit {naira(a.credit_limit)}</span>
-          </div>
+          <span className="small muted">
+            {a.kind === "personal" ? "Personal" : "Company"} account · Credit limit {naira(a.credit_limit)}
+          </span>
           <span className="small mono" style={{ color: "var(--muted-2)" }}>
             Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
           </span>
@@ -941,8 +940,12 @@ export function PropertyApp() {
           <span className="mono amount-neg">{naira(state.netWorth?.debts ?? 0)}</span>
         </div>
         <div className="row between small">
-          <span className="muted">Personal balance · monthly net after upkeep</span>
-          <span className="mono">{naira(personal?.balance ?? 0)} · {naira(monthlyNet)}</span>
+          <span className="muted">Personal balance</span>
+          <span className="mono">{naira(personal?.balance ?? 0)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Monthly net after upkeep</span>
+          <span className="mono">{naira(monthlyNet)}</span>
         </div>
       </Card>
 
@@ -1110,7 +1113,10 @@ export function MyBusinessApp() {
   if (!owned) {
     return (
       <div className="col" style={{ gap: 10 }}>
-        <Empty>No company on file.</Empty>
+        <Empty>No company on file yet. Register a business in the Business tab.</Empty>
+        <Link className="btn btn-sm btn-accent" to="/business">
+          Open Business
+        </Link>
       </div>
     );
   }
@@ -1698,7 +1704,10 @@ export function BusinessApp() {
   if (!owned) {
     return (
       <div className="col" style={{ gap: 10 }}>
-        <Empty>No company on file.</Empty>
+        <Empty>No company on file yet. Register a business in the Business tab.</Empty>
+        <Link className="btn btn-sm btn-accent" to="/business">
+          Open Business
+        </Link>
       </div>
     );
   }

@@ -414,7 +414,7 @@ export default function BusinessScreen() {
                     Board approvals change the budget, hiring, projects and payroll of this business.
                   </span>
                   <Link className="btn btn-sm btn-accent" to="/phone/boardportal" style={{ marginTop: 8 }}>
-                    Open BOARDROOM
+                    Open Boardroom
                   </Link>
                 </Card>
               ) : (
