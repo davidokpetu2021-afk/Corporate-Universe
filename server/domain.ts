@@ -945,6 +945,7 @@ export function tickPlayerTime(playerId: string): void {
   const realElapsed = Date.now() - lastSeen;
   if (realElapsed <= 0) {
     run("UPDATE saves SET day = ?, last_seen_at = ? WHERE player_id = ?", dayOf(String(save.now)), nowIso(), playerId);
+    refreshMonthlyPerformance(playerId, undefined, String(save.now));
     return;
   }
   // Run the clock at the set rate for the whole absence. The ceiling only
@@ -1003,6 +1004,7 @@ export function tickPlayerTime(playerId: string): void {
 
   // Energy and food move with the same clock.
   drainEnergy(playerId, oldNowMs, newNowMs);
+  refreshMonthlyPerformance(playerId, undefined, finalIso);
   });
   collapseFromExhaustion(playerId, String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso()));
   // NPC-initiated messages (fire and forget; only close/familiar contacts).
@@ -1385,7 +1387,8 @@ export function requestPerformanceReview(playerId: string): { message: string; s
   const failed = tasks.filter((t) => t.status === "failed" || t.status === "missed").length;
   const open = tasks.filter((t) => t.status === "open").length;
   const avgScore = tasks.filter((t) => t.score !== null).reduce((s, t) => s + Number(t.score), 0) / Math.max(1, tasks.filter((t) => t.score !== null).length);
-  const performance = clamp(Number(employment.performance ?? 50));
+  const performance = monthlyPerformanceFor(playerId, employment, now);
+  run("UPDATE employments SET performance = ? WHERE id = ?", performance, employment.id);
   const score = clamp(Math.round(performance * 0.6 + (done * 4) - (failed * 3) + (Number.isFinite(avgScore) ? avgScore * 0.2 : 0)));
   const outcome = score >= 75 ? "exceeds_expectations" : score >= 50 ? "meets_expectations" : "needs_improvement";
   const note = `Review for ${employment.role} at ${employment.company_name}. Tasks done ${done}, failed ${failed}, open ${open}. Average task score ${Number.isFinite(avgScore) ? Math.round(avgScore) : 0}. Performance index ${performance}.`;
@@ -1401,12 +1404,7 @@ export function requestPerformanceReview(playerId: string): { message: string; s
     note,
     now,
   );
-  run(
-    "UPDATE employments SET performance = ?, last_review_at = ? WHERE id = ?",
-    score,
-    now,
-    employment.id,
-  );
+  run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
   const eventId = recordEvent(playerId, "work.review", { reviewId, score, outcome }, "player_action");
   run(
     `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
@@ -2070,8 +2068,8 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   // Starting path consequences.
   if (path.id === "employed") {
     run(
-      `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status)
-       VALUES (?, 'co-meridian', ?, 'player', 'Junior Officer', 'Corporate Banking', 320000, ?, 'probation')`,
+      `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status, performance)
+       VALUES (?, 'co-meridian', ?, 'player', 'Junior Officer', 'Corporate Banking', 320000, ?, 'probation', 0)`,
       randomUUID(),
       playerId,
       startTime,
@@ -3012,12 +3010,26 @@ export function getState(playerId: string) {
     balance: ledgerBalance(playerId, a.id as string),
     account_number: (a.account_number as string) ?? accountNumberFor(a.id as string),
   }));
-  const employment = one(
-    `SELECT e.*, c.name AS company_name, c.industry, c.reputation AS company_reputation, c.headquarters AS company_location
-     FROM employments e JOIN companies c ON c.id = e.company_id
-     WHERE e.person_id = ? AND e.person_kind = 'player' ORDER BY e.start_date DESC LIMIT 1`,
-    playerId,
-  );
+  const employment = (() => {
+    const row = one(
+      `SELECT e.*, c.name AS company_name, c.industry, c.reputation AS company_reputation, c.headquarters AS company_location
+       FROM employments e JOIN companies c ON c.id = e.company_id
+       WHERE e.person_id = ? AND e.person_kind = 'player' ORDER BY e.start_date DESC LIMIT 1`,
+      playerId,
+    );
+    if (!row) return undefined;
+    const active = String(row.status ?? "") === "active" || String(row.status ?? "") === "probation";
+    if (active) {
+      // The month bar is always read from this month's tasks.
+      const performance = monthlyPerformanceFor(playerId, row, String(save.now));
+      if (Number(row.performance) !== performance) {
+        run("UPDATE employments SET performance = ? WHERE id = ?", performance, row.id);
+        row.performance = performance;
+      }
+    }
+    const ladder = promotionLadderFor(row.company_id, row.department);
+    return { ...row, career_ladder: ladder, career_rung: ladderIndexFor(ladder, String(row.role ?? "")) };
+  })();
   // Only companies this player founded or works for.
   const companies = many(
     `SELECT * FROM companies WHERE id IN (
@@ -3579,6 +3591,45 @@ function activeEmployment(playerId: string): Row | undefined {
   );
 }
 
+/**
+ * The month performance bar is the average mark of the tasks closed in the
+ * current calendar month. A done task adds its score; a failed, rejected or
+ * missed task adds 0. With no closed tasks this month the bar is 0, so every
+ * player starts each month from 0. A perfect 100 needs every task at 100/100.
+ */
+function monthlyPerformanceFor(playerId: string, employment: Row, now: string): number {
+  const month = String(now ?? "").slice(0, 7);
+  if (!month) return 0;
+  const rows = many(
+    `SELECT status, score, completed_at, due_at, created_at FROM work_tasks
+     WHERE player_id = ? AND employment_id = ? AND status IN ('done','failed','rejected','missed')`,
+    playerId,
+    employment.id,
+  );
+  let count = 0;
+  let sum = 0;
+  for (const task of rows) {
+    const closedAt = String(task.completed_at ?? task.due_at ?? task.created_at ?? "");
+    if (closedAt.slice(0, 7) !== month) continue;
+    count += 1;
+    if (String(task.status) === "done") sum += clamp(Number(task.score ?? 0));
+  }
+  if (count === 0) return 0;
+  return clamp(Math.round(sum / count));
+}
+
+/** Write the current month's bar back to the employment row. */
+function refreshMonthlyPerformance(playerId: string, employmentId?: string, now?: string): void {
+  const employment = employmentId
+    ? one("SELECT * FROM employments WHERE id = ?", employmentId)
+    : activeEmployment(playerId);
+  if (!employment) return;
+  const nowText = now ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? "");
+  if (!nowText) return;
+  const performance = monthlyPerformanceFor(playerId, employment, nowText);
+  run("UPDATE employments SET performance = ? WHERE id = ?", performance, employment.id);
+}
+
 /** Apply a salary fine. percent is a percent of monthly salary (e.g. 0.5 = 0.5%). */
 function applySalaryFine(playerId: string, percent: number, reason: string, when: string) {
   const employment = activeEmployment(playerId);
@@ -3683,18 +3734,9 @@ function markMissedTasks(playerId: string, now: string) {
     now,
   );
   if (overdue.length === 0) return;
-  // One long time jump must not wipe out a career. The loss is capped per call.
-  const employment = activeEmployment(playerId);
-  if (employment) {
-    run(
-      "UPDATE employments SET performance = ? WHERE id = ?",
-      clamp(Number(employment.performance) - Math.min(9, overdue.length * 3)),
-      employment.id,
-    );
-  }
   for (const task of overdue) {
     applySalaryFine(playerId, 0.2, `Task missed - ${task.title}`, now);
-    run("UPDATE work_tasks SET status = 'missed' WHERE id = ?", task.id);
+    run("UPDATE work_tasks SET status = 'missed', completed_at = ? WHERE id = ?", now, task.id);
     const eventId = recordEvent(
       playerId,
       "work.task_missed",
@@ -3710,6 +3752,8 @@ function markMissedTasks(playerId: string, now: string) {
       { sender: "Your manager", action: "/career", priority: "high" },
     );
   }
+  // A missed task adds a zero to the month average, so the bar moves down.
+  refreshMonthlyPerformance(playerId, undefined, now);
 }
 
 const APPROACH: Record<string, { label: string; attributes: AttributeKey[]; quality: number }> = {
@@ -3811,10 +3855,11 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
   // Work also shapes the underlying attributes, a little at a time.
   applyWorkAttributeGain(playerId, skillKey, approachKey, success, score);
-  const stamp = nowIso();
   const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
   const breakdown = JSON.stringify(factors);
   const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
+  // The task closes at game time, after its work minutes, not at real time.
+  const stamp = addMinutes(nowText, taskMinutes);
 
   const advanceTaskClock = () => {
     const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
@@ -3880,10 +3925,8 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
         }
       }
     }
-    const performanceDelta = ok ? (score >= 80 ? 7 : 4) : -3;
     run(
-      "UPDATE employments SET performance = ?, promotion_points = promotion_points + ?, last_review_at = COALESCE(last_review_at, start_date) WHERE id = ?",
-      clamp(Number(employment.performance) + performanceDelta - (late ? 2 : 0)),
+      "UPDATE employments SET promotion_points = promotion_points + ?, last_review_at = COALESCE(last_review_at, start_date) WHERE id = ?",
       ok ? (score >= 85 ? 3 : 2) : 0,
       employment.id,
     );
@@ -3899,6 +3942,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
       `${decidedBy ? `${decidedBy}: ` : ""}${ok ? "approved" : "needs another pass"}`,
       task.id,
     );
+    refreshMonthlyPerformance(playerId, String(employment.id), stamp);
     const note = ok
       ? `${task.title} delivered. ${approach.label}. Score ${Math.round(score)}. ${skillNote}${bonus ? `. Spot bonus ₦${bonus.toLocaleString("en-NG")}` : ""}${decidedBy ? `. Signed off by ${decidedBy}` : ""}.`
       : `${task.title} fell short. Score ${Math.round(score)}. The work needs another pass. ${skillNote}.`;
@@ -4036,10 +4080,8 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
     const decidedAt = String(task.decision_at ?? now);
 
     if (outcome === "approved") {
-      const performanceDelta = score >= 80 ? 7 : 4;
       run(
-        "UPDATE employments SET performance = ?, promotion_points = promotion_points + ? WHERE id = ?",
-        clamp(Number(employment.performance) + performanceDelta),
+        "UPDATE employments SET promotion_points = promotion_points + ? WHERE id = ?",
         score >= 85 ? 3 : 2,
         employment.id,
       );
@@ -4071,6 +4113,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `${who} approved the work.${bonus ? ` Spot bonus ₦${bonus.toLocaleString("en-NG")}.` : ""}`,
         task.id,
       );
+      refreshMonthlyPerformance(playerId, String(employment.id), now);
       const eventId = recordEvent(
         playerId,
         "work.task_done",
@@ -4097,11 +4140,6 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
           : `${who} sent it back: fix it and submit again. This is attempt ${reworkCount + 2} of ${MAX_REWORK_ROUNDS + 1}.`,
         task.id,
       );
-      run(
-        "UPDATE employments SET performance = ? WHERE id = ?",
-        clamp(Number(employment.performance) - 1),
-        employment.id,
-      );
       const eventId = recordEvent(
         playerId,
         "work.task_rework",
@@ -4125,13 +4163,9 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `${who} rejected the work. It is on your record.`,
         task.id,
       );
+      refreshMonthlyPerformance(playerId, String(employment.id), now);
       const warnings = Number(employment.warnings ?? 0) + 1;
-      run(
-        "UPDATE employments SET performance = ?, warnings = ? WHERE id = ?",
-        clamp(Number(employment.performance) - (warnings >= 3 ? 7 : 3)),
-        warnings,
-        employment.id,
-      );
+      run("UPDATE employments SET warnings = ? WHERE id = ?", warnings, employment.id);
       applySalaryFine(playerId, 0.3, `Rejected work - ${task.title}`, decidedAt);
       run("UPDATE companies SET reputation = MAX(0, reputation - 1) WHERE id = ?", employment.company_id);
       const eventId = recordEvent(
@@ -4154,19 +4188,61 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
 
 
 
-function promotionLadderFor(department: string): string[] {
+// Every seeded business has its own leadership ladder. The entry role on the
+// ladder matches the role the business hires for.
+const COMPANY_LADDERS: Record<string, string[]> = {
+  "co-meridian": ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"],
+  "co-halcyon": ["Graduate Trainee", "Finance Analyst", "Senior Analyst", "Finance Manager", "Senior Finance Manager", "Head of Finance", "Finance Director", "CFO"],
+  "co-orbit": ["Product Analyst", "Senior Product Analyst", "Product Manager", "Senior Product Manager", "Head of Product", "Director of Technology", "CTO"],
+  "co-vantage": ["Operations Assistant", "Operations Officer", "Operations Supervisor", "Operations Manager", "Head of Operations", "Operations Director", "COO"],
+  "co-adunni": ["Retail Assistant", "Category Analyst", "Retail Category Manager", "Senior Category Manager", "Head of Commercial", "Commercial Director", "Chief Commercial Officer"],
+  "co-bastion": ["Site Assistant", "Site Supervisor", "Project Coordinator", "Project Manager", "Senior Project Manager", "Head of Projects", "Construction Director", "COO"],
+};
+
+// Fallback for a player-owned business or any other employer.
+function departmentLadder(department: unknown): string[] {
   const d = String(department || "").toLowerCase();
-  if (/bank|finance|credit|account|audit/.test(d))
+  if (/corporate banking/.test(d))
+    return ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
+  if (/finance|bank|credit|account|audit/.test(d))
     return ["Graduate Trainee", "Analyst", "Senior Analyst", "Finance Manager", "Head of Finance", "CFO"];
-  if (/tech|product|data|software|it/.test(d))
+  if (/tech|product|data|software|it\b/.test(d))
     return ["Graduate Trainee", "Junior Developer", "Developer", "Senior Developer", "Lead Engineer", "Engineering Manager", "Head of Engineering", "CTO"];
-  if (/operation|logistics|dispatch|warehouse/.test(d))
+  if (/operation|logistics|delivery|dispatch|warehouse/.test(d))
     return ["Trainee", "Operator", "Supervisor", "Operations Manager", "Head of Operations", "COO"];
   if (/commercial|retail|category|sales|market/.test(d))
     return ["Assistant", "Category Analyst", "Category Manager", "Head of Commercial", "Commercial Director"];
-  if (/corporate banking/.test(d))
-    return ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"];
   return ["Intern / Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director", "CEO"];
+}
+
+function promotionLadderFor(companyId: unknown, department: unknown): string[] {
+  return COMPANY_LADDERS[String(companyId ?? "")] ?? departmentLadder(department);
+}
+
+/** Find the rung for a role. An exact match wins, then the longest contained title. */
+function ladderIndexFor(ladder: string[], role: string): number {
+  const r = String(role ?? "").trim().toLowerCase();
+  if (!r) return -1;
+  const exact = ladder.findIndex((rung) => rung.toLowerCase() === r);
+  if (exact >= 0) return exact;
+  let best = -1;
+  let bestLen = 0;
+  ladder.forEach((rung, i) => {
+    const g = rung.toLowerCase();
+    if (r.includes(g) && g.length > bestLen) {
+      best = i;
+      bestLen = g.length;
+    }
+  });
+  if (best >= 0) return best;
+  ladder.forEach((rung, i) => {
+    const g = rung.toLowerCase();
+    if (g.includes(r) && r.length > bestLen) {
+      best = i;
+      bestLen = r.length;
+    }
+  });
+  return best;
 }
 
 function maybeRunReview(playerId: string, now: string) {
@@ -4177,7 +4253,8 @@ function maybeRunReview(playerId: string, now: string) {
 
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
   if (!character) return;
-  const performance = Number(employment.performance);
+  const performance = monthlyPerformanceFor(playerId, employment, now);
+  run("UPDATE employments SET performance = ? WHERE id = ?", performance, employment.id);
   const support = (Number(character.discipline) + Number(character.professionalism)) / 2;
   const score = clamp(performance * 0.7 + support * 0.3);
   const company = one("SELECT name FROM companies WHERE id = ?", employment.company_id);
@@ -4196,8 +4273,8 @@ function maybeRunReview(playerId: string, now: string) {
     note = `Probation review scored ${score}. Probation continues. Clear your open tasks before the next review.`;
     run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
   } else if (score >= 75) {
-    const PROMOTION_LADDER = promotionLadderFor(String(employment.department));
-    const currentIdx = PROMOTION_LADDER.findIndex((r) => r === String(employment.role) || String(employment.role).includes(r));
+    const PROMOTION_LADDER = promotionLadderFor(employment.company_id, employment.department);
+    const currentIdx = ladderIndexFor(PROMOTION_LADDER, String(employment.role));
     const nextRole = currentIdx >= 0 && currentIdx < PROMOTION_LADDER.length - 1 ? PROMOTION_LADDER[currentIdx + 1] : null;
     const promoted = Boolean(nextRole) && score >= 85 && performance >= 70;
     const newRole = promoted ? (nextRole as string) : String(employment.role);
@@ -4208,11 +4285,10 @@ function maybeRunReview(playerId: string, now: string) {
       ? `Review score ${score}. Promoted to ${newRole}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`
       : `Review score ${score}. Salary moved from ₦${Number(employment.salary).toLocaleString("en-NG")} to ₦${raised.toLocaleString("en-NG")}.`;
     run(
-      "UPDATE employments SET role = ?, salary = ?, status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
+      "UPDATE employments SET role = ?, salary = ?, status = 'active', last_review_at = ? WHERE id = ?",
       newRole,
       raised,
       now,
-      clamp(performance + (promoted ? 5 : 2)),
       employment.id,
     );
     if (promoted) {
@@ -4225,12 +4301,7 @@ function maybeRunReview(playerId: string, now: string) {
   } else {
     outcome = "warning";
     note = `Review score ${score}. Performance is below the line. One more weak period risks the role.`;
-    run(
-      "UPDATE employments SET status = 'active', last_review_at = ?, performance = ? WHERE id = ?",
-      now,
-      clamp(performance - 5),
-      employment.id,
-    );
+    run("UPDATE employments SET status = 'active', last_review_at = ? WHERE id = ?", now, employment.id);
   }
 
   run(
@@ -4891,6 +4962,7 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
   resolveCompanyProjects(playerId, now);
 
   run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
+  refreshMonthlyPerformance(playerId, undefined, now);
   pruneInPersonMessages(playerId, now);
   run(
     `UPDATE calendar_events SET status = 'overdue'
@@ -4905,6 +4977,8 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
     playerId,
     now,
   );
+  // A contact may start a chat at the new time, not the time before the jump.
+  scheduleNpcInitiatedMessages(playerId, now);
   return { now, days: requested };
 }
 
@@ -5847,8 +5921,8 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
     playerId,
   );
   run(
-    `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status)
-     VALUES (?, ?, ?, 'player', ?, ?, ?, ?, 'probation')`,
+    `INSERT INTO employments (id, company_id, person_id, person_kind, role, department, salary, start_date, status, performance)
+     VALUES (?, ?, ?, 'player', ?, ?, ?, ?, 'probation', 0)`,
     randomUUID(),
     application.company_id,
     playerId,
@@ -7273,7 +7347,9 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
         // Never jump in while the player is waiting for an answer.
         if (lastMsg && lastMsg.sender === "player") continue;
-        if (Math.random() > 0.2) continue;
+        // After a day without a started chat this contact always tries once.
+        // Between 8 and 24 hours, only some ticks try, so it feels natural.
+        if (hoursSince < 24 && Math.random() > 0.25) continue;
         const rawNpcRow = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
         if (!rawNpcRow) continue;
         const npcRow = npcForPlayer(rawNpcRow, playerId);
@@ -7282,7 +7358,7 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         // messages see this player's home, pregnancy and maternity leave.
         const context = dialogueContext(playerId, npcRow, rel, character, employment ?? undefined, "phone", now);
         // No AI, no message. A background person never invents a reply.
-        const result = await generateNpcReply(context, "");
+        const result = await generateNpcReply(context, "", { initiated: true });
         if (!result?.dialogue) continue;
         run(
           `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?)`,

@@ -109,7 +109,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <SectionLabel action={state.employment ? <span className="pill">Performance {performance}</span> : undefined}>
+      <SectionLabel action={state.employment ? <span className="pill">This month {performance}/100</span> : undefined}>
         Work inbox{open.length ? ` · ${open.length} open · ${openMinutes} min` : ""}
       </SectionLabel>
       {state.employment &&
@@ -311,27 +311,6 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
         </>
       ) : null}
 
-      {state.reviews.length > 0 && !compact ? (
-        <>
-          <SectionLabel>Performance reviews</SectionLabel>
-          <Card>
-            {state.reviews.map((review) => (
-              <div key={review.id} className="col" style={{ gap: 2 }}>
-                <div className="row between">
-                  <span className="small" style={{ fontWeight: 650 }}>
-                    Review · score {review.score}
-                  </span>
-                  <span className={`pill ${review.score >= 50 ? "good" : "bad"}`}>{review.outcome.replace(/_/g, " ")}</span>
-                </div>
-                <span className="small muted">{review.note}</span>
-                <span className="small" style={{ color: "var(--muted-2)" }}>
-                  {shortDate(review.created_at)}
-                </span>
-              </div>
-            ))}
-          </Card>
-        </>
-      ) : null}
     </>
   );
 }

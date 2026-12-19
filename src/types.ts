@@ -462,6 +462,8 @@ export interface Employment {
   start_date: string;
   status: string;
   performance: number;
+  career_ladder?: string[];
+  career_rung?: number;
   last_review_at: string | null;
   access_card: number;
   onboarding_completed_at: string | null;
@@ -809,6 +811,8 @@ export interface MealOption {
   id: string;
   name: string;
   price: number;
+  nutrition?: number;
+  hydration?: number;
   available: boolean;
   shoppingList: ShoppingLine[];
 }

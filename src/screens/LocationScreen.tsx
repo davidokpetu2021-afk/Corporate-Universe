@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Card, PageHead } from "../components/Bits";
+import { BackLink, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
 import { clock, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
@@ -10,12 +10,20 @@ import type { MealOption } from "../types";
 
 const MATERNITY_HOSPITALS = ["meridian-general-hospital", "palm-grove-private-clinic", "railway-maternity-clinic"];
 
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// Card animations run in the UI while the meal or sleep request completes.
+const EAT_ANIM_MS = 2400;
+const sleepAnimMs = (hours: number) => Math.min(3600, 1500 + hours * 260);
+
 /** Food and sleep actions that only appear inside the right building. */
 function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (line: string) => void }) {
   const { sleep, busy, refresh } = useGame();
+  const state = useGameState();
   const [meals, setMeals] = useState<{ place: string; meals: MealOption[] } | null>(null);
   const [mealId, setMealId] = useState("");
   const [hours, setHours] = useState(4);
+  const [cooking, setCooking] = useState<{ name: string; home: boolean; place: string } | null>(null);
+  const [sleeping, setSleeping] = useState<{ hours: number; hotel: boolean } | null>(null);
 
   const load = async () => {
     try {
@@ -35,82 +43,222 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
   const place = meals?.place;
 
   const order = async () => {
-    if (!mealId) return;
+    if (!mealId || !selected || cooking || sleeping) return;
+    const started = Date.now();
+    setCooking({ name: selected.name, home: place === "home", place: place ?? "restaurant" });
     try {
       const result = await api.orderMeal(mealId);
+      await wait(Math.max(0, EAT_ANIM_MS - (Date.now() - started)));
+      setCooking(null);
       onNotice(result.message);
       await load();
       await refresh();
     } catch (e) {
+      const left = 900 - (Date.now() - started);
+      if (left > 0) await wait(left);
+      setCooking(null);
       onNotice(e instanceof Error ? e.message : "The meal did not go through.");
     }
   };
 
   const doSleep = async () => {
+    if (sleeping || cooking) return;
+    const started = Date.now();
+    const total = sleepAnimMs(hours);
+    setSleeping({ hours, hotel: place === "hotel" });
     const message = await sleep(hours);
+    const min = message ? total : 900;
+    await wait(Math.max(0, min - (Date.now() - started)));
+    setSleeping(null);
     if (message) onNotice(message);
   };
 
   if (!meals) return null;
 
+  const placeLabel = place === "home" ? "Home kitchen" : place === "hotel" ? "Hotel menu" : "Restaurant menu";
+  const placeNote =
+    place === "home"
+      ? "Cook from shop ingredients. Ready in about 45 minutes."
+      : place === "hotel"
+        ? "Room service. Ready in about 1 hour."
+        : "Fresh from the kitchen. Ready in about 1 hour.";
+  const canOrder = busy === null && !cooking && !sleeping && Boolean(selected?.available);
+
   return (
     <>
-      <Card>
-        <span className="section-label">Eat</span>
-        <div className="row" style={{ gap: 8 }}>
-          <select className="input grow" value={mealId} onChange={(e) => setMealId(e.target.value)} aria-label="Choose a meal">
-            {meals.meals.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-          <button className="btn btn-accent" disabled={busy !== null || !selected?.available} onClick={() => void order()}>
-            {busy !== null ? "…" : place === "home" ? "Cook" : "Order"}
-          </button>
+      <Card className={cooking ? "action-card busy" : ""}>
+        <div className="row between">
+          <span className="section-label">Eat</span>
+          <span className="pill accent">{placeLabel}</span>
         </div>
-        {selected ? (
-          <>
-            <div className="row between small">
-              <span className="muted">{place === "home" ? "Shopping list" : "Price"}</span>
-              <span className="mono">{naira(selected.price)}</span>
+        <div className="row" style={{ gap: 12 }}>
+          <div className="grow">
+            <Meter label="Food" value={state.character.food ?? 100} tone="food" />
+          </div>
+          <div className="grow">
+            <Meter label="Water" value={state.character.hydration ?? 100} />
+          </div>
+        </div>
+
+        {cooking ? (
+          <div className="action-stage" role="status" aria-live="polite">
+            <div className="cook-art" aria-hidden="true">
+              <span className="steam s1" />
+              <span className="steam s2" />
+              <span className="steam s3" />
+              <span className="pot-lid" />
+              <span className="pot-body" />
+              <span className="flame f1" />
+              <span className="flame f2" />
             </div>
-            {place === "home"
-              ? selected.shoppingList.map((line) => (
-                  <div key={line.item} className="row between small">
-                    <span className="muted">
-                      {line.item} ×{line.quantity} · {line.shop}
-                    </span>
-                    <span className={line.shopId ? "mono" : "small bad"}>
-                      {line.shopId ? `${naira(line.price)} · ${line.stock} in stock` : "out of stock"}
-                    </span>
+            <div className="action-stage-copy">
+              <strong>
+                {cooking.home ? "Cooking" : "Preparing"} · {cooking.name}
+              </strong>
+              <span className="small muted">
+                {cooking.home
+                  ? "Cooking at home. Ready in about 45 minutes."
+                  : cooking.place === "hotel"
+                    ? "Room service is preparing your order. Ready in about 1 hour."
+                    : "The kitchen is preparing your order. Ready in about 1 hour."}
+              </span>
+            </div>
+            <div className="action-progress">
+              <span style={{ animationDuration: `${EAT_ANIM_MS}ms` }} />
+            </div>
+          </div>
+        ) : (
+          <>
+            {meals.meals.length === 0 ? (
+              <p className="card-text">Nothing is on the menu now.</p>
+            ) : (
+              <div className="meal-list" role="radiogroup" aria-label="Choose a meal">
+                {meals.meals.map((m) => {
+                  const active = m.id === mealId;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      className={`meal-option ${active ? "selected" : ""} ${m.available ? "" : "unavailable"}`.trim()}
+                      onClick={() => setMealId(m.id)}
+                      disabled={sleeping !== null}
+                    >
+                      <span className="meal-radio" aria-hidden />
+                      <span className="col grow" style={{ gap: 2 }}>
+                        <span className="meal-name">{m.name}</span>
+                        <span className="small muted">
+                          Food +{m.nutrition ?? 0} · Water +{m.hydration ?? 0}
+                          {m.available ? "" : " · Out of stock"}
+                        </span>
+                      </span>
+                      <span className="mono meal-price">{naira(m.price)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {selected ? (
+              <div className="meal-detail">
+                <span className="small muted">{placeNote}</span>
+                {place === "home" ? (
+                  <>
+                    <div className="row between small">
+                      <span className="muted">Shopping list</span>
+                      <span className="mono">{naira(selected.price)}</span>
+                    </div>
+                    {selected.shoppingList.map((line) => (
+                      <div key={line.item} className="meal-line">
+                        <span className="col" style={{ gap: 1 }}>
+                          <strong>
+                            {line.item} ×{line.quantity}
+                          </strong>
+                          <span>{line.shop}</span>
+                        </span>
+                        <span className="col meal-line-side" style={{ gap: 1 }}>
+                          <span className="mono" style={{ color: "var(--text)" }}>
+                            {line.shopId ? naira(line.price) : "—"}
+                          </span>
+                          <span className={line.shopId ? "" : "amount-neg"}>
+                            {line.shopId ? `${line.stock} in stock` : "out of stock"}
+                          </span>
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  <div className="row between small">
+                    <span className="muted">Price</span>
+                    <span className="mono">{naira(selected.price)}</span>
                   </div>
-                ))
-              : null}
+                )}
+              </div>
+            ) : null}
+
+            <button className="btn btn-accent btn-block" disabled={!canOrder} onClick={() => void order()}>
+              {!selected
+                ? place === "home" ? "Cook" : "Order"
+                : !selected.available
+                  ? "Not available today"
+                  : `${place === "home" ? "Cook" : "Order"} · ${naira(selected.price)}`}
+            </button>
           </>
-        ) : null}
+        )}
       </Card>
 
       {place === "home" || place === "hotel" ? (
-        <Card>
-          <span className="section-label">Sleep</span>
-          <div className="row" style={{ gap: 8 }}>
-            <select
-              className="input grow"
-              value={hours}
-              onChange={(e) => setHours(Number(e.target.value))}
-              aria-label="Hours of sleep"
-            >
-              {(place === "hotel" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5]).map((h) => (
-                <option key={h} value={h}>
-                  {h} hour{h === 1 ? "" : "s"}
-                </option>
-              ))}
-            </select>
-            <button className="btn btn-accent" disabled={busy !== null} onClick={() => void doSleep()}>
-              {busy === "sleep" ? "Sleeping…" : place === "home" ? "Sleep" : `Book · ${naira(15000)}`}
-            </button>
+        <Card className={sleeping ? "action-card busy" : ""}>
+          <div className="row between">
+            <span className="section-label">Sleep</span>
+            {sleeping ? <span className="pill accent">{sleeping.hours} hour{sleeping.hours === 1 ? "" : "s"}</span> : null}
           </div>
+          {sleeping ? (
+            <div className="action-stage" role="status" aria-live="polite">
+              <div className="sleep-art" aria-hidden="true">
+                <svg className="sleep-moon" viewBox="0 0 48 48">
+                  <path d="M30 6a18 18 0 1 0 12 29 15 15 0 0 1-12-29Z" fill="#e8c684" />
+                </svg>
+                <span className="sleep-star ss1" />
+                <span className="sleep-star ss2" />
+                <span className="sleep-star ss3" />
+                <span className="sleep-z sz1">z</span>
+                <span className="sleep-z sz2">z</span>
+                <span className="sleep-z sz3">Z</span>
+              </div>
+              <div className="action-stage-copy">
+                <strong>
+                  Sleeping · {sleeping.hours} hour{sleeping.hours === 1 ? "" : "s"}
+                </strong>
+                <span className="small muted">
+                  Resting at {sleeping.hotel ? "the hotel" : "home"}. Energy is recovering.
+                </span>
+              </div>
+              <div className="action-progress">
+                <span style={{ animationDuration: `${sleepAnimMs(sleeping.hours)}ms` }} />
+              </div>
+            </div>
+          ) : (
+            <div className="row sleep-row" style={{ gap: 8 }}>
+              <select
+                className="input grow"
+                value={hours}
+                onChange={(e) => setHours(Number(e.target.value))}
+                aria-label="Hours of sleep"
+                disabled={cooking !== null}
+              >
+                {(place === "hotel" ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5]).map((h) => (
+                  <option key={h} value={h}>
+                    {h} hour{h === 1 ? "" : "s"}
+                  </option>
+                ))}
+              </select>
+              <button className="btn btn-accent" disabled={busy !== null || cooking !== null} onClick={() => void doSleep()}>
+                {place === "home" ? "Sleep" : `Book · ${naira(15000)}`}
+              </button>
+            </div>
+          )}
         </Card>
       ) : null}
     </>
@@ -230,13 +378,19 @@ export default function LocationScreen() {
         )}
       </Card>
 
-      <Card>
-        <span className="section-label">People here</span>
+      <Collapse
+        title="People here"
+        summary={
+          state.character.location_id !== location.id
+            ? "Not here"
+            : nearbyPeople.length === 0
+              ? "No one"
+              : `${nearbyPeople.length} ${nearbyPeople.length === 1 ? "person" : "people"}`
+        }
+      >
         {state.character.location_id !== location.id ? (
           <span className="small muted">Travel here to meet people.</span>
-        ) : (
-          <>
-        {nearbyPeople.length === 0 ? (
+        ) : nearbyPeople.length === 0 ? (
           <p className="card-text">No one is in this building now.</p>
         ) : (
           <div className="list">
@@ -269,10 +423,7 @@ export default function LocationScreen() {
             })}
           </div>
         )}
-
-          </>
-        )}
-      </Card>
+      </Collapse>
 
       {openRoles.length > 0 ? (
         <Card>
@@ -345,8 +496,8 @@ export default function LocationScreen() {
               <span>{shortDate(state.employment.start_date)}</span>
             </div>
             <div className="row between small">
-              <span className="muted">Performance</span>
-              <span className="mono">{state.employment.performance ?? 50}/100</span>
+              <span className="muted">Performance this month</span>
+              <span className="mono">{state.employment.performance ?? 0}/100</span>
             </div>
             <div className="row between small">
               <span className="muted">Company reputation</span>

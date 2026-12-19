@@ -5,26 +5,40 @@ import { naira, shortDate } from "../lib/format";
 import { ATTRIBUTES } from "../types";
 import { WorkTasks } from "../components/Work";
 
-const LADDERS: Record<string, string[]> = {
-  "Corporate Banking": ["Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director"],
-  Technology: ["Graduate Trainee", "Junior Developer", "Developer", "Senior Developer", "Lead Engineer", "Engineering Manager", "Head of Engineering", "CTO"],
-  Operations: ["Trainee", "Operator", "Supervisor", "Operations Manager", "Head of Operations", "COO"],
-  Commercial: ["Assistant", "Category Analyst", "Category Manager", "Head of Commercial", "Commercial Director"],
-  Finance: ["Graduate Trainee", "Analyst", "Senior Analyst", "Finance Manager", "Head of Finance", "CFO"],
-};
 const DEFAULT_LADDER = ["Intern / Trainee", "Junior Officer", "Officer", "Senior Officer", "Assistant Manager", "Manager", "Senior Manager", "General Manager", "Director", "Executive Director", "CEO"];
 
-function ladderFor(department?: string): string[] {
-  if (department && LADDERS[department]) return LADDERS[department];
-  return DEFAULT_LADDER;
+/** Find the player's rung. The longest matching title wins. */
+function rungIndex(ladder: string[], role: string): number {
+  const r = role.trim().toLowerCase();
+  if (!r) return -1;
+  const exact = ladder.findIndex((rung) => rung.toLowerCase() === r);
+  if (exact >= 0) return exact;
+  let best = -1;
+  let bestLen = 0;
+  ladder.forEach((rung, i) => {
+    const g = rung.toLowerCase();
+    if (r.includes(g) && g.length > bestLen) {
+      best = i;
+      bestLen = g.length;
+    }
+  });
+  if (best >= 0) return best;
+  ladder.forEach((rung, i) => {
+    const g = rung.toLowerCase();
+    if (g.includes(r) && r.length > bestLen) {
+      best = i;
+      bestLen = r.length;
+    }
+  });
+  return best;
 }
 
 export default function CareerScreen() {
   const state = useGameState();
   const { requestReview, busy } = useGame();
   const employment = state.employment;
-  const LADDER = ladderFor(employment?.department);
-  const currentIndex = employment ? LADDER.findIndex((r) => employment.role.includes(r) || r.includes(employment.role)) : -1;
+  const LADDER = employment?.career_ladder?.length ? employment.career_ladder : DEFAULT_LADDER;
+  const currentIndex = employment ? rungIndex(LADDER, employment.role) : -1;
   const applications = state.applications;
 
   return (
@@ -33,7 +47,7 @@ export default function CareerScreen() {
 
       <Collapse
         title={employment ? `${employment.role} · ${employment.company_name}` : "Current employment"}
-        summary={employment ? `Performance ${employment.performance ?? 50}` : "Not employed"}
+        summary={employment ? `Performance ${employment.performance ?? 0}` : "Not employed"}
         defaultOpen
         className={employment ? "accent" : ""}
       >
@@ -61,11 +75,11 @@ export default function CareerScreen() {
               <span>{employment.company_reputation}</span>
             </div>
             <div className="row between small">
-              <span className="muted">Performance</span>
-              <span className="mono">{employment.performance ?? 50}/100</span>
+              <span className="muted">Performance this month</span>
+              <span className="mono">{employment.performance ?? 0}/100</span>
             </div>
             <div className="bar-track">
-              <div className="bar-fill" style={{ width: `${employment.performance ?? 50}%` }} />
+              <div className="bar-fill" style={{ width: `${employment.performance ?? 0}%` }} />
             </div>
           </>
         ) : (
