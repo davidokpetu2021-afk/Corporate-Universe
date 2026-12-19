@@ -5252,8 +5252,8 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
       run("UPDATE businesses SET inventory = ? WHERE id = ?", JSON.stringify(inventory), row.id);
     }
   }
-  const minutes = place === "home" ? 45 : 60;
-  const now = addMinutes(save.now as string, minutes);
+  // Eating does not fast-forward the clock. Only sleep and work move it ahead.
+  const now = save.now as string;
   const energy = Math.min(100, Number(character.energy ?? 100) + (place === "home" ? 4 : 6));
   const food = Math.min(100, Number(character.food ?? 100) + meal.nutrition);
   const hydrate = Math.min(100, Number(character.hydration ?? 100) + meal.hydration);
@@ -5264,7 +5264,6 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
     hydrate,
     playerId,
   );
-  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
   const eventId = recordEvent(playerId, "life.ate", { mealId: meal.id, place, cost: meal.price }, "player_action");
   notify(playerId, "world", "Meal", `You had ${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}.`, eventId);
   const collapsed = collapseFromExhaustion(playerId, now);

@@ -11,9 +11,8 @@ import type { MealOption } from "../types";
 const MATERNITY_HOSPITALS = ["meridian-general-hospital", "palm-grove-private-clinic", "railway-maternity-clinic"];
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-// Card animations run in the UI while the meal or sleep request completes.
-const EAT_ANIM_MS = 2400;
-const sleepAnimMs = (hours: number) => Math.min(3600, 1500 + hours * 260);
+// Eat and Sleep card loading animations run for five real seconds in the UI.
+const ACTION_ANIM_MS = 5000;
 
 /** Food and sleep actions that only appear inside the right building. */
 function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (line: string) => void }) {
@@ -48,7 +47,7 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
     setCooking({ name: selected.name, home: place === "home", place: place ?? "restaurant" });
     try {
       const result = await api.orderMeal(mealId);
-      await wait(Math.max(0, EAT_ANIM_MS - (Date.now() - started)));
+      await wait(Math.max(0, ACTION_ANIM_MS - (Date.now() - started)));
       setCooking(null);
       onNotice(result.message);
       await load();
@@ -64,10 +63,9 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
   const doSleep = async () => {
     if (sleeping || cooking) return;
     const started = Date.now();
-    const total = sleepAnimMs(hours);
     setSleeping({ hours, hotel: place === "hotel" });
     const message = await sleep(hours);
-    const min = message ? total : 900;
+    const min = message ? ACTION_ANIM_MS : 900;
     await wait(Math.max(0, min - (Date.now() - started)));
     setSleeping(null);
     if (message) onNotice(message);
@@ -78,10 +76,10 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
   const placeLabel = place === "home" ? "Home kitchen" : place === "hotel" ? "Hotel menu" : "Restaurant menu";
   const placeNote =
     place === "home"
-      ? "Cook from shop ingredients. Ready in about 45 minutes."
+      ? "Cook from shop ingredients."
       : place === "hotel"
-        ? "Room service. Ready in about 1 hour."
-        : "Fresh from the kitchen. Ready in about 1 hour.";
+        ? "Room service from the hotel kitchen."
+        : "Fresh from the kitchen.";
   const canOrder = busy === null && !cooking && !sleeping && Boolean(selected?.available);
 
   return (
@@ -117,14 +115,14 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
               </strong>
               <span className="small muted">
                 {cooking.home
-                  ? "Cooking at home. Ready in about 45 minutes."
+                  ? "Cooking at home."
                   : cooking.place === "hotel"
-                    ? "Room service is preparing your order. Ready in about 1 hour."
-                    : "The kitchen is preparing your order. Ready in about 1 hour."}
+                    ? "Room service is preparing your order."
+                    : "The kitchen is preparing your order."}
               </span>
             </div>
             <div className="action-progress">
-              <span style={{ animationDuration: `${EAT_ANIM_MS}ms` }} />
+              <span style={{ animationDuration: `${ACTION_ANIM_MS}ms` }} />
             </div>
           </div>
         ) : (
@@ -236,7 +234,7 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
                 </span>
               </div>
               <div className="action-progress">
-                <span style={{ animationDuration: `${sleepAnimMs(sleeping.hours)}ms` }} />
+                <span style={{ animationDuration: `${ACTION_ANIM_MS}ms` }} />
               </div>
             </div>
           ) : (
