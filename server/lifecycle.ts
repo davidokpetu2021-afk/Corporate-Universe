@@ -674,8 +674,9 @@ export function advanceLifeCycle(now: string): void {
     }
   }
 
-  // 4. Pregnancies come to term: 40 weeks.
+  // 4. Pregnancies come to term: 40 weeks. Kemi's pregnancies are per player.
   for (const pregnancy of many("SELECT * FROM npc_pregnancies WHERE status = 'expecting' AND due_at <= ?", now)) {
+    if (String(pregnancy.mother_id) === 'npc-kemi') continue;
     birthChild(String(pregnancy.mother_id), pregnancy.father_id ? String(pregnancy.father_id) : null, String(pregnancy.household_id), now, String(pregnancy.due_at));
     run("UPDATE npc_pregnancies SET status = 'born' WHERE id = ?", pregnancy.id);
   }
@@ -689,6 +690,8 @@ export function advanceLifeCycle(now: string): void {
     );
     if (residents.length >= SIM.householdMax) continue;
     for (const mother of residents) {
+      // Kemi's pregnancies are tracked per player in family_pregnancies.
+      if (String(mother.id) === 'npc-kemi') continue;
       if (Number(mother.age) < SIM.motherAgeRange[0] || Number(mother.age) > SIM.motherAgeRange[1]) continue;
       if (mother.gender !== "female" || !mother.spouse_id) continue;
       const father = residents.find((r) => r.id === mother.spouse_id);

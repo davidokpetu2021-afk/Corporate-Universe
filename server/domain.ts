@@ -78,6 +78,7 @@ import {
   familyOverview,
   hospitalOverview,
   kemiRoutine,
+  kemiMaternity,
   nameChild,
   completeBirthRegistration,
   payMedicalBill,
@@ -1834,6 +1835,10 @@ for (const row of many("SELECT player_id FROM characters")) {
   ensurePlayerHome(key);
   ensureMarriage(key);
 }
+// Kemi is shared across accounts. Her shared work row stays active, and her
+// pregnancy and maternity leave are read per player from family_pregnancies.
+run("UPDATE employments SET status = 'active', leave_reason = NULL, leave_until = NULL, maternity_until = NULL WHERE person_id = 'npc-kemi' AND person_kind = 'npc' AND status = 'leave'");
+run("DELETE FROM npc_pregnancies WHERE mother_id = 'npc-kemi' AND status = 'expecting'");
 
 // Backfill relationship stages for rows created before the stage column existed.
 run(`UPDATE relationships SET stage = CASE
@@ -5938,19 +5943,36 @@ export function dialogueContext(
     : lifeStageFor(Number(npc.age ?? 30)).label;
   const health = String(npc.health_status ?? "healthy");
   const household = viewNpc.household_id ? one("SELECT label FROM households WHERE id = ?", viewNpc.household_id) : undefined;
-  const npcEmp = one(
+  let npcEmp = one(
     `SELECT e.status, e.leave_reason, e.leave_until, e.maternity_until, e.role, c.name AS company_name
      FROM employments e LEFT JOIN companies c ON c.id = e.company_id
      WHERE e.person_id = ? AND e.person_kind = 'npc' ORDER BY e.start_date DESC LIMIT 1`,
     npc.id,
   );
+  // Kemi's work record is shared, so her leave must be read for this player only.
+  if (npcKey(npc) === "npc-kemi") {
+    const leave = kemiMaternity(playerId);
+    if (leave.onLeave) {
+      npcEmp = {
+        ...(npcEmp ?? { role: npc.role, company_name: null }),
+        status: "leave",
+        leave_reason: "maternity",
+        leave_until: null,
+        maternity_until: leave.until,
+      };
+    } else if (npcEmp && String(npcEmp.status) === "leave") {
+      npcEmp = { ...npcEmp, status: "active", leave_reason: null, leave_until: null, maternity_until: null };
+    }
+  }
   const preg =
     one(
-      "SELECT stage, due_at FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND delivered_at IS NULL ORDER BY created_at DESC LIMIT 1",
+      "SELECT stage, due_at FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND stage IN ('suspected','confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
       playerId,
       npc.id,
     ) ??
-    one("SELECT 'expecting' AS stage, due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' LIMIT 1", npc.id);
+    (npcKey(npc) === "npc-kemi"
+      ? undefined
+      : one("SELECT 'expecting' AS stage, due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' LIMIT 1", npc.id));
   const statusParts: string[] = [];
   if (npc.death_date) statusParts.push(`deceased (died ${String(npc.death_date).slice(0, 10)})`);
   statusParts.push(`health: ${health}`);
@@ -7256,45 +7278,9 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         if (!rawNpcRow) continue;
         const npcRow = npcForPlayer(rawNpcRow, playerId);
         if (!takeAiBudget(playerId)) continue;
-        const company = npcRow.company_id ? one("SELECT name FROM companies WHERE id = ?", npcRow.company_id) : undefined;
-        const recent = many(
-          `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, id DESC LIMIT 6`,
-          playerId,
-          rel.npc_id,
-        ).reverse();
-        const memories = many(
-          `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 4`,
-          playerId,
-          rel.npc_id,
-        );
-        const context: AiContext = {
-          npc: {
-            id: npcRow.id as string,
-            name: npcRow.name as string,
-            role: npcRow.role as string,
-            company: (company?.name as string) ?? null,
-            personality: npcRow.personality as string,
-            bio: npcRow.bio as string,
-            knowledge: npcRow.knowledge_scope as string,
-          },
-          player: {
-            name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
-            role: (employment?.role as string) ?? null,
-            company: (employment?.company_name as string) ?? null,
-            date: now.slice(0, 10),
-          },
-          relationship: {
-            trust: Number(rel.trust),
-            respect: Number(rel.respect),
-            loyalty: Number(rel.loyalty),
-            rivalry: Number(rel.rivalry),
-          },
-          tie: (rel.kind as string) ?? "colleague",
-          moment: momentAt(now, character.location_id as string, npcLocationAt(npcRow, now), npcActivityAt(npcRow, now)),
-          channel: "phone",
-          recent: recent.map((m) => ({ sender: m.sender as string, body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}` })),
-          memories: memories.map((m) => m.summary as string),
-        };
+        // Use the same per-player context as a direct reply, so Kemi's own
+        // messages see this player's home, pregnancy and maternity leave.
+        const context = dialogueContext(playerId, npcRow, rel, character, employment ?? undefined, "phone", now);
         // No AI, no message. A background person never invents a reply.
         const result = await generateNpcReply(context, "");
         if (!result?.dialogue) continue;

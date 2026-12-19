@@ -138,37 +138,48 @@ function currentPregnancy(playerId: string): Row | undefined {
   );
 }
 
-/** True while any player's Kemi is pregnant or on maternity leave. */
-export function kemiOnLeave(): boolean {
-  return Boolean(
-    one(
-      "SELECT id FROM family_pregnancies WHERE mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') LIMIT 1",
-      KEMI,
-    ),
+const LEAVE_STAGES = "('confirmed','first','second','third','labour','delivery','postpartum')";
+
+/** Maternity leave details for one player's Kemi. */
+export function kemiMaternity(playerId: string): { onLeave: boolean; until: string | null } {
+  const pregnancy = one(
+    `SELECT stage, due_at, delivered_at FROM family_pregnancies
+     WHERE player_id = ? AND mother_id = ? AND stage IN ${LEAVE_STAGES} ORDER BY number DESC LIMIT 1`,
+    playerId,
+    KEMI,
   );
+  if (!pregnancy) return { onLeave: false, until: null };
+  const until = pregnancy.delivered_at
+    ? addDays(String(pregnancy.delivered_at), SIM.postpartumWeeks * 7)
+    : pregnancy.due_at
+      ? addDays(String(pregnancy.due_at), 84)
+      : null;
+  return { onLeave: true, until };
+}
+
+/** True while this player's Kemi is pregnant or on maternity leave. */
+export function kemiOnLeave(playerId: string): boolean {
+  return kemiMaternity(playerId).onLeave;
 }
 
 /** Kemi's day while she is expecting. Null means her normal routine applies. */
 export function kemiRoutine(now: string, homeLocation?: string, playerId?: string): { location: string; activity: string } | null {
-  const pregnancy = playerId
-    ? one(
-        "SELECT * FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
-        playerId,
-        KEMI,
-      )
-    : one(
-        "SELECT * FROM family_pregnancies WHERE mother_id = ? AND stage IN ('confirmed','first','second','third','labour','delivery','postpartum') ORDER BY number DESC LIMIT 1",
-        KEMI,
-      );
+  if (!playerId) return null;
+  const pregnancy = one(
+    `SELECT * FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND stage IN ${LEAVE_STAGES} ORDER BY number DESC LIMIT 1`,
+    playerId,
+    KEMI,
+  );
   if (!pregnancy) return null;
   const hour = new Date(now).getUTCHours();
   if (pregnancy.stage === "labour" || pregnancy.stage === "delivery") {
     return { location: String(pregnancy.hospital_id ?? SIM.maternityHospitals[0]), activity: "in labour at the hospital" };
   }
-  // Antenatal appointments take her to the hospital.
+  // Only this player's appointments take her to the hospital.
   const visit = one(
-    `SELECT hospital_id FROM hospital_visits WHERE patient_id = ? AND type IN ('antenatal','scan')
+    `SELECT hospital_id FROM hospital_visits WHERE player_id = ? AND patient_id = ? AND type IN ('antenatal','scan')
        AND scheduled_at <= ? AND scheduled_at > ? ORDER BY scheduled_at DESC LIMIT 1`,
+    playerId,
     KEMI,
     now,
     addDays(now, -2),
@@ -177,7 +188,7 @@ export function kemiRoutine(now: string, homeLocation?: string, playerId?: strin
   if (hour >= 8 && hour < 17) {
     const home = homeLocation
       ? { location_id: homeLocation }
-      : one("SELECT h.location_id FROM npcs n JOIN households h ON h.id = n.household_id WHERE n.id = ?", KEMI);
+      : one("SELECT h.location_id FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?", playerId);
     return { location: String(home?.location_id ?? "ogene-villa"), activity: "resting at home on maternity leave" };
   }
   return null;
@@ -448,12 +459,7 @@ export function advanceFamily(playerId: string, now: string): void {
 
   if (stage === "suspected" && weeks >= 1) {
     run("UPDATE family_pregnancies SET stage = 'confirmed' WHERE id = ?", pregnancy.id);
-    // Kemi stops ordinary work and her employer keeps her record.
-    run(
-      "UPDATE employments SET status = 'leave', leave_reason = 'maternity', maternity_until = ? WHERE person_id = ? AND person_kind = 'npc'",
-      addDays(String(pregnancy.due_at), 84),
-      KEMI,
-    );
+    // Her shared work record stays active. Leave is read per player from this pregnancy.
     hook.notify(playerId, "mail", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
       sender: "Antenatal clinic",
       action: "/life?focus=family",
@@ -486,7 +492,6 @@ export function advanceFamily(playerId: string, now: string): void {
         pregnancy.id,
         now,
       );
-      run("UPDATE npcs SET location_id = ? WHERE id = ?", hospital, KEMI);
       hook.notify(
         playerId,
         "mail",
@@ -506,17 +511,8 @@ export function advanceFamily(playerId: string, now: string): void {
   }
 
   if (stage === "delivery" && pregnancy.delivered_at) {
+    // Keep the shared Kemi row untouched. Her home is resolved per player.
     run("UPDATE family_pregnancies SET stage = 'postpartum' WHERE id = ?", pregnancy.id);
-    const household = one("SELECT household_id FROM characters WHERE player_id = ?", playerId)?.household_id;
-    if (household) {
-      const home = one("SELECT location_id FROM households WHERE id = ?", household);
-      run(
-        "UPDATE npcs SET location_id = ?, household_id = ? WHERE id = ?",
-        String(home?.location_id ?? "ogene-villa"),
-        household,
-        KEMI,
-      );
-    }
     return;
   }
 
@@ -524,7 +520,6 @@ export function advanceFamily(playerId: string, now: string): void {
     const weeksAfter = (Date.parse(now) - Date.parse(String(pregnancy.delivered_at))) / (7 * 86400000);
     if (weeksAfter >= SIM.postpartumWeeks) {
       run("UPDATE family_pregnancies SET stage = 'complete' WHERE id = ?", pregnancy.id);
-      run("UPDATE employments SET status = 'active', leave_reason = NULL, maternity_until = NULL WHERE person_id = ? AND person_kind = 'npc' AND status = 'leave'", KEMI);
       hook.notify(playerId, "mail", "Kemi is back at work", "Postpartum recovery is over. Kemi is back at her workplace.", null, {
         sender: "Human resources",
         action: "/life?focus=family",
@@ -679,7 +674,7 @@ function kemiMonth(playerId: string, now: string): void {
   if (!account) return;
   const period = now.slice(0, 7);
   if (account.last_paid_period === period) return;
-  const onLeave = kemiOnLeave();
+  const onLeave = kemiOnLeave(playerId);
   const income = Math.round(Number(account.monthly_income) * (onLeave ? 0.5 : 1));
   run(
     "UPDATE kemi_accounts SET balance = balance + ?, last_paid_period = ? WHERE player_id = ?",
@@ -758,7 +753,7 @@ export function childBills(playerId: string, period: string, now: string) {
   );
   const playerIncome = Number(employment?.salary ?? 0);
   const kemi = one("SELECT monthly_income FROM kemi_accounts WHERE player_id = ?", playerId);
-  const kemiIncome = Number(kemi?.monthly_income ?? SIM.kemiMonthlyIncome) * (kemiOnLeave() ? 0.5 : 1);
+  const kemiIncome = Number(kemi?.monthly_income ?? SIM.kemiMonthlyIncome) * (kemiOnLeave(playerId) ? 0.5 : 1);
   const combined = playerIncome + kemiIncome;
   let kemiShare = combined > 0 ? (total * kemiIncome) / combined : 0;
   kemiShare = Math.min(kemiShare, total * SIM.kemiContributionCap);
@@ -819,7 +814,7 @@ export function familyOverview(playerId: string) {
     kemi: {
       name: String(kemi?.name ?? "Kemi"),
       role: String(kemi?.role ?? ""),
-      onLeave: kemiOnLeave(),
+      onLeave: kemiOnLeave(playerId),
       balance: Number(account?.balance ?? 0),
       monthlyIncome: Number(account?.monthly_income ?? 0),
     },
@@ -945,7 +940,14 @@ export function completeBirthRegistration(playerId: string, visitId: unknown): {
   if (visit.status === "registered") throw new RuleError("This birth is already registered.");
   const now = nowOf(playerId);
   run("UPDATE hospital_visits SET status = 'registered', instructions = COALESCE(instructions,'') || ' Birth registered at the hospital.' WHERE id = ?", visit.id);
-  const childName = String(one("SELECT name FROM npcs WHERE mother_id = ? AND father_id = ? AND death_date IS NULL ORDER BY birth_date DESC LIMIT 1", KEMI, PLAYER_FATHER)?.name ?? "the baby");
+  const childName = String(
+    one(
+      `SELECT n.name FROM npcs n JOIN characters c ON c.household_id = n.household_id
+       WHERE c.player_id = ? AND n.mother_id = ? AND n.death_date IS NULL ORDER BY n.birth_date DESC LIMIT 1`,
+      playerId,
+      KEMI,
+    )?.name ?? "the baby",
+  );
   gameHooks().notify(playerId, "mail", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
     sender: "Hospital records",
     action: "/life?focus=hospital",
