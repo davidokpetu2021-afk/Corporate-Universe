@@ -1,6 +1,6 @@
-import { isAgeStageNotification, isDeathNotification } from "./noticeRules";
+import { isAgeStageNotification, isDeathNotification } from "../../server/noticeRules";
 
-export { isLifeEventNotification } from "./noticeRules";
+export { isLifeEventNotification } from "../../server/noticeRules";
 
 export const naira = (value: number, compact = false): string => {
   const sign = value < 0 ? "-" : "";

@@ -7,7 +7,7 @@ import {
   NOTICE_GROUP_WINDOW_MS,
   decideNoticeAction,
   noticeTitle,
-} from "../src/lib/noticeRules.ts";
+} from "../server/noticeRules.ts";
 
 // --- Corporate Mail filter ---
 assert.equal(isMailNotification({ app: "world", title: "Kemi has died" }), false);

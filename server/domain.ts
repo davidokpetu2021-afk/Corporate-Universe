@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
-import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "../src/lib/noticeRules.ts";
+import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import {
   buildInterviewQuestions,
