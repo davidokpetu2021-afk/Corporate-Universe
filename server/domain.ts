@@ -1121,6 +1121,42 @@ export function notify(
   return id;
 }
 
+/** Save a red or green on-screen feedback bar in the notification centre.
+ *  It stays out of Corporate Mail: the app name is "notice". */
+export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknown) {
+  const text = typeof textRaw === "string" ? textRaw.trim().slice(0, 600) : "";
+  if (!text) return { state: getState(playerId) };
+  const tone = toneRaw === "bad" ? "bad" : "good";
+  // Skip an exact repeat that was saved a moment ago (double render or a
+  // screen that shows the same line in two bars). Compare against the real
+  // clock so older game-time rows cannot hide a new notice.
+  const cutoff = Date.now() - 15000;
+  const recent = many(
+    "SELECT created_at FROM notifications WHERE player_id = ? AND body = ? ORDER BY created_at DESC LIMIT 20",
+    playerId,
+    text,
+  ).some((row) => {
+    const stamp = Date.parse(String(row.created_at));
+    return Number.isFinite(stamp) && stamp >= cutoff && stamp <= Date.now() + 1000;
+  });
+  if (!recent) {
+    const id = randomUUID();
+    const title = text.length > 90 ? `${text.slice(0, 89)}…` : text;
+    run(
+      `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
+       VALUES (?, ?, 'notice', ?, ?, NULL, 0, ?, ?, NULL, ?, 'normal', NULL)`,
+      id,
+      playerId,
+      title,
+      text,
+      nowIso(),
+      tone === "bad" ? "Alert" : "Update",
+      "/notifications",
+    );
+  }
+  return { state: getState(playerId) };
+}
+
 export async function complainToHr(
   playerId: string,
   topic?: unknown,
@@ -2998,8 +3034,15 @@ function defaultNotificationSender(app: string): string {
   }
 }
 
+const WALLET_INSURANCE_PREMIUM = 1500;
+const WALLET_INSURANCE_DAYS = 30;
+const WALLET_INSURANCE_COVER = 0.8;
+
 function attemptRobbery(playerId: string, now: string) {
-  const save = one("SELECT last_robbery_check, last_robbery_at FROM saves WHERE player_id = ?", playerId);
+  const save = one(
+    "SELECT last_robbery_check, last_robbery_at, wallet_insurance_until FROM saves WHERE player_id = ?",
+    playerId,
+  );
   if (!save) return;
   const date = now.slice(0, 10);
   if (String(save.last_robbery_check ?? "") === date) return;
@@ -3027,12 +3070,46 @@ function attemptRobbery(playerId: string, now: string) {
       timestamp: now,
     });
   }
+  // Wallet insurance pays back a share of the loss when the policy is active.
+  const insuranceUntil = save.wallet_insurance_until ? Date.parse(String(save.wallet_insurance_until)) : NaN;
+  const insured = Number.isFinite(insuranceUntil) && insuranceUntil > Date.parse(now);
+  const insurancePayout = wallet && insured && balance > 0 ? Math.round(balance * WALLET_INSURANCE_COVER) : 0;
+  if (wallet && insurancePayout > 0) {
+    postTransaction({
+      playerId,
+      accountId: wallet.id as string,
+      amount: insurancePayout,
+      type: "insurance_payout",
+      description: "Wallet insurance payout",
+      reference: `ins-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+    notify(
+      playerId,
+      "bank",
+      "Wallet insurance payout",
+      `Lekota Insurance paid ₦${insurancePayout.toLocaleString("en-NG")} back into your wallet after the robbery.`,
+      null,
+      { sender: "Lekota Insurance", action: "/phone/bank" },
+    );
+  }
   // A new robbery clears the last police report and records what was taken.
   run(
-    "UPDATE saves SET last_robbery_at = ?, last_robbery_amount = ?, police_report_status = NULL, police_report_at = NULL, police_report_due_at = NULL, police_report_payout = 0 WHERE player_id = ?",
+    "UPDATE saves SET last_robbery_at = ?, last_robbery_amount = ?, wallet_insurance_payout = ?, police_report_status = NULL, police_report_at = NULL, police_report_due_at = NULL, police_report_payout = 0 WHERE player_id = ?",
     now,
     balance,
+    insurancePayout,
     playerId,
+  );
+  // The new robbery cleared the old report, so close any case still under review.
+  run("UPDATE police_cases SET status = 'closed', payout = 0 WHERE player_id = ? AND status = 'pending'", playerId);
+  run(
+    "INSERT INTO police_cases (id, player_id, robbery_at, amount, status, created_at) VALUES (?, ?, ?, ?, 'none', ?)",
+    randomUUID(),
+    playerId,
+    now,
+    balance,
+    now,
   );
   const beatUp = Math.random() < 0.4;
   if (beatUp) {
@@ -3043,9 +3120,10 @@ function attemptRobbery(playerId: string, now: string) {
     playerId,
     "bank",
     "Robbed on the street",
-    beatUp
+    (beatUp
       ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet. You are in hospital.`
-      : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`,
+      : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`) +
+      (insurancePayout > 0 ? ` Your wallet insurance paid back ₦${insurancePayout.toLocaleString("en-NG")}.` : ""),
     eventId,
     { sender: "City police", action: "/phone/bank", priority: "high" },
   );
@@ -3086,7 +3164,7 @@ function applyBankMaintenance(playerId: string, now: string) {
 /** Cash a pending police report after its 3-day review. Half comes back on success. */
 function processPoliceReports(playerId: string, now: string) {
   const save = one(
-    "SELECT last_robbery_at, last_robbery_amount, police_report_status, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
+    "SELECT last_robbery_at, last_robbery_amount, wallet_insurance_payout, police_report_status, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
     playerId,
   );
   if (!save) return;
@@ -3094,9 +3172,16 @@ function processPoliceReports(playerId: string, now: string) {
   const due = save.police_report_due_at ? Date.parse(String(save.police_report_due_at)) : NaN;
   if (!Number.isFinite(due) || Date.parse(now) < due) return;
   const stolen = Math.max(0, Number(save.last_robbery_amount ?? 0));
+  // Insurance already paid part of the loss, so the police recover from the rest.
+  const uncovered = Math.max(0, stolen - Math.max(0, Number(save.wallet_insurance_payout ?? 0)));
   const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const recovered = unitSeed(`police:${playerId}:${String(save.last_robbery_at ?? "")}`) < 0.55;
-  const payout = recovered ? Math.round(stolen * 0.5) : 0;
+  const payout = recovered ? Math.round(uncovered * 0.5) : 0;
+  const caseRow = one(
+    "SELECT id FROM police_cases WHERE player_id = ? AND robbery_at = ? ORDER BY created_at DESC LIMIT 1",
+    playerId,
+    String(save.last_robbery_at ?? ""),
+  );
   if (wallet && payout > 0) {
     postTransaction({
       playerId,
@@ -3108,6 +3193,9 @@ function processPoliceReports(playerId: string, now: string) {
       timestamp: now,
     });
     run("UPDATE saves SET police_report_status = 'recovered', police_report_payout = ? WHERE player_id = ?", payout, playerId);
+    if (caseRow) {
+      run("UPDATE police_cases SET status = 'recovered', payout = ? WHERE id = ?", payout, caseRow.id);
+    }
     notify(
       playerId,
       "bank",
@@ -3119,6 +3207,9 @@ function processPoliceReports(playerId: string, now: string) {
     return;
   }
   run("UPDATE saves SET police_report_status = 'closed', police_report_payout = 0 WHERE player_id = ?", playerId);
+  if (caseRow) {
+    run("UPDATE police_cases SET status = 'closed', payout = 0 WHERE id = ?", caseRow.id);
+  }
   notify(
     playerId,
     "bank",
@@ -3143,11 +3234,21 @@ export function reportRobbery(playerId: string): { message: string } {
   if (!Number.isFinite(daysSince) || daysSince > 7) throw new GameError("The police only take robbery reports within 7 days.");
   const stolen = Math.max(0, Number(save.last_robbery_amount ?? 0));
   if (stolen <= 0) throw new GameError("No wallet money was taken, so there is nothing to recover.");
+  const uncovered = stolen - Math.max(0, Number(save.wallet_insurance_payout ?? 0));
+  if (uncovered <= 0) throw new GameError("Your wallet insurance already paid you back for this robbery.");
+  const dueAt = addDays(now, 3);
   run(
     "UPDATE saves SET police_report_status = 'pending', police_report_at = ?, police_report_due_at = ?, police_report_payout = 0 WHERE player_id = ?",
     now,
-    addDays(now, 3),
+    dueAt,
     playerId,
+  );
+  run(
+    "UPDATE police_cases SET status = 'pending', reported_at = ?, due_at = ?, payout = 0 WHERE id = (SELECT id FROM police_cases WHERE player_id = ? AND robbery_at = ? ORDER BY created_at DESC LIMIT 1)",
+    now,
+    dueAt,
+    playerId,
+    String(save.last_robbery_at),
   );
   notify(
     playerId,
@@ -3158,6 +3259,44 @@ export function reportRobbery(playerId: string): { message: string } {
     { sender: "Metropolitan Police", action: "/phone/bank" },
   );
   return { message: "Report filed. The police will give an update in 3 days." };
+}
+
+/** Buy 30 days of wallet cover. The premium comes from the bank account, or the wallet if the bank is short. */
+export function buyWalletInsurance(playerId: string): { message: string } {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const now = String(save.now);
+  const bank = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'bank'", playerId);
+  const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const bankOk = Boolean(bank && ledgerBalance(playerId, bank.id as string) >= WALLET_INSURANCE_PREMIUM);
+  const walletOk = Boolean(wallet && ledgerBalance(playerId, wallet.id as string) >= WALLET_INSURANCE_PREMIUM);
+  const payer = bankOk ? bank : walletOk ? wallet : null;
+  if (!payer) {
+    throw new GameError(`Wallet cover costs ₦${WALLET_INSURANCE_PREMIUM.toLocaleString("en-NG")}. You do not have enough money in your bank or wallet.`);
+  }
+  const currentUntil = save.wallet_insurance_until ? Date.parse(String(save.wallet_insurance_until)) : NaN;
+  const startMs = Number.isFinite(currentUntil) && currentUntil > Date.parse(now) ? currentUntil : Date.parse(now);
+  const until = new Date(startMs + WALLET_INSURANCE_DAYS * 86400_000).toISOString();
+  postTransaction({
+    playerId,
+    accountId: payer.id as string,
+    amount: -WALLET_INSURANCE_PREMIUM,
+    type: "insurance",
+    description: "Wallet insurance premium",
+    reference: `insp-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
+  run("UPDATE saves SET wallet_insurance_until = ? WHERE player_id = ?", until, playerId);
+  notify(
+    playerId,
+    "bank",
+    "Wallet cover active",
+    `Your wallet is covered to ${until.slice(0, 10)}. If you are robbed, the insurer pays back ${Math.round(WALLET_INSURANCE_COVER * 100)}% of the loss.`,
+    null,
+    { sender: "Lekota Insurance", action: "/phone/bank" },
+  );
+  return { message: `Wallet cover active until ${until.slice(0, 10)}.` };
 }
 
 export function getState(playerId: string) {
@@ -3424,7 +3563,7 @@ export function getState(playerId: string) {
   const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
   const nowText = String(save.now);
   const robberyRow = one(
-    "SELECT last_robbery_at, last_robbery_amount, police_report_status, police_report_at, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
+    "SELECT last_robbery_at, last_robbery_amount, wallet_insurance_until, wallet_insurance_payout, police_report_status, police_report_at, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
     playerId,
   ) ?? save;
   const robbery = (() => {
@@ -3433,6 +3572,9 @@ export function getState(playerId: string) {
     const reportStatus =
       rawStatus === "pending" || rawStatus === "recovered" || rawStatus === "closed" ? rawStatus : "none";
     const lastAmount = Math.max(0, Number(robberyRow.last_robbery_amount ?? 0));
+    const insurancePayout = Math.max(0, Number(robberyRow.wallet_insurance_payout ?? 0));
+    const insuranceUntil = robberyRow.wallet_insurance_until ? String(robberyRow.wallet_insurance_until) : null;
+    const insuranceActive = Boolean(insuranceUntil && Date.parse(insuranceUntil) > Date.parse(nowText));
     const daysSince = lastAt ? (Date.parse(nowText) - Date.parse(lastAt)) / 86400_000 : Number.POSITIVE_INFINITY;
     return {
       lastAt,
@@ -3441,9 +3583,55 @@ export function getState(playerId: string) {
       reportAt: robberyRow.police_report_at ? String(robberyRow.police_report_at) : null,
       reportDueAt: robberyRow.police_report_due_at ? String(robberyRow.police_report_due_at) : null,
       reportPayout: Math.max(0, Number(robberyRow.police_report_payout ?? 0)),
-      canReport: Boolean(lastAt) && reportStatus === "none" && lastAmount > 0 && daysSince >= 0 && daysSince <= 7,
+      canReport:
+        Boolean(lastAt) &&
+        reportStatus === "none" &&
+        lastAmount - insurancePayout > 0 &&
+        daysSince >= 0 &&
+        daysSince <= 7,
+      insuranceUntil,
+      insuranceActive,
+      insurancePremium: WALLET_INSURANCE_PREMIUM,
+      insuranceDays: WALLET_INSURANCE_DAYS,
+      insuranceCoverPct: Math.round(WALLET_INSURANCE_COVER * 100),
+      insurancePayout,
     };
   })();
+  // Older saves have no case rows yet. Fill one from the last robbery.
+  if (robbery.lastAt && !one("SELECT id FROM police_cases WHERE player_id = ? AND robbery_at = ?", playerId, robbery.lastAt)) {
+    run(
+      "INSERT INTO police_cases (id, player_id, robbery_at, amount, status, reported_at, due_at, payout, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      randomUUID(),
+      playerId,
+      robbery.lastAt,
+      robbery.lastAmount,
+      robbery.reportStatus,
+      robbery.reportAt,
+      robbery.reportDueAt,
+      robbery.reportPayout,
+      robbery.lastAt,
+    );
+  }
+  const policeCases = many(
+    "SELECT id, robbery_at, amount, status, reported_at, due_at, payout FROM police_cases WHERE player_id = ? ORDER BY robbery_at DESC LIMIT 20",
+    playerId,
+  ).map((row) => {
+    const robberyAt = String(row.robbery_at);
+    const amount = Math.max(0, Number(row.amount ?? 0));
+    const status = ["pending", "recovered", "closed"].includes(String(row.status)) ? String(row.status) : "none";
+    const days = (Date.parse(nowText) - Date.parse(robberyAt)) / 86400_000;
+    return {
+      id: String(row.id),
+      robberyAt,
+      amount,
+      status,
+      reportedAt: row.reported_at ? String(row.reported_at) : null,
+      dueAt: row.due_at ? String(row.due_at) : null,
+      payout: Math.max(0, Number(row.payout ?? 0)),
+      canReport: status === "none" && amount > 0 && days >= 0 && days <= 7,
+      latest: robberyAt === robbery.lastAt,
+    };
+  });
   const bills = listBills(playerId, nowText);
   const weather = weatherFor(nowText);
   const sports = sportWorld(nowText);
@@ -3535,6 +3723,7 @@ export function getState(playerId: string) {
     skills,
     jail,
     robbery,
+    policeCases,
     business: businessOverview(playerId),
     boardroom: boardroomOverview(playerId),
     population: populationSummary(save.now as string),

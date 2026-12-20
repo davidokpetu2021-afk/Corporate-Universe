@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../state/GameContext";
-import { Avatar, Card, Empty } from "../../components/Bits";
+import { Avatar, Banner, Card, Empty } from "../../components/Bits";
 import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MessageMeta } from "../../types";
@@ -123,7 +123,7 @@ export function UniConnectApp() {
         </div>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       <div className="row between">
         <span className="section-label">Professional feed</span>
@@ -165,20 +165,24 @@ export function UniConnectApp() {
 
 export function MessagesApp() {
   const state = useGameState();
-  const { typingNpcs } = useGame();
+  const { typingNpcs, hiddenMessageIds } = useGame();
   const threads = state.relationships
     .filter((rel) => rel.is_contact)
     .map((rel) => {
       // Phone chats show phone messages only. In-person talk stays off the phone.
+      // A reply that is still typing stays hidden here until it lands.
       const thread = state.messages.filter(
-        (m) => m.npc_id === rel.npc_id && (m.channel ?? "phone") === "phone",
+        (m) =>
+          m.npc_id === rel.npc_id &&
+          (m.channel ?? "phone") === "phone" &&
+          !hiddenMessageIds.has(m.id),
       );
       const last = thread[thread.length - 1];
-      const waiting =
-        (state.pendingReplies ?? []).some(
-          (p) => p.npc_id === rel.npc_id && (p.channel ?? "phone") === "phone",
-        ) || Boolean(typingNpcs[typingKeyFor(rel.npc_id, "phone")]);
-      return { rel, last, waiting };
+      const pending = (state.pendingReplies ?? []).some(
+        (p) => p.npc_id === rel.npc_id && (p.channel ?? "phone") === "phone",
+      );
+      const typing = Boolean(typingNpcs[typingKeyFor(rel.npc_id, "phone")]);
+      return { rel, last, pending, typing };
     })
     .sort((a, b) => {
       const aTime = a.last ? Date.parse(a.last.created_at) : 0;
@@ -190,7 +194,7 @@ export function MessagesApp() {
   return (
     <div className="col" style={{ gap: 6 }}>
       <span className="section-label">Chats</span>
-      {threads.map(({ rel, last, waiting }) => (
+      {threads.map(({ rel, last, pending, typing }) => (
         <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card wa-chat-card">
           <div className="row" style={{ gap: 10 }}>
             <Avatar name={rel.name} />
@@ -201,7 +205,15 @@ export function MessagesApp() {
               </div>
               <div className="row between small">
                 <span className="muted truncate">
-                  {waiting ? "Typing…" : last ? (last.sender === "player" ? `You: ${last.body}` : last.body) : rel.role}
+                  {typing
+                    ? "Typing…"
+                    : pending
+                      ? "Waiting for reply…"
+                      : last
+                        ? last.sender === "player"
+                          ? `You: ${last.body}`
+                          : last.body
+                        : rel.role}
                 </span>
 
               </div>
@@ -242,6 +254,10 @@ export function MessageThread() {
     [state.messages, npcId, hiddenMessageIds],
   );
 
+  // When the player also talks to this person face to face, mark each phone
+  // bubble so the two chats stay easy to tell apart.
+  const showChannel =
+    thread.length > 0 && state.messages.some((m) => m.npc_id === npcId && m.channel === "face_to_face");
   const pending = (state.pendingReplies ?? []).find(
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "phone",
   );
@@ -258,14 +274,14 @@ export function MessageThread() {
     return () => clearInterval(id);
   }, [waitingOnNpc, refresh]);
 
-  if (!rel) return <Empty>Contact not found.</Empty>;
-
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
 
   // Show the last message when the thread opens, not the first.
   useEffect(() => {
     scrollDown();
   }, [thread.length, npcId]);
+
+  if (!rel) return <Empty>Contact not found.</Empty>;
 
   const send = async () => {
     const text = draft.trim();
@@ -308,6 +324,7 @@ export function MessageThread() {
           const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
           return (
             <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"} wa-bubble`}>
+              {showChannel ? <span className="channel-tag">Phone</span> : null}
               {m.body}
               {meta?.proposedAction ? (
                 <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
@@ -348,7 +365,7 @@ export function MessageThread() {
         <div ref={endRef} />
       </div>
 
-      {error ? <div className="banner bad">{error}</div> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       {suggestOpen ? (
         <SuggestionChips
@@ -465,8 +482,8 @@ export function ApplicationDetail() {
         <p className="card-text">{application.requirements}</p>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       {application.status === "interview" ? (
         <>
@@ -631,7 +648,7 @@ export function LinkedWorkApp() {
 
   return (
     <div className="col" style={{ gap: 10 }}>
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       {state.applications.length > 0 ? (
         <>
@@ -703,7 +720,7 @@ export function LinkedWorkApp() {
 
 export function BankApp() {
   const state = useGameState();
-  const { transfer, transferToPerson, requestLoan, repayLoan, reportRobbery, busy, error } = useGame();
+  const { transfer, transferToPerson, requestLoan, repayLoan, reportRobbery, buyInsurance, busy, error } = useGame();
   const [fromId, setFromId] = useState(state.accounts[0]?.id ?? "");
   const [toId, setToId] = useState(state.accounts[1]?.id ?? state.accounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
@@ -753,6 +770,13 @@ export function BankApp() {
     if (message) setNotice(message);
   };
 
+  const doInsure = async () => {
+    if (busy) return;
+    setNotice(null);
+    const message = await buyInsurance();
+    if (message) setNotice(message);
+  };
+
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Accounts</span>
@@ -770,8 +794,8 @@ export function BankApp() {
         </Card>
       ))}
 
-      {error ? <div className="banner bad">{error}</div> : null}
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       <Card className="accent">
         <span className="section-label">Theft and recovery</span>
@@ -795,7 +819,36 @@ export function BankApp() {
         ) : (
           <span className="small muted">No recent robbery to report.</span>
         )}
+        {state.robbery?.insurancePayout ? (
+          <span className="small muted">
+            Wallet insurance paid back {naira(state.robbery.insurancePayout)} after your last robbery.
+          </span>
+        ) : null}
       </Card>
+
+      {state.robbery ? (
+        <Card>
+          <span className="section-label">Wallet insurance</span>
+          {state.robbery.insuranceActive ? (
+            <span className="small">
+              Covered to {shortDate(state.robbery.insuranceUntil ?? "")}. If you are robbed, the insurer pays back{" "}
+              {state.robbery.insuranceCoverPct}% of the stolen wallet money.
+            </span>
+          ) : (
+            <span className="small muted">
+              Not covered. Wallet cover costs {naira(state.robbery.insurancePremium)} for{" "}
+              {state.robbery.insuranceDays} days. The premium comes from your bank account, or your wallet if the bank is
+              short. If you are robbed, the insurer pays back {state.robbery.insuranceCoverPct}% of the stolen wallet
+              money.
+            </span>
+          )}
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null} onClick={() => void doInsure()}>
+            {busy === "insurance"
+              ? "Saving…"
+              : `${state.robbery.insuranceActive ? "Extend cover" : "Buy cover"} · ${naira(state.robbery.insurancePremium)}`}
+          </button>
+        </Card>
+      ) : null}
 
       <Card className="accent">
         <span className="section-label">Transfer between accounts</span>
@@ -1000,7 +1053,7 @@ export function PropertyApp() {
         </div>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       {owned.length > 0 ? (
         <>
@@ -1233,8 +1286,8 @@ export function ContactsApp() {
             {busy === "contact" ? "…" : "Add"}
           </button>
         </div>
-        {notice ? <div className="banner good">{notice}</div> : null}
-        {error ? <div className="banner bad">{error}</div> : null}
+        {notice ? <Banner tone="good">{notice}</Banner> : null}
+        {error ? <Banner tone="bad">{error}</Banner> : null}
       </Card>
 
       <div className="row between">
@@ -1336,7 +1389,7 @@ export function TrainingApp() {
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Training programmes</span>
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
       {loading ? <Empty>Loading…</Empty> : null}
       {programs.length === 0 && !loading ? <Empty>No programmes open right now.</Empty> : null}
       {programs.map((p: any) => (
@@ -1478,8 +1531,8 @@ export function BillsApp() {
         </span>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <span className="section-label">Open bills</span>
       {unpaid.length === 0 ? <Empty>Everything is paid. Good.</Empty> : null}
@@ -1592,8 +1645,8 @@ export function SportsApp() {
         <span className="small muted">City Stadium holds the big matches. A seat goes on your calendar.</span>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <span className="section-label">Fixtures</span>
       {sports.fixtures.map((f) => (
@@ -1680,8 +1733,8 @@ export function TradeApp() {
         </span>
       </Card>
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <span className="section-label">Holdings</span>
       {state.holdings.length === 0 ? <Empty>No shares yet. Buy a position below.</Empty> : null}

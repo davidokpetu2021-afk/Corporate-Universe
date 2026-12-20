@@ -222,8 +222,12 @@ export const api = {
     }),
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
+  recordNotice: (text: string, tone: "good" | "bad") =>
+    request<{ state: GameState }>("/api/notifications/note", { playerKey: getPlayerKey(), text, tone }),
   reportRobbery: () =>
     request<{ message: string; state: GameState }>("/api/police/report-robbery", { playerKey: getPlayerKey() }),
+  buyInsurance: () =>
+    request<{ message: string; state: GameState }>("/api/bank/insurance", { playerKey: getPlayerKey() }),
   complainToHr: (topic?: string, detail?: string) => request<{ message: string; state: GameState }>("/api/hr/complain", { playerKey: getPlayerKey(), topic, detail }),
   completeOnboarding: () => request<{ message: string; state: GameState }>("/api/onboarding/complete", { playerKey: getPlayerKey() }),
   replyMail: (notificationId: string, text: string) => request<{ message: string; state: GameState }>("/api/mail/reply", { playerKey: getPlayerKey(), notificationId, text }),

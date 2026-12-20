@@ -461,6 +461,23 @@ ensureColumn("saves", "police_report_status", "TEXT");
 ensureColumn("saves", "police_report_at", "TEXT");
 ensureColumn("saves", "police_report_due_at", "TEXT");
 ensureColumn("saves", "police_report_payout", "REAL NOT NULL DEFAULT 0");
+ensureColumn("saves", "wallet_insurance_until", "TEXT");
+ensureColumn("saves", "wallet_insurance_payout", "REAL NOT NULL DEFAULT 0");
+
+// One row for each robbery. The notification centre shows them as police cases.
+db.exec(`
+CREATE TABLE IF NOT EXISTS police_cases (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  robbery_at TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'none',
+  reported_at TEXT,
+  due_at TEXT,
+  payout REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+`);
 ensureColumn("messages", "answered_at", "TEXT");
 ensureColumn("adoptions", "dismissed", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");

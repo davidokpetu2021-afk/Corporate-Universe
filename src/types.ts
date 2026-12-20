@@ -699,6 +699,24 @@ export interface RobberyInfo {
   reportDueAt: string | null;
   reportPayout: number;
   canReport: boolean;
+  insuranceUntil: string | null;
+  insuranceActive: boolean;
+  insurancePremium: number;
+  insuranceDays: number;
+  insuranceCoverPct: number;
+  insurancePayout: number;
+}
+
+export interface PoliceCase {
+  id: string;
+  robberyAt: string;
+  amount: number;
+  status: "none" | "pending" | "recovered" | "closed";
+  reportedAt: string | null;
+  dueAt: string | null;
+  payout: number;
+  canReport: boolean;
+  latest: boolean;
 }
 
 export interface WorldEvent {
@@ -1287,6 +1305,7 @@ export interface GameState {
   skills: PlayerSkill[];
   jail: JailInfo;
   robbery?: RobberyInfo;
+  policeCases?: PoliceCase[];
   population?: PopulationSummary;
   story?: StoryInfo;
 }

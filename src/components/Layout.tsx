@@ -2,7 +2,7 @@ import { useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { clock, gameDay, relativeTime, shortDate } from "../lib/format";
-import { Empty } from "./Bits";
+import { Banner, Empty } from "./Bits";
 import { LineIcon } from "./Icons";
 import { NotificationBanner } from "./NotificationBanner";
 import type { Notification } from "../types";
@@ -71,9 +71,9 @@ export default function Layout() {
 
       {error ? (
         <div style={{ padding: "0 16px" }}>
-          <div className="banner bad" onClick={clearError} role="alert">
+          <Banner tone="bad" text={error} onClick={clearError} role="alert">
             {error} <span className="muted small">(tap to dismiss)</span>
-          </div>
+          </Banner>
         </div>
       ) : null}
 
@@ -137,7 +137,9 @@ export default function Layout() {
                         </span>
                         <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
                       </div>
-                      <span className="small muted notif-preview">{n.body}</span>
+                      {n.body && n.body !== n.title ? (
+                        <span className="small muted notif-preview">{n.body}</span>
+                      ) : null}
                       <span className="small" style={{ color: "var(--muted-2)" }}>
                         {n.sender || n.app} · open ›
                       </span>

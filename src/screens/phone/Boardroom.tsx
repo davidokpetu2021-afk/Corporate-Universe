@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useGame, useGameState } from "../../state/GameContext";
-import { Card, Empty } from "../../components/Bits";
+import { Banner, Card, Empty } from "../../components/Bits";
 import { clock, naira, shortDate } from "../../lib/format";
 import type { BoardMeeting } from "../../types";
 
@@ -97,7 +97,7 @@ function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
 
   return (
     <div className="col" style={{ gap: 8 }}>
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       {meeting.status === "scheduled" ? (
         <button className="btn btn-sm btn-accent" disabled={busy !== null || !meeting.can_join} onClick={() => void run(() => joinBoardMeeting(meeting.id))}>
@@ -474,7 +474,7 @@ export function BoardroomApp() {
                     ))}
                   </div>
                 ) : null}
-                {notice ? <div className="banner good">{notice}</div> : null}
+                {notice ? <Banner tone="good">{notice}</Banner> : null}
                 <button className="btn btn-accent btn-block" disabled={busy !== null || title.trim().length < 3} onClick={() => void schedule()}>
                   {busy === "board" ? "Scheduling…" : "Send invitations"}
                 </button>

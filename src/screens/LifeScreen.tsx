@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Card, Collapse, Empty, Meter, PageHead, Tabs } from "../components/Bits";
+import { BackLink, Banner, Card, Collapse, Empty, Meter, PageHead, Tabs } from "../components/Bits";
 import { naira, shortDate, clock } from "../lib/format";
 
 const STAGE_LABEL: Record<string, string> = {
@@ -75,8 +75,8 @@ export default function LifeScreen() {
       <BackLink to="/">Home</BackLink>
       <PageHead title="Life" sub="Family, home, gym and hospital" />
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <Tabs
         label="Life sections"

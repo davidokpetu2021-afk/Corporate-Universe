@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
-import { Card, Collapse, Empty, PageHead } from "../components/Bits";
+import { Banner, Card, Collapse, Empty, PageHead } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
 
 export default function FinanceScreen() {
@@ -8,9 +8,9 @@ export default function FinanceScreen() {
   const { transfer, busy, error } = useGame();
   const total = state.accounts.reduce((sum, a) => sum + a.balance, 0);
   const personal = state.accounts.find((a) => a.kind === "personal");
-  const business = state.accounts.find((a) => a.kind === "company");
+  const target = state.accounts.find((a) => a.kind === "company") ?? state.accounts.find((a) => a.kind === "bank") ?? state.accounts.find((a) => a.id !== personal?.id);
   const [fromId, setFromId] = useState(personal?.id ?? "");
-  const [toId, setToId] = useState(business?.id ?? "");
+  const [toId, setToId] = useState(target?.id ?? "");
   const [amount, setAmount] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -102,9 +102,9 @@ export default function FinanceScreen() {
         ))}
       </Collapse>
 
-      <Collapse title="Move money" summary="Wallet to business account">
+      <Collapse title="Move money" summary="Between your accounts">
         {state.accounts.length < 2 ? (
-          <Empty>Register a business to get a business account.</Empty>
+          <Empty>You need two accounts to move money.</Empty>
         ) : (
           <div className="col" style={{ gap: 8 }}>
             <select className="input" value={fromId} onChange={(e) => setFromId(e.target.value)}>
@@ -124,8 +124,8 @@ export default function FinanceScreen() {
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
             />
-            {error ? <div className="banner bad">{error}</div> : null}
-            {notice ? <div className="banner good">{notice}</div> : null}
+            {error ? <Banner tone="bad">{error}</Banner> : null}
+            {notice ? <Banner tone="good">{notice}</Banner> : null}
             <button className="btn btn-accent btn-block" disabled={busy !== null || !amount} onClick={() => void move()}>
               {busy === "transfer" ? "Moving…" : "Transfer"}
             </button>

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, api, resetPlayerKey } from "../lib/api";
 import type { GameConfig, GameState } from "../types";
 
@@ -66,7 +66,9 @@ interface GameContextValue {
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
+  logNotice: (text: string, tone: "good" | "bad") => void;
   reportRobbery: () => Promise<string | null>;
+  buyInsurance: () => Promise<string | null>;
   complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
   completeOnboarding: () => Promise<string | null>;
   replyMail: (notificationId: string, text: string) => Promise<string | null>;
@@ -129,6 +131,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
   const [typingNpcs, setTypingNpcs] = useState<Record<string, boolean>>({});
   const [hiddenMessageIds, setHiddenMessageIds] = useState<Set<string>>(new Set());
+  const noticeLog = useRef<Record<string, number>>({});
   const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
@@ -612,6 +615,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [wrap],
   );
 
+  // Every red or green feedback bar also becomes a notification. The server
+  // saves it under the "notice" app, which stays out of Corporate Mail.
+  const logNotice = useCallback((text: string, tone: "good" | "bad") => {
+    const clean = text.trim();
+    if (!clean) return;
+    const key = `${tone}:${clean}`;
+    const stamp = Date.now();
+    if (noticeLog.current[key] && stamp - noticeLog.current[key] < 15000) return;
+    noticeLog.current[key] = stamp;
+    void api
+      .recordNotice(clean, tone)
+      .then((result) => setState(result.state))
+      .catch(() => undefined);
+  }, []);
+
   const complainToHr = useCallback(async (topic?: string, detail?: string) => {
     setBusy("hr");
     setError(null);
@@ -983,6 +1001,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
   const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
+  const buyInsurance = useCallback(() => act("insurance", () => api.buyInsurance()), [act]);
 
   const startNewGame = useCallback(async () => {
     setBusy("new-game");
@@ -1045,7 +1064,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createPost,
       toggleLike,
       markRead,
+      logNotice,
       reportRobbery,
+      buyInsurance,
       complainToHr,
       completeOnboarding,
       replyMail,
@@ -1117,7 +1138,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createPost,
       toggleLike,
       markRead,
+      logNotice,
       reportRobbery,
+      buyInsurance,
       complainToHr,
       requestReview,
       scheduleBoardMeeting,

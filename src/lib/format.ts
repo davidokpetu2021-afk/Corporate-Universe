@@ -1,7 +1,9 @@
 export const naira = (value: number, compact = false): string => {
-  if (compact && Math.abs(value) >= 1_000_000) return `₦${(value / 1_000_000).toFixed(1)}m`;
-  if (compact && Math.abs(value) >= 10_000) return `₦${Math.round(value / 1000)}k`;
-  return `₦${Math.round(value).toLocaleString("en-NG")}`;
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  if (compact && abs >= 1_000_000) return `${sign}₦${(abs / 1_000_000).toFixed(1)}m`;
+  if (compact && abs >= 10_000) return `${sign}₦${Math.round(abs / 1000)}k`;
+  return `${sign}₦${Math.round(abs).toLocaleString("en-NG")}`;
 };
 
 export const shortDate = (iso: string): string =>
@@ -46,8 +48,12 @@ export function relativeTime(iso: string, nowIso: string): string {
 /** True for notices that belong in Corporate Mail. Chat and the news feed
  *  keep their own apps; routine actions such as meals and visits stay out. */
 export function isMailNotification(n: { app: string; title: string }): boolean {
-  if (n.app === "messages" || n.app === "newswire") return false;
+  if (n.app === "messages" || n.app === "newswire" || n.app === "notice") return false;
   if (n.app === "world") {
+    // Deaths and age-stage notices stay out of mail. They show only in the
+    // notification centre, and only for people in the player's relations.
+    if (/ has died$/i.test(n.title)) return false;
+    if (/ is now (infant|child|adolescent|adult|middle age|old age)$/i.test(n.title)) return false;
     return !(
       n.title === "Meal" ||
       n.title === "Sleep" ||

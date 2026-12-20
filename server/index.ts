@@ -51,6 +51,8 @@ import {
   getMailReplySuggestions,
   replyToMail,
   reportRobbery,
+  recordNotice,
+  buyWalletInsurance,
   requestPerformanceReview,
   pursueDeal,
   gymJoin,
@@ -726,6 +728,18 @@ app.post("/api/police/report-robbery", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = reportRobbery(player.id as string);
   res.json({ message: result.message, state: getState(player.id as string) });
+});
+
+app.post("/api/bank/insurance", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = buyWalletInsurance(player.id as string);
+  res.json({ message: result.message, state: getState(player.id as string) });
+});
+
+app.post("/api/notifications/note", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = recordNotice(player.id as string, req.body?.text, req.body?.tone);
+  res.json(result);
 });
 
 app.post("/api/notifications/read", (req, res) => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Card, Collapse, Meter, PageHead } from "../components/Bits";
+import { BackLink, Banner, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
 import { clock, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
@@ -340,8 +340,8 @@ export default function LocationScreen() {
       />
       <p className="small muted">Open {hoursText(config?.locationHours?.[location.id])}</p>
 
-      {summary ? <div className="banner good">{summary}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {summary ? <Banner tone="good">{summary}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <Card>
         <div className="row between">

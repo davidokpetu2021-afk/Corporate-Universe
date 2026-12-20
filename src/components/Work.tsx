@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { api } from "../lib/api";
 import { clock, naira, shortDate } from "../lib/format";
-import { Card, Empty, SectionLabel } from "./Bits";
+import { Banner, Card, Empty, SectionLabel } from "./Bits";
 import type { CompanyDepartment, WorkTask } from "../types";
 
 const APPROACHES: { id: "careful" | "fast" | "delegate" | "escalate"; label: string; hint: string }[] = [
@@ -147,7 +147,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
         </Card>
       ) : null}
       <Card>
-        {notice ? <div className="banner good">{notice}</div> : null}
+        {notice ? <Banner tone="good">{notice}</Banner> : null}
         {!state.employment ? (
           <Empty>No employer. Work tasks start when you accept a role.</Empty>
         ) : open.length === 0 ? (
@@ -341,7 +341,7 @@ export function CompanyOps() {
 
   return (
     <>
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
       <SectionLabel>Operations</SectionLabel>
       <Card>
         <div className="row between small">

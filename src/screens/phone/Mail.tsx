@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
-import { Card, Empty } from "../../components/Bits";
+import { Banner, Card, Empty } from "../../components/Bits";
 import { LineIcon } from "../../components/Icons";
 import { api } from "../../lib/api";
 import { clock, isMailNotification, shortDate } from "../../lib/format";
@@ -79,7 +79,7 @@ export function MailApp() {
 
   return (
     <div className="col" style={{ gap: 8 }}>
-      {notice ? <div className="banner good">{notice}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
       <div className="row between mail-toolbar">
         <span className="section-label">Inbox · {unread} unread</span>
         <button

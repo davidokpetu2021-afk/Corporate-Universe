@@ -1,6 +1,35 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { LineIcon } from "./Icons";
+import { useGame } from "../state/GameContext";
+
+/** Red or green feedback bar. It also saves its text as a notification. */
+export function Banner({
+  tone,
+  children,
+  text,
+  className = "",
+  onClick,
+  role,
+}: {
+  tone: "good" | "bad";
+  children: ReactNode;
+  text?: string;
+  className?: string;
+  onClick?: () => void;
+  role?: string;
+}) {
+  const { logNotice } = useGame();
+  const plain = (text ?? (typeof children === "string" ? children : "")).trim();
+  useEffect(() => {
+    if (plain) logNotice(plain, tone);
+  }, [plain, tone, logNotice]);
+  return (
+    <div className={`banner ${tone} ${className}`.trim()} onClick={onClick} role={role}>
+      {children}
+    </div>
+  );
+}
 
 /** A card that folds away to one bar. Tap the bar to show the content. */
 export function Collapse({

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
-import { Avatar, Card, Empty, Meter } from "../components/Bits";
+import { Avatar, Banner, Card, Empty, Meter } from "../components/Bits";
 import { parseMeta, SuggestionChips } from "../screens/phone/apps";
 
 export default function TalkScreen() {
@@ -34,18 +34,13 @@ export default function TalkScreen() {
     [state.messages, npcId, hiddenMessageIds],
   );
 
-  if (!rel) return <Empty>Contact not found.</Empty>;
+  // When the player also sends phone messages to this person, mark each
+  // in-person bubble so the two chats stay easy to tell apart.
+  const showChannel =
+    thread.length > 0 &&
+    state.messages.some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone");
 
   const placeName = (id: string) => config?.locations.find((l) => l.id === id)?.name ?? id;
-  // In-person talk needs both people in the same room at this moment.
-  const together = rel.current_location === state.character.location_id;
-  const theirPlace = placeName(rel.current_location);
-  const myPlace = placeName(state.character.location_id);
-
-  const ask = async () => {
-    const result = await askForNumber(rel.npc_id);
-    if (result) setNumberLine(result.line);
-  };
 
   const presets =
     npcId === "npc-hr-officer-chika"
@@ -65,16 +60,33 @@ export default function TalkScreen() {
     return () => clearTimeout(id);
   }, [suggestOpen]);
 
+  // Show the newest line when the talk screen opens or a reply lands.
+  useEffect(() => {
+    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+  }, [thread.length, npcId]);
+
+  if (!rel) return <Empty>Contact not found.</Empty>;
+
+  const ask = async () => {
+    const result = await askForNumber(rel.npc_id);
+    if (result) setNumberLine(result.line);
+  };
+
+  // In-person talk needs both people in the same room at this moment.
+  const together = rel.current_location === state.character.location_id;
+  const theirPlace = placeName(rel.current_location);
+  const myPlace = placeName(state.character.location_id);
+
   const send = async () => {
     const text = draft.trim();
-    if (!text || busy || !together) return;
+    if (!text || busy || !together || rel.online === false) return;
     setDraft("");
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
   };
 
   const sendLine = async (text: string) => {
-    if (busy || !together) return;
+    if (busy || !together || rel.online === false) return;
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
   };
@@ -158,6 +170,7 @@ export default function TalkScreen() {
           const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
           return (
             <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
+              {showChannel ? <span className="channel-tag">In person</span> : null}
               {m.body}
               {meta?.proposedAction ? (
                 <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
@@ -186,7 +199,7 @@ export default function TalkScreen() {
         <div ref={endRef} />
       </div>
 
-      {error ? <div className="banner bad">{error}</div> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
       {!together ? (
         <div className="banner bad">
           {rel.name.split(" ")[0]} is at {theirPlace} now. You are at {myPlace}. Go to the same place to talk in

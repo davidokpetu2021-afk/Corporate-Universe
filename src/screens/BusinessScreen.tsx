@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { Card, Collapse, Empty, PageHead, Stat, Tabs } from "../components/Bits";
+import { Banner, Card, Collapse, Empty, PageHead, Stat, Tabs } from "../components/Bits";
 import { clock, naira, shortDate } from "../lib/format";
 import { CompanyOps } from "../components/Work";
 
@@ -75,8 +75,8 @@ export default function BusinessScreen() {
     <div className="page">
       <PageHead title="Business" />
 
-      {notice ? <div className="banner good">{notice}</div> : null}
-      {error ? <div className="banner bad">{error}</div> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {error ? <Banner tone="bad">{error}</Banner> : null}
       {registration && registration.status === "operating" && !atFacility ? (
         <div className="banner">
           Visit your business premises to manage it. The phone app shows only a summary and analytics.
