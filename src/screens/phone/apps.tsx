@@ -741,8 +741,9 @@ export function BankApp() {
           <span className="small muted">{a.label}</span>
           <span style={{ fontSize: 24, fontWeight: 700, letterSpacing: "-0.02em" }}>{naira(a.balance)}</span>
           <span className="small muted">
-            {a.kind === "personal" ? "Personal" : "Company"} account · Credit limit {naira(a.credit_limit)}
+            {a.kind === "personal" ? "Wallet" : a.kind === "bank" ? "Bank" : "Company"} account · Credit limit {naira(a.credit_limit)}
           </span>
+          {a.kind === "bank" ? <span className="small muted">Monthly maintenance ₦500 · 0.5% transfer charge</span> : null}
           <span className="small mono" style={{ color: "var(--muted-2)" }}>
             Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
           </span>

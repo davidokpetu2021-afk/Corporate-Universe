@@ -1968,14 +1968,22 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   // The marriage is fixed. Kemi is the wife from the first day.
   ensureMarriage(playerId);
 
-  // Ledger accounts: personal wallet always exists.
+  // Ledger accounts: wallet (cash) and bank (savings) both exist.
   const personalAccount = randomUUID();
   run(
     `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
-     VALUES (?, ?, 'Personal wallet', 'personal', 'NGN', 0, ?)`,
+     VALUES (?, ?, 'Wallet', 'personal', 'NGN', 0, ?)`,
     personalAccount,
     playerId,
     accountNumberFor(personalAccount),
+  );
+  const bankAccount = randomUUID();
+  run(
+    `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
+     VALUES (?, ?, 'Bank account', 'bank', 'NGN', 0, ?)`,
+    bankAccount,
+    playerId,
+    accountNumberFor(bankAccount),
   );
   postTransaction({
     playerId,
@@ -2990,6 +2998,80 @@ function defaultNotificationSender(app: string): string {
   }
 }
 
+function attemptRobbery(playerId: string, now: string) {
+  const save = one("SELECT last_robbery_check, last_robbery_at FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  const date = now.slice(0, 10);
+  if (String(save.last_robbery_check ?? "") === date) return;
+  run("UPDATE saves SET last_robbery_check = ? WHERE player_id = ?", date, playerId);
+  const hour = new Date(now).getUTCHours();
+  const late = hour >= 22 || hour <= 4;
+  if (!late) return;
+  const lastRobbery = save.last_robbery_at ? String(save.last_robbery_at) : null;
+  const daysSince = lastRobbery ? (Date.parse(now) - Date.parse(lastRobbery)) / 86400_000 : 999;
+  if (daysSince < 45) return;
+  // ~4 robberies a year: roll once per late night.
+  if (Math.random() > 0.5) return;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  if (!character) return;
+  const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const balance = wallet ? ledgerBalance(playerId, wallet.id as string) : 0;
+  if (wallet && balance > 0) {
+    postTransaction({
+      playerId,
+      accountId: wallet.id as string,
+      amount: -balance,
+      type: "robbery",
+      description: "Robbed on the street",
+      reference: `rob-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+  }
+  run("UPDATE saves SET last_robbery_at = ? WHERE player_id = ?", now, playerId);
+  const beatUp = Math.random() < 0.4;
+  if (beatUp) {
+    run("UPDATE characters SET energy = 10, hospital_until = ? WHERE player_id = ?", addHours(now, 24), playerId);
+  }
+  const eventId = recordEvent(playerId, "life.robbery", { amount: balance, beatUp }, "system");
+  notify(
+    playerId,
+    "life",
+    "Robbed",
+    beatUp
+      ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken. You are in hospital.`
+      : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`,
+    eventId,
+  );
+}
+
+function applyBankMaintenance(playerId: string, now: string) {
+  const save = one("SELECT last_bank_maintenance_at FROM saves WHERE player_id = ?", playerId);
+  if (!save) return;
+  const last = save.last_bank_maintenance_at ? String(save.last_bank_maintenance_at) : null;
+  // Maintenance runs once per game month (about 30 days).
+  const lastMs = last ? Date.parse(last) : 0;
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) return;
+  const monthMs = 30 * 24 * 3600_000;
+  if (last && nowMs - lastMs < monthMs) return;
+  const bank = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'bank'", playerId);
+  if (!bank) return;
+  const fee = 500;
+  const balance = ledgerBalance(playerId, bank.id as string);
+  if (balance >= fee) {
+    postTransaction({
+      playerId,
+      accountId: bank.id as string,
+      amount: -fee,
+      type: "maintenance",
+      description: "Monthly bank maintenance",
+      reference: `maint-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+  }
+  run("UPDATE saves SET last_bank_maintenance_at = ? WHERE player_id = ?", now, playerId);
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
@@ -3003,6 +3085,8 @@ export function getState(playerId: string) {
   ensureStarterTenancy(playerId, String(save.now));
   settlePendingLoans(playerId, save.now as string);
   serviceLoans(playerId, save.now as string);
+  applyBankMaintenance(playerId, save.now as string);
+  attemptRobbery(playerId, save.now as string);
   maybeJailForDebt(playerId, save.now as string);
   releaseIfServed(playerId, save.now as string);
   const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
@@ -6006,6 +6090,20 @@ export function dialogueContext(
     playerId,
     npc.id as string,
   );
+  // Kemi is the spouse: she notices late nights and absence, and is not always
+  // warm about them.
+  if (npcKey(npc) === "npc-kemi") {
+    const hour = new Date(now).getUTCHours();
+    const homeLoc = homeLocationFor(playerId);
+    const playerLoc = character.location_id;
+    if (hour >= 22 || hour <= 4) {
+      if (playerLoc !== homeLoc) {
+        memories.unshift({ summary: "It is late at night and the player is still not home. This is not the first time." });
+      } else {
+        memories.unshift({ summary: "The player came home late. Kemi is tired of waiting up." });
+      }
+    }
+  }
   const company = npc.company_id ? one("SELECT name FROM companies WHERE id = ?", npc.company_id) : undefined;
 
   // Every NPC gets their own current status, about text and present state.
@@ -6588,11 +6686,13 @@ export function transferFunds(playerId: string, fromAccountId: unknown, toAccoun
   if (!from || !to) throw new GameError("Account not found.", 404);
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = save.now as string;
+  const involvesBank = String(from.kind) === "bank" || String(to.kind) === "bank";
+  const fee = involvesBank ? Math.max(100, Math.round(amount * 0.005)) : 0;
   const reference = `trf-${randomUUID().slice(0, 8)}`;
   postTransaction({
     playerId,
     accountId: fromAccountId,
-    amount: -amount,
+    amount: -(amount + fee),
     type: "transfer_out",
     description: `Transfer to ${to.label}`,
     reference,
@@ -6607,6 +6707,7 @@ export function transferFunds(playerId: string, fromAccountId: unknown, toAccoun
     reference: `${reference}-in`,
     timestamp: now,
   });
+
   // Keep company cash in sync when a company account is involved.
   const owned = playerOwnedCompany(playerId);
   if (owned) {
@@ -6614,8 +6715,9 @@ export function transferFunds(playerId: string, fromAccountId: unknown, toAccoun
     if (compAccount) syncCompanyCash(playerId, owned.id as string, compAccount.id as string);
   }
   const eventId = recordEvent(playerId, "finance.transfer", { from: from.label, to: to.label, amount }, "player_action");
-  notify(playerId, "bank", "Transfer complete", `₦${amount.toLocaleString("en-NG")} moved from ${from.label} to ${to.label}.`, eventId);
-  return { message: `Transferred ₦${amount.toLocaleString("en-NG")}.`, state: getState(playerId) };
+  const feeNote = fee > 0 ? ` (charge ₦${fee.toLocaleString("en-NG")})` : "";
+  notify(playerId, "bank", "Transfer complete", `₦${amount.toLocaleString("en-NG")} moved from ${from.label} to ${to.label}${feeNote}.`, eventId);
+  return { message: `Transferred ₦${amount.toLocaleString("en-NG")}${feeNote}.`, state: getState(playerId) };
 }
 
 /** Send money to a person by their 10-digit account number. */

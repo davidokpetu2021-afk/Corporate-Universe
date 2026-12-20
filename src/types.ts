@@ -446,7 +446,7 @@ export interface Account {
   id: string;
   player_id: string;
   label: string;
-  kind: "personal" | "company";
+  kind: "personal" | "bank" | "company";
   currency: string;
   credit_limit: number;
   account_number?: string | null;

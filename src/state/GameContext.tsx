@@ -415,6 +415,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
         const newReply = (result.state.messages ?? []).find(
           (m) => m.sender === "npc" && m.npc_id === npcId && !oldIds.has(m.id),
         );
+        // Typing dots only appear when a reply comes now. Queued, delayed or
+        // unavailable replies (AI down, person busy or asleep) never animate.
         if (newReply && result.reply) {
           const delay = Math.min(7000, Math.max(3000, result.reply.length * 50));
           setHiddenMessageIds((prev) => {
