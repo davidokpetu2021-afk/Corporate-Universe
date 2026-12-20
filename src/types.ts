@@ -700,7 +700,6 @@ export interface RobberyInfo {
   reportAt: string | null;
   reportDueAt: string | null;
   reportPayout: number;
-  canReport: boolean;
   insuranceUntil: string | null;
   insuranceActive: boolean;
   insurancePremium: number;

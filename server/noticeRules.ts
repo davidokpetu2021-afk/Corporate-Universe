@@ -16,7 +16,7 @@ export type NoticeAction = "insert" | "group" | "skip";
 /** Decide what to do with a bar notice whose text matches the latest saved
  *  notice. Times are compared with the real clock, not the game clock. */
 export function decideNoticeAction(
-  existing: { created_at: string; repeat_count: number } | undefined,
+  existing: { created_at: string } | undefined,
   realNowMs: number,
 ): NoticeAction {
   if (!existing) return "insert";

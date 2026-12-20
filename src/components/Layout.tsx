@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { clock, gameDay, relativeTime, shortDate } from "../lib/format";
+import { appLabel, clock, gameDay, relativeTime, shortDate } from "../lib/format";
 import { Banner, Empty } from "./Bits";
 import { LineIcon } from "./Icons";
 import { NotificationBanner } from "./NotificationBanner";
@@ -147,7 +147,7 @@ export default function Layout() {
                         <span className="small muted notif-preview">{n.body}</span>
                       ) : null}
                       <span className="small" style={{ color: "var(--muted-2)" }}>
-                        {n.sender || n.app} · open ›
+                        {n.sender || appLabel(n.app)} · open ›
                       </span>
                     </div>
                   </button>

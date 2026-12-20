@@ -76,7 +76,11 @@ const APP_LABELS: Record<string, string> = {
   messages: "Messages",
   newswire: "Newswire",
   calendar: "Calendar",
-  work: "Work",
+  linkedwork: "LinkedWork",
+  business: "Business",
+  bills: "Bills",
+  hospital: "Hospital",
+  family: "Family",
 };
 
 /** Short name for a notification app in filters and cards. */

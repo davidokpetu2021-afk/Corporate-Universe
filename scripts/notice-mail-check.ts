@@ -36,15 +36,15 @@ assert.equal(isLifeEventNotification({ app: "notice", title: "Kemi has died" }),
 // --- Bar notice grouping ---
 const now = Date.parse("2026-12-20T12:00:00.000Z");
 assert.equal(decideNoticeAction(undefined, now), "insert");
-assert.equal(decideNoticeAction({ created_at: new Date(now - 500).toISOString(), repeat_count: 0 }, now), "skip");
-assert.equal(decideNoticeAction({ created_at: new Date(now - NOTICE_DEDUPE_MS).toISOString(), repeat_count: 0 }, now), "group");
-assert.equal(decideNoticeAction({ created_at: new Date(now - 5 * 3600_000).toISOString(), repeat_count: 3 }, now), "group");
+assert.equal(decideNoticeAction({ created_at: new Date(now - 500).toISOString() }, now), "skip");
+assert.equal(decideNoticeAction({ created_at: new Date(now - NOTICE_DEDUPE_MS).toISOString() }, now), "group");
+assert.equal(decideNoticeAction({ created_at: new Date(now - 5 * 3600_000).toISOString() }, now), "group");
 assert.equal(
-  decideNoticeAction({ created_at: new Date(now - NOTICE_GROUP_WINDOW_MS - 1).toISOString(), repeat_count: 0 }, now),
+  decideNoticeAction({ created_at: new Date(now - NOTICE_GROUP_WINDOW_MS - 1).toISOString() }, now),
   "insert",
 );
-assert.equal(decideNoticeAction({ created_at: new Date(now + 3600_000).toISOString(), repeat_count: 0 }, now), "insert");
-assert.equal(decideNoticeAction({ created_at: "not a date", repeat_count: 0 }, now), "insert");
+assert.equal(decideNoticeAction({ created_at: new Date(now + 3600_000).toISOString() }, now), "insert");
+assert.equal(decideNoticeAction({ created_at: "not a date" }, now), "insert");
 
 // --- Notice title ---
 assert.equal(noticeTitle("Short line"), "Short line");

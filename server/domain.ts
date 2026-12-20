@@ -1131,12 +1131,12 @@ export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknow
   const tone = toneRaw === "bad" ? "bad" : "good";
   const sender = tone === "bad" ? "Alert" : "Update";
   const latest = one(
-    "SELECT id, created_at, repeat_count FROM notifications WHERE player_id = ? AND app = 'notice' AND body = ? ORDER BY created_at DESC LIMIT 1",
+    "SELECT id, created_at FROM notifications WHERE player_id = ? AND app = 'notice' AND body = ? ORDER BY created_at DESC LIMIT 1",
     playerId,
     text,
   );
   const action = decideNoticeAction(
-    latest ? { created_at: String(latest.created_at), repeat_count: Number(latest.repeat_count ?? 0) } : undefined,
+    latest ? { created_at: String(latest.created_at) } : undefined,
     Date.now(),
   );
   if (action === "insert") {
@@ -3492,10 +3492,7 @@ export function getState(playerId: string) {
   );
   // Life events of the player's relations, for the Life events view.
   const lifeEvents = many(
-    `SELECT * FROM notifications WHERE player_id = ? AND app = 'world' AND (
-       title LIKE '% has died' OR title LIKE '% is now %' OR title LIKE '% condition'
-       OR title LIKE '%health improved' OR title LIKE '%expecting' OR title LIKE '%had a baby'
-     ) ORDER BY created_at DESC LIMIT 200`,
+    "SELECT * FROM notifications WHERE player_id = ? AND app = 'world' ORDER BY created_at DESC",
     playerId,
   )
     .filter((row) => isLifeEventNotification({ app: "world", title: String(row.title) }))
@@ -3635,7 +3632,6 @@ export function getState(playerId: string) {
     const insurancePayout = Math.max(0, Number(robberyRow.wallet_insurance_payout ?? 0));
     const insuranceUntil = robberyRow.wallet_insurance_until ? String(robberyRow.wallet_insurance_until) : null;
     const insuranceActive = Boolean(insuranceUntil && Date.parse(insuranceUntil) > Date.parse(nowText));
-    const daysSince = lastAt ? (Date.parse(nowText) - Date.parse(lastAt)) / 86400_000 : Number.POSITIVE_INFINITY;
     return {
       lastAt,
       lastAmount,
@@ -3643,12 +3639,6 @@ export function getState(playerId: string) {
       reportAt: robberyRow.police_report_at ? String(robberyRow.police_report_at) : null,
       reportDueAt: robberyRow.police_report_due_at ? String(robberyRow.police_report_due_at) : null,
       reportPayout: Math.max(0, Number(robberyRow.police_report_payout ?? 0)),
-      canReport:
-        Boolean(lastAt) &&
-        reportStatus === "none" &&
-        lastAmount - insurancePayout > 0 &&
-        daysSince >= 0 &&
-        daysSince <= 7,
       insuranceUntil,
       insuranceActive,
       insurancePremium: WALLET_INSURANCE_PREMIUM,
