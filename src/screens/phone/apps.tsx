@@ -165,12 +165,13 @@ export function UniConnectApp() {
 
 export function MessagesApp() {
   const state = useGameState();
+  const { typingNpcs } = useGame();
   const threads = state.relationships
     .filter((rel) => rel.is_contact)
     .map((rel) => {
       const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
       const last = thread[thread.length - 1];
-      const waiting = (state.pendingReplies ?? []).some((p) => p.npc_id === rel.npc_id);
+      const waiting = (state.pendingReplies ?? []).some((p) => p.npc_id === rel.npc_id) || Boolean(typingNpcs[rel.npc_id]);
       return { rel, last, waiting };
     })
     .sort((a, b) => {
@@ -209,7 +210,7 @@ export function MessagesApp() {
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, refresh } = useGame();
+  const { sendMessage, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
   const [draft, setDraft] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -225,18 +226,19 @@ export function MessageThread() {
   ];
   const thread = useMemo(
     () => state.messages
-      .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone")
+      .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone" && !hiddenMessageIds.has(m.id))
       .sort((a, b) => {
         const t = Date.parse(a.created_at) - Date.parse(b.created_at);
         if (t !== 0) return t;
         if (a.sender === b.sender) return 0;
         return a.sender === "player" ? -1 : 1;
       }),
-    [state.messages, npcId],
+    [state.messages, npcId, hiddenMessageIds],
   );
 
   const pending = (state.pendingReplies ?? []).find((p) => p.npc_id === npcId);
   const waitingOnNpc = Boolean(pending)
+    || Boolean(typingNpcs[npcId ?? ""])
     || Boolean(thread.length > 0 && thread[thread.length - 1].sender === "player");
 
   // An unanswered message is retried on the server. Poll while the player waits
@@ -318,11 +320,15 @@ export function MessageThread() {
             </div>
           );
         })}
-        {pending ? (
+        {pending || typingNpcs[npcId ?? ""] ? (
           <div className="wa-waiting" role="status">
-            <span className="wa-waiting-dot" aria-hidden />
+            <span className="wa-typing" aria-hidden>
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+            </span>
             <span>
-              Waiting for reply · {rel.online_label ?? (rel.online ? "no answer yet" : "asleep")}
+              {pending ? `Waiting for reply · ${rel.online_label ?? (rel.online ? "no answer yet" : "asleep")}` : "Typing…"}
             </span>
           </div>
         ) : null}

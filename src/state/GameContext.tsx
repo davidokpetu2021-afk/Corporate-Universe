@@ -7,6 +7,8 @@ interface GameContextValue {
   state: GameState | null;
   liveNow: string;
   loading: boolean;
+  typingNpcs: Record<string, boolean>;
+  hiddenMessageIds: Set<string>;
   busy: string | null;
   error: string | null;
   offline: boolean;
@@ -118,6 +120,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
+  const [typingNpcs, setTypingNpcs] = useState<Record<string, boolean>>({});
+  const [hiddenMessageIds, setHiddenMessageIds] = useState<Set<string>>(new Set());
   const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
@@ -402,9 +406,42 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendMessage = useCallback(
-    (npcId: string, body: string, channel?: "phone" | "face_to_face") =>
-      wrap("message", async () => (await api.sendMessage(npcId, body, channel)).state),
-    [wrap],
+    async (npcId: string, body: string, channel?: "phone" | "face_to_face") => {
+      setBusy("message");
+      setError(null);
+      try {
+        const result = await api.sendMessage(npcId, body, channel);
+        const oldIds = new Set((state?.messages ?? []).map((m) => m.id));
+        const newReply = (result.state.messages ?? []).find(
+          (m) => m.sender === "npc" && m.npc_id === npcId && !oldIds.has(m.id),
+        );
+        if (newReply && result.reply) {
+          const delay = Math.min(7000, Math.max(3000, result.reply.length * 50));
+          setHiddenMessageIds((prev) => {
+            const next = new Set(prev);
+            next.add(newReply.id);
+            return next;
+          });
+          setTypingNpcs((prev) => ({ ...prev, [npcId]: true }));
+          setState(result.state);
+          window.setTimeout(() => {
+            setHiddenMessageIds((prev) => {
+              const next = new Set(prev);
+              next.delete(newReply.id);
+              return next;
+            });
+            setTypingNpcs((prev) => ({ ...prev, [npcId]: false }));
+          }, delay);
+        } else {
+          setState(result.state);
+        }
+      } catch (e) {
+        setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [state],
   );
 
   const askForNumber = useCallback(async (npcId: string) => {
@@ -953,6 +990,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       state,
       liveNow,
       loading,
+      typingNpcs,
+      hiddenMessageIds,
       busy,
       error,
       offline,
@@ -1023,6 +1062,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       state,
       liveNow,
       loading,
+      typingNpcs,
+      hiddenMessageIds,
       busy,
       error,
       offline,

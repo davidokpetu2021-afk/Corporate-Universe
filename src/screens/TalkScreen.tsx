@@ -7,7 +7,7 @@ import { parseMeta, SuggestionChips } from "../screens/phone/apps";
 export default function TalkScreen() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, askForNumber, busy, error, config } = useGame();
+  const { sendMessage, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const [suggestOpen, setSuggestOpen] = useState(false);
@@ -20,7 +20,7 @@ export default function TalkScreen() {
   const thread = useMemo(
     () =>
       state.messages
-        .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face")
+        .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face" && !hiddenMessageIds.has(m.id))
         .sort((a, b) => {
           const t = Date.parse(a.created_at) - Date.parse(b.created_at);
           if (t !== 0) return t;
@@ -28,7 +28,7 @@ export default function TalkScreen() {
           if (a.sender === b.sender) return 0;
           return a.sender === "player" ? -1 : 1;
         }),
-    [state.messages, npcId],
+    [state.messages, npcId, hiddenMessageIds],
   );
 
   if (!rel) return <Empty>Contact not found.</Empty>;
@@ -164,11 +164,15 @@ export default function TalkScreen() {
             </div>
           );
         })}
-        {pending ? (
+        {pending || typingNpcs[rel.npc_id] ? (
           <div className="wa-waiting" role="status">
-            <span className="wa-waiting-dot" aria-hidden />
+            <span className="wa-typing" aria-hidden>
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+            </span>
             <span>
-              Waiting for {rel.name.split(" ")[0]} · {rel.online_label ?? "no answer yet"}
+              {pending ? `Waiting for ${rel.name.split(" ")[0]} · ${rel.online_label ?? "no answer yet"}` : "Typing…"}
             </span>
           </div>
         ) : null}
