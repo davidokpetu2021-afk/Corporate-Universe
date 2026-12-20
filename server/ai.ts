@@ -302,7 +302,19 @@ async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
     await sleep(status === 429 ? 1500 : 500);
     if (MODEL_FALLBACK && (MODEL_FALLBACK !== MODEL || MODEL_FALLBACK_KEY !== API_KEY)) {
       console.error(`AI retrying with ${MODEL_FALLBACK} at ${MODEL_FALLBACK_BASE}`);
-      return callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
+      try {
+        return await callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
+      } catch (fallbackError) {
+        const fallbackStatus = (fallbackError as { status?: number }).status;
+        console.error(`AI fallback ${MODEL_FALLBACK} failed:`, fallbackError instanceof Error ? fallbackError.message : fallbackError);
+        // A fallback key without billing (403) or auth (401) cannot help. Try the
+        // primary model once more instead of stalling the reply.
+        if (fallbackStatus === 403 || fallbackStatus === 401) {
+          await sleep(500);
+          return await callModel(ctx, MODEL);
+        }
+        throw fallbackError;
+      }
     }
     return callModel(ctx, MODEL);
   }
