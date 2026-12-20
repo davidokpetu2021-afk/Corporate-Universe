@@ -331,13 +331,17 @@ export function MessageThread() {
         })}
         {pending || typing ? (
           <div className="wa-waiting" role="status">
-            <span className="wa-typing" aria-hidden>
-              <span className="wa-typing-dot" />
-              <span className="wa-typing-dot" />
-              <span className="wa-typing-dot" />
-            </span>
+            {typing ? (
+              <span className="wa-typing" aria-hidden>
+                <span className="wa-typing-dot" />
+                <span className="wa-typing-dot" />
+                <span className="wa-typing-dot" />
+              </span>
+            ) : null}
             <span>
-              {pending ? `Waiting for reply · ${rel.online_label ?? (rel.online ? "no answer yet" : "asleep")}` : "Typing…"}
+              {typing
+                ? "Typing…"
+                : `Waiting for reply · ${rel.online_label ?? (rel.online ? "no answer yet" : "asleep")}`}
             </span>
           </div>
         ) : null}

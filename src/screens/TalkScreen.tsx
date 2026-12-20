@@ -169,13 +169,17 @@ export default function TalkScreen() {
         })}
         {pending || typing ? (
           <div className="wa-waiting" role="status">
-            <span className="wa-typing" aria-hidden>
-              <span className="wa-typing-dot" />
-              <span className="wa-typing-dot" />
-              <span className="wa-typing-dot" />
-            </span>
+            {typing ? (
+              <span className="wa-typing" aria-hidden>
+                <span className="wa-typing-dot" />
+                <span className="wa-typing-dot" />
+                <span className="wa-typing-dot" />
+              </span>
+            ) : null}
             <span>
-              {pending ? `Waiting for ${rel.name.split(" ")[0]} · ${rel.online_label ?? "no answer yet"}` : "Typing…"}
+              {typing
+                ? "Typing…"
+                : `Waiting for ${rel.name.split(" ")[0]} · ${rel.online_label ?? "no answer yet"}`}
             </span>
           </div>
         ) : null}
