@@ -686,8 +686,19 @@ export interface Message {
 
 export interface PendingReply {
   npc_id: string;
+  channel?: "phone" | "face_to_face";
   count: number;
   since: string;
+}
+
+export interface RobberyInfo {
+  lastAt: string | null;
+  lastAmount: number;
+  reportStatus: "none" | "pending" | "recovered" | "closed";
+  reportAt: string | null;
+  reportDueAt: string | null;
+  reportPayout: number;
+  canReport: boolean;
 }
 
 export interface WorldEvent {
@@ -1275,6 +1286,7 @@ export interface GameState {
   portfolioValue: number;
   skills: PlayerSkill[];
   jail: JailInfo;
+  robbery?: RobberyInfo;
   population?: PopulationSummary;
   story?: StoryInfo;
 }

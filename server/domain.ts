@@ -3027,7 +3027,13 @@ function attemptRobbery(playerId: string, now: string) {
       timestamp: now,
     });
   }
-  run("UPDATE saves SET last_robbery_at = ? WHERE player_id = ?", now, playerId);
+  // A new robbery clears the last police report and records what was taken.
+  run(
+    "UPDATE saves SET last_robbery_at = ?, last_robbery_amount = ?, police_report_status = NULL, police_report_at = NULL, police_report_due_at = NULL, police_report_payout = 0 WHERE player_id = ?",
+    now,
+    balance,
+    playerId,
+  );
   const beatUp = Math.random() < 0.4;
   if (beatUp) {
     run("UPDATE characters SET energy = 10, hospital_until = ? WHERE player_id = ?", addHours(now, 24), playerId);
@@ -3035,12 +3041,13 @@ function attemptRobbery(playerId: string, now: string) {
   const eventId = recordEvent(playerId, "life.robbery", { amount: balance, beatUp }, "system");
   notify(
     playerId,
-    "life",
-    "Robbed",
+    "bank",
+    "Robbed on the street",
     beatUp
-      ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken. You are in hospital.`
+      ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet. You are in hospital.`
       : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`,
     eventId,
+    { sender: "City police", action: "/phone/bank", priority: "high" },
   );
 }
 
@@ -3068,8 +3075,89 @@ function applyBankMaintenance(playerId: string, now: string) {
       reference: `maint-${randomUUID().slice(0, 8)}`,
       timestamp: now,
     });
+    notify(playerId, "bank", "Monthly bank maintenance", "A ₦500 maintenance fee was charged to your bank account.", null, {
+      sender: "Bank",
+      action: "/phone/bank",
+    });
   }
   run("UPDATE saves SET last_bank_maintenance_at = ? WHERE player_id = ?", now, playerId);
+}
+
+/** Cash a pending police report after its 3-day review. Half comes back on success. */
+function processPoliceReports(playerId: string, now: string) {
+  const save = one(
+    "SELECT last_robbery_at, last_robbery_amount, police_report_status, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
+    playerId,
+  );
+  if (!save) return;
+  if (String(save.police_report_status ?? "") !== "pending") return;
+  const due = save.police_report_due_at ? Date.parse(String(save.police_report_due_at)) : NaN;
+  if (!Number.isFinite(due) || Date.parse(now) < due) return;
+  const stolen = Math.max(0, Number(save.last_robbery_amount ?? 0));
+  const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const recovered = unitSeed(`police:${playerId}:${String(save.last_robbery_at ?? "")}`) < 0.55;
+  const payout = recovered ? Math.round(stolen * 0.5) : 0;
+  if (wallet && payout > 0) {
+    postTransaction({
+      playerId,
+      accountId: wallet.id as string,
+      amount: payout,
+      type: "police_recovery",
+      description: "Police recovered stolen funds",
+      reference: `rec-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+    run("UPDATE saves SET police_report_status = 'recovered', police_report_payout = ? WHERE player_id = ?", payout, playerId);
+    notify(
+      playerId,
+      "bank",
+      "Stolen funds recovered",
+      `The police found the robbers. ₦${payout.toLocaleString("en-NG")} is back in your wallet.`,
+      null,
+      { sender: "Metropolitan Police", action: "/phone/bank", priority: "high" },
+    );
+    return;
+  }
+  run("UPDATE saves SET police_report_status = 'closed', police_report_payout = 0 WHERE player_id = ?", playerId);
+  notify(
+    playerId,
+    "bank",
+    "Police case closed",
+    "The police could not find the robbers. No money was recovered.",
+    null,
+    { sender: "Metropolitan Police", action: "/phone/bank" },
+  );
+}
+
+/** File a police report for the last robbery. The case settles in 3 game days. */
+export function reportRobbery(playerId: string): { message: string } {
+  tickPlayerTime(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const now = String(save.now);
+  if (!save.last_robbery_at) throw new GameError("There is no robbery to report.");
+  const status = String(save.police_report_status ?? "");
+  if (status === "pending") throw new GameError("The police are still working on your report.");
+  if (status === "recovered" || status === "closed") throw new GameError("The police already closed the case for your last robbery.");
+  const daysSince = (Date.parse(now) - Date.parse(String(save.last_robbery_at))) / 86400_000;
+  if (!Number.isFinite(daysSince) || daysSince > 7) throw new GameError("The police only take robbery reports within 7 days.");
+  const stolen = Math.max(0, Number(save.last_robbery_amount ?? 0));
+  if (stolen <= 0) throw new GameError("No wallet money was taken, so there is nothing to recover.");
+  run(
+    "UPDATE saves SET police_report_status = 'pending', police_report_at = ?, police_report_due_at = ?, police_report_payout = 0 WHERE player_id = ?",
+    now,
+    addDays(now, 3),
+    playerId,
+  );
+  notify(
+    playerId,
+    "bank",
+    "Police report filed",
+    `You reported ₦${stolen.toLocaleString("en-NG")} stolen. The police will give an update in 3 days.`,
+    null,
+    { sender: "Metropolitan Police", action: "/phone/bank" },
+  );
+  return { message: "Report filed. The police will give an update in 3 days." };
 }
 
 export function getState(playerId: string) {
@@ -3087,6 +3175,7 @@ export function getState(playerId: string) {
   serviceLoans(playerId, save.now as string);
   applyBankMaintenance(playerId, save.now as string);
   attemptRobbery(playerId, save.now as string);
+  processPoliceReports(playerId, save.now as string);
   maybeJailForDebt(playerId, save.now as string);
   releaseIfServed(playerId, save.now as string);
   const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
@@ -3267,8 +3356,8 @@ export function getState(playerId: string) {
   abandonStaleInPersonTalks(playerId);
   // Messages still waiting for a sleeping or busy person. The chat shows these.
   const pendingReplies = many(
-    `SELECT npc_id, COUNT(*) AS count, MIN(created_at) AS since
-     FROM pending_replies WHERE player_id = ? GROUP BY npc_id`,
+    `SELECT npc_id, channel, COUNT(*) AS count, MIN(created_at) AS since
+     FROM pending_replies WHERE player_id = ? GROUP BY npc_id, channel`,
     playerId,
   );
   // Work that waited on a manager settles as soon as its decision time passes.
@@ -3334,6 +3423,27 @@ export function getState(playerId: string) {
   };
   const shareholdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
   const nowText = String(save.now);
+  const robberyRow = one(
+    "SELECT last_robbery_at, last_robbery_amount, police_report_status, police_report_at, police_report_due_at, police_report_payout FROM saves WHERE player_id = ?",
+    playerId,
+  ) ?? save;
+  const robbery = (() => {
+    const lastAt = robberyRow.last_robbery_at ? String(robberyRow.last_robbery_at) : null;
+    const rawStatus = String(robberyRow.police_report_status ?? "");
+    const reportStatus =
+      rawStatus === "pending" || rawStatus === "recovered" || rawStatus === "closed" ? rawStatus : "none";
+    const lastAmount = Math.max(0, Number(robberyRow.last_robbery_amount ?? 0));
+    const daysSince = lastAt ? (Date.parse(nowText) - Date.parse(lastAt)) / 86400_000 : Number.POSITIVE_INFINITY;
+    return {
+      lastAt,
+      lastAmount,
+      reportStatus,
+      reportAt: robberyRow.police_report_at ? String(robberyRow.police_report_at) : null,
+      reportDueAt: robberyRow.police_report_due_at ? String(robberyRow.police_report_due_at) : null,
+      reportPayout: Math.max(0, Number(robberyRow.police_report_payout ?? 0)),
+      canReport: Boolean(lastAt) && reportStatus === "none" && lastAmount > 0 && daysSince >= 0 && daysSince <= 7,
+    };
+  })();
   const bills = listBills(playerId, nowText);
   const weather = weatherFor(nowText);
   const sports = sportWorld(nowText);
@@ -3424,6 +3534,7 @@ export function getState(playerId: string) {
     portfolioValue,
     skills,
     jail,
+    robbery,
     business: businessOverview(playerId),
     boardroom: boardroomOverview(playerId),
     population: populationSummary(save.now as string),
@@ -6265,7 +6376,7 @@ export async function retryPendingReplies(): Promise<number> {
   // One reply covers every message sent to the same person while they were away.
   const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    const key = `${String(row.player_id)}|${String(row.npc_id)}`;
+    const key = `${String(row.player_id)}|${String(row.npc_id)}|${String(row.channel ?? "phone")}`;
     const list = groups.get(key) ?? [];
     list.push(row);
     groups.set(key, list);
@@ -6325,10 +6436,11 @@ export async function retryPendingReplies(): Promise<number> {
         now,
       );
       run(
-        "UPDATE messages SET answered_at = ? WHERE player_id = ? AND npc_id = ? AND sender = 'player' AND answered_at IS NULL",
+        "UPDATE messages SET answered_at = ? WHERE player_id = ? AND npc_id = ? AND channel = ? AND sender = 'player' AND answered_at IS NULL",
         now,
         playerId,
         npcId,
+        channel,
       );
       run(
         "UPDATE relationships SET trust = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",

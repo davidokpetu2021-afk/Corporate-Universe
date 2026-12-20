@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useGame, useGameState } from "../state/GameContext";
+import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Empty, Meter } from "../components/Bits";
 import { parseMeta, SuggestionChips } from "../screens/phone/apps";
 
@@ -16,7 +16,10 @@ export default function TalkScreen() {
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
-  const pending = (state.pendingReplies ?? []).find((p) => p.npc_id === npcId);
+  const pending = (state.pendingReplies ?? []).find(
+    (p) => p.npc_id === npcId && (p.channel ?? "phone") === "face_to_face",
+  );
+  const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "face_to_face")]);
   const thread = useMemo(
     () =>
       state.messages
@@ -88,7 +91,7 @@ export default function TalkScreen() {
             <span style={{ fontWeight: 650 }}>{rel.name}</span>
             <span className="small muted">
               {rel.role}
-              {rel.company_name ? ` · ${rel.company_name}` : ""}
+              {rel.company_name ? ` · ${rel.company_name}` : ""} · In person at {myPlace}
             </span>
           </div>
           <span className={`pill ${rel.online ? (rel.busy ? "" : "good") : ""}`}>
@@ -164,7 +167,7 @@ export default function TalkScreen() {
             </div>
           );
         })}
-        {pending || typingNpcs[rel.npc_id] ? (
+        {pending || typing ? (
           <div className="wa-waiting" role="status">
             <span className="wa-typing" aria-hidden>
               <span className="wa-typing-dot" />

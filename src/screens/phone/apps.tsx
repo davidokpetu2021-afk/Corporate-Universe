@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { useGame, useGameState } from "../../state/GameContext";
+import { typingKeyFor, useGame, useGameState } from "../../state/GameContext";
 import { Avatar, Card, Empty } from "../../components/Bits";
 import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
@@ -169,9 +169,15 @@ export function MessagesApp() {
   const threads = state.relationships
     .filter((rel) => rel.is_contact)
     .map((rel) => {
-      const thread = state.messages.filter((m) => m.npc_id === rel.npc_id);
+      // Phone chats show phone messages only. In-person talk stays off the phone.
+      const thread = state.messages.filter(
+        (m) => m.npc_id === rel.npc_id && (m.channel ?? "phone") === "phone",
+      );
       const last = thread[thread.length - 1];
-      const waiting = (state.pendingReplies ?? []).some((p) => p.npc_id === rel.npc_id) || Boolean(typingNpcs[rel.npc_id]);
+      const waiting =
+        (state.pendingReplies ?? []).some(
+          (p) => p.npc_id === rel.npc_id && (p.channel ?? "phone") === "phone",
+        ) || Boolean(typingNpcs[typingKeyFor(rel.npc_id, "phone")]);
       return { rel, last, waiting };
     })
     .sort((a, b) => {
@@ -236,9 +242,12 @@ export function MessageThread() {
     [state.messages, npcId, hiddenMessageIds],
   );
 
-  const pending = (state.pendingReplies ?? []).find((p) => p.npc_id === npcId);
+  const pending = (state.pendingReplies ?? []).find(
+    (p) => p.npc_id === npcId && (p.channel ?? "phone") === "phone",
+  );
+  const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "phone")]);
   const waitingOnNpc = Boolean(pending)
-    || Boolean(typingNpcs[npcId ?? ""])
+    || typing
     || Boolean(thread.length > 0 && thread[thread.length - 1].sender === "player");
 
   // An unanswered message is retried on the server. Poll while the player waits
@@ -320,7 +329,7 @@ export function MessageThread() {
             </div>
           );
         })}
-        {pending || typingNpcs[npcId ?? ""] ? (
+        {pending || typing ? (
           <div className="wa-waiting" role="status">
             <span className="wa-typing" aria-hidden>
               <span className="wa-typing-dot" />
@@ -690,7 +699,7 @@ export function LinkedWorkApp() {
 
 export function BankApp() {
   const state = useGameState();
-  const { transfer, transferToPerson, requestLoan, repayLoan, busy, error } = useGame();
+  const { transfer, transferToPerson, requestLoan, repayLoan, reportRobbery, busy, error } = useGame();
   const [fromId, setFromId] = useState(state.accounts[0]?.id ?? "");
   const [toId, setToId] = useState(state.accounts[1]?.id ?? state.accounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
@@ -733,6 +742,13 @@ export function BankApp() {
     }
   };
 
+  const doReport = async () => {
+    if (busy) return;
+    setNotice(null);
+    const message = await reportRobbery();
+    if (message) setNotice(message);
+  };
+
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Accounts</span>
@@ -752,6 +768,30 @@ export function BankApp() {
 
       {error ? <div className="banner bad">{error}</div> : null}
       {notice ? <div className="banner good">{notice}</div> : null}
+
+      <Card className="accent">
+        <span className="section-label">Theft and recovery</span>
+        {state.robbery?.reportStatus === "pending" ? (
+          <span className="small muted">
+            Police report filed. {state.robbery.reportDueAt ? `Update by ${shortDate(state.robbery.reportDueAt)}.` : "Waiting for an update."}
+          </span>
+        ) : state.robbery?.reportStatus === "recovered" ? (
+          <span className="small">The police recovered {naira(state.robbery.reportPayout)} from your last robbery.</span>
+        ) : state.robbery?.reportStatus === "closed" ? (
+          <span className="small muted">The police closed the case for your last robbery. No money was recovered.</span>
+        ) : state.robbery?.canReport ? (
+          <>
+            <span className="small muted">
+              You lost {naira(state.robbery.lastAmount)} in your last robbery. File a report within 7 days. The police may recover half.
+            </span>
+            <button className="btn btn-accent btn-block" disabled={busy !== null} onClick={() => void doReport()}>
+              {busy === "police" ? "Filing…" : "Report to police"}
+            </button>
+          </>
+        ) : (
+          <span className="small muted">No recent robbery to report.</span>
+        )}
+      </Card>
 
       <Card className="accent">
         <span className="section-label">Transfer between accounts</span>

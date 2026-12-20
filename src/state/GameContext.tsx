@@ -2,6 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { ApiError, api, resetPlayerKey } from "../lib/api";
 import type { GameConfig, GameState } from "../types";
 
+// Typing dots belong to one channel and one person. A phone reply never lights
+// up the in-person talk screen, and the other way round.
+export function typingKeyFor(npcId: string, channel: "phone" | "face_to_face" = "phone"): string {
+  return `${channel}:${npcId}`;
+}
+
 interface GameContextValue {
   config: GameConfig | null;
   state: GameState | null;
@@ -60,6 +66,7 @@ interface GameContextValue {
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
+  reportRobbery: () => Promise<string | null>;
   complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
   completeOnboarding: () => Promise<string | null>;
   replyMail: (notificationId: string, text: string) => Promise<string | null>;
@@ -410,11 +417,17 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setBusy("message");
       setError(null);
       try {
-        const result = await api.sendMessage(npcId, body, channel);
+        const channelKey = channel ?? "phone";
+        const result = await api.sendMessage(npcId, body, channelKey);
         const oldIds = new Set((state?.messages ?? []).map((m) => m.id));
         const newReply = (result.state.messages ?? []).find(
-          (m) => m.sender === "npc" && m.npc_id === npcId && !oldIds.has(m.id),
+          (m) =>
+            m.sender === "npc" &&
+            m.npc_id === npcId &&
+            (m.channel ?? "phone") === channelKey &&
+            !oldIds.has(m.id),
         );
+        const typingKey = typingKeyFor(npcId, channelKey);
         // Typing dots only appear when a reply comes now. Queued, delayed or
         // unavailable replies (AI down, person busy or asleep) never animate.
         if (newReply && result.reply) {
@@ -424,7 +437,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             next.add(newReply.id);
             return next;
           });
-          setTypingNpcs((prev) => ({ ...prev, [npcId]: true }));
+          setTypingNpcs((prev) => ({ ...prev, [typingKey]: true }));
           setState(result.state);
           window.setTimeout(() => {
             setHiddenMessageIds((prev) => {
@@ -432,7 +445,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
               next.delete(newReply.id);
               return next;
             });
-            setTypingNpcs((prev) => ({ ...prev, [npcId]: false }));
+            setTypingNpcs((prev) => ({ ...prev, [typingKey]: false }));
           }, delay);
         } else {
           setState(result.state);
@@ -969,6 +982,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
   const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
+  const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
 
   const startNewGame = useCallback(async () => {
     setBusy("new-game");
@@ -1031,6 +1045,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createPost,
       toggleLike,
       markRead,
+      reportRobbery,
       complainToHr,
       completeOnboarding,
       replyMail,
@@ -1102,6 +1117,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createPost,
       toggleLike,
       markRead,
+      reportRobbery,
       complainToHr,
       requestReview,
       scheduleBoardMeeting,

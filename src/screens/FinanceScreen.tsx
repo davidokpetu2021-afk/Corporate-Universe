@@ -91,7 +91,7 @@ export default function FinanceScreen() {
               <div className="col">
                 <span style={{ fontWeight: 650 }}>{a.label}</span>
                 <span className="small muted">
-                  {a.kind === "personal" ? "Personal" : "Company"} · {a.currency}
+                  {a.kind === "personal" ? "Personal" : a.kind === "bank" ? "Bank" : "Company"} · {a.currency}
                 </span>
               </div>
               <span className="mono" style={{ fontWeight: 700 }}>
