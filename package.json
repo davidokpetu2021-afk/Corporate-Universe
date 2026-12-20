@@ -8,8 +8,9 @@
     "server": "tsx watch server/index.ts",
     "build": "vite build",
     "build:run": "npm run check && npm start",
-    "check": "npm run typecheck && npm run check:ai && npm run build",
+    "check": "npm run typecheck && npm run check:ai && npm run check:logic && npm run build",
     "check:ai": "tsx scripts/ai-guard-check.ts",
+    "check:logic": "tsx scripts/notice-mail-check.ts",
     "deploy": "npm run check && fly deploy",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "start": "tsx server/index.ts"

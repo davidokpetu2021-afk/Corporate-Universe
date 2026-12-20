@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
+import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "../src/lib/noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import {
   buildInterviewQuestions,
@@ -1122,36 +1123,40 @@ export function notify(
 }
 
 /** Save a red or green on-screen feedback bar in the notification centre.
- *  It stays out of Corporate Mail: the app name is "notice". */
+ *  It stays out of Corporate Mail: the app name is "notice". A repeat of the
+ *  same line within a day joins the latest notice and adds to its count. */
 export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknown) {
   const text = typeof textRaw === "string" ? textRaw.trim().slice(0, 600) : "";
   if (!text) return { state: getState(playerId) };
   const tone = toneRaw === "bad" ? "bad" : "good";
-  // Skip an exact repeat that was saved a moment ago (double render or a
-  // screen that shows the same line in two bars). Compare against the real
-  // clock so older game-time rows cannot hide a new notice.
-  const cutoff = Date.now() - 15000;
-  const recent = many(
-    "SELECT created_at FROM notifications WHERE player_id = ? AND body = ? ORDER BY created_at DESC LIMIT 20",
+  const sender = tone === "bad" ? "Alert" : "Update";
+  const latest = one(
+    "SELECT id, created_at, repeat_count FROM notifications WHERE player_id = ? AND app = 'notice' AND body = ? ORDER BY created_at DESC LIMIT 1",
     playerId,
     text,
-  ).some((row) => {
-    const stamp = Date.parse(String(row.created_at));
-    return Number.isFinite(stamp) && stamp >= cutoff && stamp <= Date.now() + 1000;
-  });
-  if (!recent) {
-    const id = randomUUID();
-    const title = text.length > 90 ? `${text.slice(0, 89)}…` : text;
+  );
+  const action = decideNoticeAction(
+    latest ? { created_at: String(latest.created_at), repeat_count: Number(latest.repeat_count ?? 0) } : undefined,
+    Date.now(),
+  );
+  if (action === "insert") {
     run(
       `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
        VALUES (?, ?, 'notice', ?, ?, NULL, 0, ?, ?, NULL, ?, 'normal', NULL)`,
-      id,
+      randomUUID(),
       playerId,
-      title,
+      noticeTitle(text),
       text,
       nowIso(),
-      tone === "bad" ? "Alert" : "Update",
+      sender,
       "/notifications",
+    );
+  } else if (action === "group" && latest) {
+    run(
+      "UPDATE notifications SET repeat_count = repeat_count + 1, created_at = ?, read = 0, sender = ? WHERE id = ?",
+      nowIso(),
+      sender,
+      latest.id,
     );
   }
   return { state: getState(playerId) };
@@ -3299,6 +3304,50 @@ export function buyWalletInsurance(playerId: string): { message: string } {
   return { message: `Wallet cover active until ${until.slice(0, 10)}.` };
 }
 
+const WALLET_INSURANCE_REMIND_DAYS = 3;
+
+/** Warn the player a few days before the wallet cover ends. Runs once per policy. */
+function maybeRemindWalletInsurance(playerId: string, now: string) {
+  const save = one(
+    "SELECT wallet_insurance_until, wallet_insurance_reminded_until FROM saves WHERE player_id = ?",
+    playerId,
+  );
+  if (!save) return;
+  const untilText = save.wallet_insurance_until ? String(save.wallet_insurance_until) : "";
+  const until = untilText ? Date.parse(untilText) : NaN;
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(until) || !Number.isFinite(nowMs)) return;
+  if (until <= nowMs || until - nowMs > WALLET_INSURANCE_REMIND_DAYS * 86400_000) return;
+  if (String(save.wallet_insurance_reminded_until ?? "") === untilText) return;
+  run("UPDATE saves SET wallet_insurance_reminded_until = ? WHERE player_id = ?", untilText, playerId);
+  notify(
+    playerId,
+    "bank",
+    "Wallet cover ends soon",
+    `Your wallet cover ends on ${untilText.slice(0, 10)}. Buy cover again to stay protected after a robbery.`,
+    null,
+    { sender: "Lekota Insurance", action: "/phone/bank" },
+  );
+}
+
+/** Add the default sender and action to a notification row. */
+function formatNotificationRow(row: Row) {
+  let attachment: { label: string; kind: string; ref: string } | null = null;
+  if (row.attachment) {
+    try {
+      attachment = JSON.parse(String(row.attachment));
+    } catch {
+      attachment = null;
+    }
+  }
+  return {
+    ...row,
+    sender: (row.sender as string) ?? defaultNotificationSender(String(row.app)),
+    attachment,
+    action: (row.action as string) ?? defaultNotificationAction(String(row.app)),
+  };
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
@@ -3315,6 +3364,7 @@ export function getState(playerId: string) {
   applyBankMaintenance(playerId, save.now as string);
   attemptRobbery(playerId, save.now as string);
   processPoliceReports(playerId, save.now as string);
+  maybeRemindWalletInsurance(playerId, save.now as string);
   maybeJailForDebt(playerId, save.now as string);
   releaseIfServed(playerId, save.now as string);
   const accounts = many("SELECT * FROM ledger_accounts WHERE player_id = ?", playerId).map((a) => ({
@@ -3440,6 +3490,16 @@ export function getState(playerId: string) {
     "SELECT * FROM notifications WHERE player_id = ? ORDER BY created_at DESC LIMIT 40",
     playerId,
   );
+  // Life events of the player's relations, for the Life events view.
+  const lifeEvents = many(
+    `SELECT * FROM notifications WHERE player_id = ? AND app = 'world' AND (
+       title LIKE '% has died' OR title LIKE '% is now %' OR title LIKE '% condition'
+       OR title LIKE '%health improved' OR title LIKE '%expecting' OR title LIKE '%had a baby'
+     ) ORDER BY created_at DESC LIMIT 200`,
+    playerId,
+  )
+    .filter((row) => isLifeEventNotification({ app: "world", title: String(row.title) }))
+    .slice(0, 40);
   const posts = many(
     `SELECT p.*, CASE WHEN l.post_id IS NULL THEN 0 ELSE 1 END AS liked
      FROM posts p LEFT JOIN post_likes l ON l.post_id = p.id AND l.player_id = p.player_id
@@ -3684,22 +3744,8 @@ export function getState(playerId: string) {
     relationships,
     transactions,
     calendar: events,
-    notifications: notifications.map((row) => {
-      let attachment: { label: string; kind: string; ref: string } | null = null;
-      if (row.attachment) {
-        try {
-          attachment = JSON.parse(String(row.attachment));
-        } catch {
-          attachment = null;
-        }
-      }
-      return {
-        ...row,
-        sender: (row.sender as string) ?? defaultNotificationSender(String(row.app)),
-        attachment,
-        action: (row.action as string) ?? defaultNotificationAction(String(row.app)),
-      };
-    }),
+    notifications: notifications.map(formatNotificationRow),
+    lifeEvents: lifeEvents.map(formatNotificationRow),
     posts,
     vacancies,
     applications,

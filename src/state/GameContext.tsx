@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, resetPlayerKey } from "../lib/api";
+import { barsToNoticesEnabled } from "../lib/noticePrefs";
 import type { GameConfig, GameState } from "../types";
 
 // Typing dots belong to one channel and one person. A phone reply never lights
@@ -131,7 +132,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [syncedAt, setSyncedAt] = useState<number>(() => Date.now());
   const [typingNpcs, setTypingNpcs] = useState<Record<string, boolean>>({});
   const [hiddenMessageIds, setHiddenMessageIds] = useState<Set<string>>(new Set());
-  const noticeLog = useRef<Record<string, number>>({});
   const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
 
   useEffect(() => {
@@ -616,14 +616,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   // Every red or green feedback bar also becomes a notification. The server
-  // saves it under the "notice" app, which stays out of Corporate Mail.
+  // saves it under the "notice" app, which stays out of Corporate Mail, and
+  // groups repeats of the same line with a count. The player can turn this off.
   const logNotice = useCallback((text: string, tone: "good" | "bad") => {
     const clean = text.trim();
-    if (!clean) return;
-    const key = `${tone}:${clean}`;
-    const stamp = Date.now();
-    if (noticeLog.current[key] && stamp - noticeLog.current[key] < 15000) return;
-    noticeLog.current[key] = stamp;
+    if (!clean || !barsToNoticesEnabled()) return;
     void api
       .recordNotice(clean, tone)
       .then((result) => setState(result.state))

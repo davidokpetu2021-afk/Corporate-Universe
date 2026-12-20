@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../state/GameContext";
 import { Avatar, Banner, Card, Empty } from "../../components/Bits";
+import { PoliceCasesCard } from "../../components/PoliceCases";
 import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MessageMeta } from "../../types";
@@ -720,7 +721,7 @@ export function LinkedWorkApp() {
 
 export function BankApp() {
   const state = useGameState();
-  const { transfer, transferToPerson, requestLoan, repayLoan, reportRobbery, buyInsurance, busy, error } = useGame();
+  const { transfer, transferToPerson, requestLoan, repayLoan, buyInsurance, busy, error } = useGame();
   const [fromId, setFromId] = useState(state.accounts[0]?.id ?? "");
   const [toId, setToId] = useState(state.accounts[1]?.id ?? state.accounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
@@ -763,13 +764,6 @@ export function BankApp() {
     }
   };
 
-  const doReport = async () => {
-    if (busy) return;
-    setNotice(null);
-    const message = await reportRobbery();
-    if (message) setNotice(message);
-  };
-
   const doInsure = async () => {
     if (busy) return;
     setNotice(null);
@@ -788,6 +782,12 @@ export function BankApp() {
             {a.kind === "personal" ? "Wallet" : a.kind === "bank" ? "Bank" : "Company"} account · Credit limit {naira(a.credit_limit)}
           </span>
           {a.kind === "bank" ? <span className="small muted">Monthly maintenance ₦500 · 0.5% transfer charge</span> : null}
+          {a.kind === "personal" && state.robbery?.insuranceActive ? (
+            <span className="row" style={{ gap: 6 }}>
+              <span className="pill good">Covered</span>
+              <span className="small muted">Wallet cover to {shortDate(state.robbery.insuranceUntil ?? "")}</span>
+            </span>
+          ) : null}
           <span className="small mono" style={{ color: "var(--muted-2)" }}>
             Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
           </span>
@@ -797,34 +797,7 @@ export function BankApp() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {notice ? <Banner tone="good">{notice}</Banner> : null}
 
-      <Card className="accent">
-        <span className="section-label">Theft and recovery</span>
-        {state.robbery?.reportStatus === "pending" ? (
-          <span className="small muted">
-            Police report filed. {state.robbery.reportDueAt ? `Update by ${shortDate(state.robbery.reportDueAt)}.` : "Waiting for an update."}
-          </span>
-        ) : state.robbery?.reportStatus === "recovered" ? (
-          <span className="small">The police recovered {naira(state.robbery.reportPayout)} from your last robbery.</span>
-        ) : state.robbery?.reportStatus === "closed" ? (
-          <span className="small muted">The police closed the case for your last robbery. No money was recovered.</span>
-        ) : state.robbery?.canReport ? (
-          <>
-            <span className="small muted">
-              You lost {naira(state.robbery.lastAmount)} in your last robbery. File a report within 7 days. The police may recover half.
-            </span>
-            <button className="btn btn-accent btn-block" disabled={busy !== null} onClick={() => void doReport()}>
-              {busy === "police" ? "Filing…" : "Report to police"}
-            </button>
-          </>
-        ) : (
-          <span className="small muted">No recent robbery to report.</span>
-        )}
-        {state.robbery?.insurancePayout ? (
-          <span className="small muted">
-            Wallet insurance paid back {naira(state.robbery.insurancePayout)} after your last robbery.
-          </span>
-        ) : null}
-      </Card>
+      <PoliceCasesCard />
 
       {state.robbery ? (
         <Card>
@@ -842,6 +815,11 @@ export function BankApp() {
               money.
             </span>
           )}
+          {state.robbery.insurancePayout > 0 ? (
+            <span className="small muted">
+              Wallet insurance paid back {naira(state.robbery.insurancePayout)} after your last robbery.
+            </span>
+          ) : null}
           <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null} onClick={() => void doInsure()}>
             {busy === "insurance"
               ? "Saving…"

@@ -1,26 +1,32 @@
 import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
-import { Banner, Card, Empty, PageHead } from "../components/Bits";
-import { naira, relativeTime, shortDate } from "../lib/format";
+import { Card, Empty, PageHead } from "../components/Bits";
+import { PoliceCasesCard } from "../components/PoliceCases";
+import { appLabel, relativeTime } from "../lib/format";
+import { barsToNoticesEnabled, setBarsToNotices } from "../lib/noticePrefs";
+import type { Notification } from "../types";
 
 export default function NotificationsScreen() {
   const state = useGameState();
-  const { markRead, reportRobbery, busy } = useGame();
+  const { markRead, busy } = useGame();
   const navigate = useNavigate();
-  const [notice, setNotice] = useState<string | null>(null);
-  const cases = state.policeCases ?? [];
-  const caseStatus: Record<string, string> = {
-    none: "Not reported",
-    pending: "Under review",
-    recovered: "Recovered",
-    closed: "Closed",
-  };
+  const [filter, setFilter] = useState<string>("all");
+  const [saveBars, setSaveBars] = useState(() => barsToNoticesEnabled());
 
-  const report = async () => {
-    setNotice(null);
-    const message = await reportRobbery();
-    if (message) setNotice(message);
+  const all = state.notifications;
+  const lifeEvents = state.lifeEvents ?? [];
+  const apps: string[] = [];
+  for (const n of all) if (!apps.includes(n.app)) apps.push(n.app);
+  // Fall back to All when the chosen filter has no rows left.
+  const active = filter === "all" || filter === "life" || apps.includes(filter) ? filter : "all";
+  const list: Notification[] =
+    active === "life" ? lifeEvents : active === "all" ? all : all.filter((n) => n.app === active);
+
+  const toggleBars = () => {
+    const next = !saveBars;
+    setSaveBars(next);
+    setBarsToNotices(next);
   };
 
   const openSource = (id: string, action?: string | null) => {
@@ -31,49 +37,66 @@ export default function NotificationsScreen() {
   return (
     <div className="page">
       <PageHead title="Notifications" />
-      {notice ? <Banner tone="good">{notice}</Banner> : null}
-      {cases.length > 0 ? (
-        <Card className="accent">
-          <span className="section-label">Police cases</span>
-          <div className="col" style={{ gap: 8 }}>
-            {cases.map((c) => (
-              <div key={c.id} className="col" style={{ gap: 2 }}>
-                <div className="row between">
-                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>
-                    Robbery · {shortDate(c.robberyAt)}
-                  </span>
-                  <span className={`pill ${c.status === "recovered" ? "good" : c.status === "pending" ? "accent" : c.status === "none" ? "bad" : ""}`}>
-                    {caseStatus[c.status] ?? c.status}
-                  </span>
-                </div>
-                <span className="small muted">
-                  ₦{Math.round(c.amount).toLocaleString("en-NG")} taken from wallet
-                  {c.payout > 0 ? ` · ${naira(c.payout)} recovered` : ""}
-                  {c.status === "pending" && c.dueAt ? ` · update by ${shortDate(c.dueAt)}` : ""}
-                </span>
-                {c.latest && c.canReport ? (
-                  <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void report()}>
-                    {busy === "police" ? "Filing…" : "Report to police"}
-                  </button>
-                ) : null}
-              </div>
-            ))}
+
+      <div className="chip-row">
+        <button className={`chip ${active === "all" ? "selected" : ""}`} onClick={() => setFilter("all")}>
+          All
+        </button>
+        <button className={`chip ${active === "life" ? "selected" : ""}`} onClick={() => setFilter("life")}>
+          Life events{lifeEvents.length > 0 ? ` · ${lifeEvents.length}` : ""}
+        </button>
+        {apps.map((app) => (
+          <button key={app} className={`chip ${active === app ? "selected" : ""}`} onClick={() => setFilter(app)}>
+            {appLabel(app)}
+          </button>
+        ))}
+      </div>
+
+      <Card>
+        <div className="row between" style={{ gap: 12 }}>
+          <div className="col">
+            <span style={{ fontWeight: 650 }}>Save feedback bars</span>
+            <span className="small muted">
+              Red and green feedback bars are saved as notices. They never go to Corporate Mail.
+            </span>
           </div>
-        </Card>
-      ) : null}
-      {state.notifications.length === 0 ? (
-        <Empty>No notifications yet.</Empty>
+          <button
+            type="button"
+            className={`btn btn-sm ${saveBars ? "selected" : ""}`}
+            aria-pressed={saveBars}
+            onClick={toggleBars}
+          >
+            {saveBars ? "On" : "Off"}
+          </button>
+        </div>
+      </Card>
+
+      <PoliceCasesCard hideWhenEmpty />
+
+      {list.length === 0 ? (
+        <Empty>
+          {active === "life"
+            ? "No life events from your relations yet."
+            : active === "all"
+              ? "No notifications yet."
+              : `No ${appLabel(active)} notifications yet.`}
+        </Empty>
       ) : (
         <div className="list">
-          {state.notifications.map((n) => (
+          {list.map((n) => (
             <Card key={n.id} className={n.read ? "" : "accent"}>
               <div className="row between">
-                <span style={{ fontWeight: 650, fontSize: 13.5 }}>{n.title}</span>
+                <span style={{ fontWeight: 650, fontSize: 13.5 }}>
+                  {n.title}
+                  {(n.repeat_count ?? 0) > 0 ? (
+                    <span className="pill" style={{ marginLeft: 6 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
+                  ) : null}
+                </span>
                 <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
               </div>
               {n.body && n.body !== n.title ? <p className="card-text">{n.body}</p> : null}
               <div className="row between small">
-                <span className="muted">{n.app === "notice" ? "Notice" : n.app}</span>
+                <span className="muted">{active === "life" ? "Life event" : appLabel(n.app)}</span>
                 {!n.read ? (
                   <button
                     className="btn btn-sm"

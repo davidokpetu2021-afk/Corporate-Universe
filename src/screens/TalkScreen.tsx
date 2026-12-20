@@ -201,10 +201,13 @@ export default function TalkScreen() {
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {!together ? (
-        <div className="banner bad">
+        <Banner
+          tone="bad"
+          text={`${rel.name.split(" ")[0]} is at ${theirPlace} now. You are at ${myPlace}. Go to the same place to talk in person.`}
+        >
           {rel.name.split(" ")[0]} is at {theirPlace} now. You are at {myPlace}. Go to the same place to talk in
           person. <Link to="/world">Open World</Link>
-        </div>
+        </Banner>
       ) : rel.online === false ? (
         <div className="banner">
           {rel.name.split(" ")[0]} has gone to bed. You can still send a phone message; the reply comes after they wake.

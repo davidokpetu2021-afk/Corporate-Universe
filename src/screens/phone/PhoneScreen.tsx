@@ -25,6 +25,7 @@ import {
 } from "./apps";
 import { clock, isMailNotification, naira, shortDate } from "../../lib/format";
 import { PhoneFrame } from "../../components/PhoneFrame";
+import { Banner } from "../../components/Bits";
 import { LineIcon } from "../../components/Icons";
 
 function AppBody({ appId }: { appId: string }) {
@@ -123,10 +124,14 @@ export default function PhoneScreen() {
               </div>
 
               {state.jail.active ? (
-                <div className="banner bad vivo-jail">
+                <Banner
+                  tone="bad"
+                  className="vivo-jail"
+                  text={`In a cell for ${state.jail.reason}. ${state.jail.daysLeft} day${state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve it.`}
+                >
                   In a cell for {state.jail.reason}. {state.jail.daysLeft} day
                   {state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve it.
-                </div>
+                </Banner>
               ) : null}
 
               <div className="app-grid vivo-grid">

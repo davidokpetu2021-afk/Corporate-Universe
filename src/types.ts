@@ -598,6 +598,8 @@ export interface Notification {
   action?: string | null;
   priority?: string;
   banner_at?: string | null;
+  /** Extra repeats grouped into this notice. 1 repeat shows as ×2. */
+  repeat_count?: number;
 }
 
 export interface Post {
@@ -1306,6 +1308,7 @@ export interface GameState {
   jail: JailInfo;
   robbery?: RobberyInfo;
   policeCases?: PoliceCase[];
+  lifeEvents?: Notification[];
   population?: PopulationSummary;
   story?: StoryInfo;
 }

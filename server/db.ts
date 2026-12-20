@@ -463,6 +463,7 @@ ensureColumn("saves", "police_report_due_at", "TEXT");
 ensureColumn("saves", "police_report_payout", "REAL NOT NULL DEFAULT 0");
 ensureColumn("saves", "wallet_insurance_until", "TEXT");
 ensureColumn("saves", "wallet_insurance_payout", "REAL NOT NULL DEFAULT 0");
+ensureColumn("saves", "wallet_insurance_reminded_until", "TEXT");
 
 // One row for each robbery. The notification centre shows them as police cases.
 db.exec(`
@@ -927,6 +928,7 @@ ensureColumn("notifications", "attachment", "TEXT");
 ensureColumn("notifications", "action", "TEXT");
 ensureColumn("notifications", "priority", "TEXT NOT NULL DEFAULT 'normal'");
 ensureColumn("notifications", "banner_at", "TEXT");
+ensureColumn("notifications", "repeat_count", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("pending_replies", "real_created_at", "TEXT");
 
 export function resetPlayerData(playerId: string) {

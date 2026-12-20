@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useGame } from "../state/GameContext";
+import { Banner } from "../components/Bits";
 import type { AttributeKey } from "../types";
 import { ATTRIBUTES } from "../types";
 
@@ -140,8 +141,8 @@ export default function Onboarding() {
         </div>
       </div>
 
-      {offline ? <div className="banner bad">You are offline. Character creation needs the game server.</div> : null}
-      {localError ?? error ? <div className="banner bad">{localError ?? error}</div> : null}
+      {offline ? <Banner tone="bad">You are offline. Character creation needs the game server.</Banner> : null}
+      {localError ?? error ? <Banner tone="bad">{localError ?? error}</Banner> : null}
 
       {step === 0 ? (
         <div className="col" style={{ gap: 14 }}>

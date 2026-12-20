@@ -79,10 +79,13 @@ export default function Layout() {
 
       {state.jail.active ? (
         <div style={{ padding: "0 16px" }}>
-          <div className="banner bad">
+          <Banner
+            tone="bad"
+            text={`In a police cell for ${state.jail.reason} · ${state.jail.daysLeft} day${state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve the sentence.`}
+          >
             In a police cell for {state.jail.reason} · {state.jail.daysLeft} day
             {state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve the sentence.
-          </div>
+          </Banner>
         </div>
       ) : null}
 
@@ -134,6 +137,9 @@ export default function Layout() {
                         <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5 }}>
                           <span className="sr-only">{n.read ? "" : "Unread. "}</span>
                           {n.title}
+                          {(n.repeat_count ?? 0) > 0 ? (
+                            <span className="pill" style={{ marginLeft: 6 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
+                          ) : null}
                         </span>
                         <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
                       </div>

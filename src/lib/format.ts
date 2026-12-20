@@ -1,3 +1,7 @@
+import { isAgeStageNotification, isDeathNotification } from "./noticeRules";
+
+export { isLifeEventNotification } from "./noticeRules";
+
 export const naira = (value: number, compact = false): string => {
   const sign = value < 0 ? "-" : "";
   const abs = Math.abs(value);
@@ -52,8 +56,7 @@ export function isMailNotification(n: { app: string; title: string }): boolean {
   if (n.app === "world") {
     // Deaths and age-stage notices stay out of mail. They show only in the
     // notification centre, and only for people in the player's relations.
-    if (/ has died$/i.test(n.title)) return false;
-    if (/ is now (infant|child|adolescent|adult|middle age|old age)$/i.test(n.title)) return false;
+    if (isDeathNotification(n.title) || isAgeStageNotification(n.title)) return false;
     return !(
       n.title === "Meal" ||
       n.title === "Sleep" ||
@@ -64,3 +67,18 @@ export function isMailNotification(n: { app: string; title: string }): boolean {
   }
   return true;
 }
+
+const APP_LABELS: Record<string, string> = {
+  notice: "Notice",
+  world: "World",
+  bank: "Bank",
+  mail: "Mail",
+  messages: "Messages",
+  newswire: "Newswire",
+  calendar: "Calendar",
+  work: "Work",
+};
+
+/** Short name for a notification app in filters and cards. */
+export const appLabel = (app: string): string =>
+  APP_LABELS[app] ?? (app ? app.charAt(0).toUpperCase() + app.slice(1) : "Other");
