@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { appLabel, clock, gameDay, notificationTone, relativeTime, shortDate } from "../lib/format";
+import { appLabel, clock, gameDay, relativeTime } from "../lib/format";
 import { Banner, Empty } from "./Bits";
 import { LineIcon } from "./Icons";
 import { NotificationBanner } from "./NotificationBanner";
@@ -61,7 +61,7 @@ export default function Layout() {
         <div className="brand">
           <span className="brand-mark">CUNIVERSE 2</span>
           <span className="brand-sub">
-            {shortDate(liveNow)} · {clock(liveNow)} · Day {gameDay(liveNow)}
+            {new Date(liveNow).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" })} · {clock(liveNow)} · Day {gameDay(liveNow)}
           </span>
         </div>
         <button
@@ -139,20 +139,22 @@ export default function Layout() {
                   <button
                     key={n.id}
                     type="button"
-                    className={`list-item notif-row notif-box ${notificationTone(n)} ${n.read ? "read" : "unread"}`.trim()}
+                    className={`list-item notif-row notif-box ${n.read ? "read" : "unread"}`.trim()}
                     onClick={() => openNotification(n)}
                   >
                     <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
                     <div className="grow col">
                       <div className="row between">
-                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5 }}>
-                          <span className="sr-only">{n.read ? "" : "Unread. "}</span>
+                        <span className="sr-only">{n.read ? "" : "Unread. "}</span>
+                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {n.title}
-                          {(n.repeat_count ?? 0) > 0 ? (
-                            <span className="pill" style={{ marginLeft: 6 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
-                          ) : null}
                         </span>
-                        <span className="small muted">{relativeTime(n.created_at, state.save.now)}</span>
+                        {(n.repeat_count ?? 0) > 0 ? (
+                          <span className="pill" style={{ marginLeft: 6, flexShrink: 0 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
+                        ) : null}
+                        <span className="small muted" style={{ whiteSpace: "nowrap", flexShrink: 0, marginLeft: 8 }}>
+                          {relativeTime(n.created_at, state.save.now)}
+                        </span>
                       </div>
                       {n.body && n.body !== n.title ? (
                         <span className="small muted notif-preview">{n.body}</span>

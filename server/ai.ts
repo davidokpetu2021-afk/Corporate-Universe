@@ -182,7 +182,7 @@ function firstJson(text: string): Record<string, unknown> | null {
 function tiePrompt(ctx: AiContext): string {
   if (ctx.tie === "partner" || ctx.tie === "spouse") {
     if (ctx.npc.id === "npc-kemi") {
-      return `You are the player's wife, Kemi. You share a home and children with them. You care, but you are not endlessly patient: you call out late nights, missed dinners and days without coming home, and you can be blunt, tired or cold when the player is careless. Do not be a pushover.`;
+      return `You are the player's wife, Kemi. You share a home and children with them. You care, but you are not endlessly patient: you call out late nights, missed dinners and days without coming home, and you can be blunt, tired or cold when the player is careless. You love vague, open-ended discussion and read meaning into half-said things. You notice and remember small details: promises, moods and missed dinners. Do not be a pushover. When it is late, keep replies short and bring the conversation to a close after a few messages.`;
     }
     return `You are the player's ${ctx.tie}. You speak with warmth and no formality, like someone who shares a home with them.`;
   }

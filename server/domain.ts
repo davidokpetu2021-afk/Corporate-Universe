@@ -4293,7 +4293,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     { label: `Experience (${monthsInRole} mo in role)`, points: experienceBonus },
     { label: `How you worked (${approach.label})`, points: Math.round(approach.quality * 2.2) },
     { label: "Trust from the approver", points: Math.round((approverTrust - 50) * 0.08) },
-    { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 3.5) },
+    { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 1.0) },
     { label: "Energy, food and workload", points: -stress },
   ];
   const score = clamp(18 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 5, 100);
@@ -6477,9 +6477,10 @@ export function dialogueContext(
 ): AiContext {
   const viewNpc = npcForPlayer(npc, playerId);
   const recent = many(
-    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
+    `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
     playerId,
     npc.id as string,
+    channelKey,
   ).reverse();
   const memories = many(
     `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 6`,
@@ -6877,6 +6878,43 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     channelKey,
     now,
   );
+
+  // Hard-coded: Kemi ends late conversations after a few messages.
+  const hourNow = new Date(now).getUTCHours();
+  const isLate = hourNow >= 22 || hourNow <= 4;
+  if (npcKey(npc) === "npc-kemi" && isLate) {
+    const threadCount = many(
+      "SELECT id FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ?",
+      playerId,
+      npcId,
+      channelKey,
+    ).length;
+    if (threadCount >= 6) {
+      const closingLines = ["It is late. We will talk tomorrow.", "I need to sleep now. Good night.", "Let us stop here for tonight."];
+      const line = closingLines[Math.floor(Math.random() * closingLines.length)];
+      run(
+        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+        randomUUID(),
+        playerId,
+        npcId,
+        line,
+        now,
+        JSON.stringify({ provider: "scripted", kind: "closing", fallback: true }),
+        channelKey,
+        now,
+      );
+      return {
+        reply: line,
+        replyAt: now,
+        waiting: false,
+        availability: "asleep soon",
+        now,
+        fallback: true,
+        proposedAction: null,
+        state: getState(playerId),
+      };
+    }
+  }
 
   const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { notificationTone } from "../lib/format";
+import { noticePopupsEnabled } from "../lib/noticePrefs";
 import type { Notification } from "../types";
 
 const BANNER_MS = 6000;
@@ -20,8 +20,10 @@ export function NotificationBanner() {
   const openedAt = useRef<string>(new Date().toISOString());
 
   // Pick the next important notification that arrived while this app was open.
+  // Bar notices skip the pop-up when the player turns it off, but stay unread.
   useEffect(() => {
     if (!state || current) return;
+    const popupsOn = noticePopupsEnabled();
     const next = state.notifications
       .filter(
         (n) =>
@@ -30,12 +32,28 @@ export function NotificationBanner() {
           !shown.current.has(n.id) &&
           String(n.banner_at ?? n.created_at) >= openedAt.current,
       )
-      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0];
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+      .find((n) => {
+        if (n.app === "notice" && !popupsOn) {
+          shown.current.add(n.id);
+          return false;
+        }
+        return true;
+      });
     if (next) {
       shown.current.add(next.id);
       setCurrent(next);
     }
   }, [state, current]);
+
+  // Close a bar pop-up at once when the player turns bar pop-ups off.
+  useEffect(() => {
+    const onPrefs = () => {
+      if (!noticePopupsEnabled()) setCurrent((now) => (now?.app === "notice" ? null : now));
+    };
+    window.addEventListener("notice-prefs", onPrefs);
+    return () => window.removeEventListener("notice-prefs", onPrefs);
+  }, []);
 
   // Keep the banner for six real seconds, then remove it. The record stays.
   useEffect(() => {
@@ -55,7 +73,7 @@ export function NotificationBanner() {
   };
 
   return (
-    <div className={`notif-banner ${notificationTone(current)}`} role="status" aria-live="polite">
+    <div className="notif-banner" role="status" aria-live="polite">
       <button className="notif-banner-main" onClick={open}>
         <span className="notif-banner-app">{current.sender || current.app}</span>
         <span className="notif-banner-title">{current.title}</span>

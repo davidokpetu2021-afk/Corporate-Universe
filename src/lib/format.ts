@@ -98,7 +98,7 @@ const APP_LABELS: Record<string, string> = {
   food: "Food",
 };
 
-/** Green box for good news. Red box for an alert saved from a red bar. */
+/** Sender rule for a bar notice: Alert for a red bar, Update for a green bar. */
 export function notificationTone(n: { sender?: string | null }): "good" | "bad" {
   return n.sender === "Alert" ? "bad" : "good";
 }

@@ -4407,61 +4407,7 @@ html {
   margin-bottom: 3px;
 }
 
-/* Every notice uses the same translucent box as the in-app feedback bar. */
-.notif-banner,
-.notif-box {
-  background: rgba(32, 164, 119, 0.12);
-  border: 1px solid rgba(32, 164, 119, 0.45);
-  border-left-width: 1px;
-  color: #a9e2cc;
-  box-shadow: none;
-}
-
-.notif-banner.bad,
-.notif-box.bad {
-  background: rgba(216, 107, 107, 0.1);
-  border-color: rgba(216, 107, 107, 0.45);
-  color: #f0b0b0;
-}
-
-.notif-box.read {
-  background: rgba(32, 164, 119, 0.06);
-  border-color: rgba(32, 164, 119, 0.26);
-}
-
-.notif-box.read.bad {
-  background: rgba(216, 107, 107, 0.05);
-  border-color: rgba(216, 107, 107, 0.26);
-}
-
-.notif-banner-title {
-  color: #d9f5e6;
-}
-
-.notif-banner.bad .notif-banner-title {
-  color: #f6d2d2;
-}
-
-.notif-banner-app,
-.notif-banner-body {
-  color: rgba(217, 245, 230, 0.8);
-}
-
-.notif-banner.bad .notif-banner-app,
-.notif-banner.bad .notif-banner-body {
-  color: rgba(246, 210, 210, 0.84);
-}
-
-.notif-banner-close {
-  border: 1px solid rgba(32, 164, 119, 0.45);
-  color: inherit;
-  background: transparent;
-}
-
-.notif-banner.bad .notif-banner-close {
-  border-color: rgba(216, 107, 107, 0.45);
-}
-
+/* Bell list row layout. Notices keep the normal notification shell and colours. */
 .list-item.notif-row.notif-box {
   border-radius: 12px;
   padding: 10px 12px;
