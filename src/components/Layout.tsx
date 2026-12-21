@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
-import { appLabel, clock, gameDay, relativeTime, shortDate } from "../lib/format";
+import { appLabel, clock, gameDay, notificationTone, relativeTime, shortDate } from "../lib/format";
 import { Banner, Empty } from "./Bits";
 import { LineIcon } from "./Icons";
 import { NotificationBanner } from "./NotificationBanner";
@@ -136,7 +136,12 @@ export default function Layout() {
             ) : (
               <div className="list">
                 {nearNotification.map((n) => (
-                  <button key={n.id} type="button" className="list-item notif-row" onClick={() => openNotification(n)}>
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={`list-item notif-row notif-box ${notificationTone(n)} ${n.read ? "read" : "unread"}`.trim()}
+                    onClick={() => openNotification(n)}
+                  >
                     <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
                     <div className="grow col">
                       <div className="row between">

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
-import { appById, PHONE_APPS } from "./appMeta";
+import { APP_FOLDERS, appById, PHONE_APPS, type AppFolder } from "./appMeta";
 import {
   ApplicationDetail,
   BankApp,
@@ -92,6 +92,8 @@ export default function PhoneScreen() {
   const appId = appParam ?? (npcId ? "messages" : applicationId ? "linkedwork" : undefined);
   const app = appId ? appById(appId) : null;
   const bodyRef = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [folder, setFolder] = useState<"all" | AppFolder>("all");
 
   // Each app opens at its top. The phone frame itself stays still.
   useEffect(() => {
@@ -115,6 +117,10 @@ export default function PhoneScreen() {
 
   const dock = PHONE_APPS.filter((a) => a.dock);
   const grid = PHONE_APPS.filter((a) => !a.dock);
+  const needle = query.trim().toLowerCase();
+  const shownGrid = grid.filter(
+    (a) => (folder === "all" || a.folder === folder) && a.name.toLowerCase().includes(needle),
+  );
   const firstName = state.character.preferred_name ?? state.character.first_name;
 
   return (
@@ -157,24 +163,53 @@ export default function PhoneScreen() {
                 </Banner>
               ) : null}
 
-              <div className="app-grid vivo-grid">
-                {grid.map((a) => (
-                  <Link key={a.id} to={`/phone/${a.id}`} className="app-tile vivo-tile">
-                    <span
-                      className="glyph vivo-glyph"
-                      aria-hidden
-                      style={{
-                        background: `${a.color}1F`,
-                        border: `1px solid ${a.color}55`,
-                      }}
+              <div className="vivo-tools">
+                <input
+                  className="vivo-search"
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search apps"
+                  aria-label="Search apps"
+                />
+                <div className="vivo-folders" role="tablist" aria-label="App folders">
+                  {APP_FOLDERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={folder === f.id}
+                      className={`chip ${folder === f.id ? "selected" : ""}`.trim()}
+                      onClick={() => setFolder(f.id)}
                     >
-                      <LineIcon name={a.id} color={a.color} size={22} />
-                    </span>
-                    <span className="name">{a.name}</span>
-                    {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
-                  </Link>
-                ))}
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              {shownGrid.length === 0 ? (
+                <span className="small muted">No app matches that search.</span>
+              ) : (
+                <div className="app-grid vivo-grid">
+                  {shownGrid.map((a) => (
+                    <Link key={a.id} to={`/phone/${a.id}`} className="app-tile vivo-tile">
+                      <span
+                        className="glyph vivo-glyph"
+                        aria-hidden
+                        style={{
+                          background: `${a.color}1F`,
+                          border: `1px solid ${a.color}55`,
+                        }}
+                      >
+                        <LineIcon name={a.id} color={a.color} size={22} />
+                      </span>
+                      <span className="name">{a.name}</span>
+                      {badges[a.id] ? <span className="app-badge">{badges[a.id]}</span> : null}
+                    </Link>
+                  ))}
+                </div>
+              )}
 
               <div className="vivo-dock">
                 {dock.map((a) => (

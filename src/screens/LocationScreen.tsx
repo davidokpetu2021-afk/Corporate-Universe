@@ -605,7 +605,8 @@ export default function LocationScreen() {
                       className="btn btn-sm btn-accent"
                       disabled={busy !== null || item.quantity <= 0}
                       onClick={async () => {
-                        await purchase(shop.id, item.category, 1);
+                        const message = await purchase(shop.id, item.category, 1);
+                        if (message) setSummary(message);
                       }}
                     >
                       Buy

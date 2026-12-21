@@ -931,6 +931,26 @@ ensureColumn("notifications", "banner_at", "TEXT");
 ensureColumn("notifications", "repeat_count", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("pending_replies", "real_created_at", "TEXT");
 
+// Move older notice rows to the phone apps and links that replaced the old
+// cards. Safe to run on every start.
+db.exec(`
+  UPDATE notifications SET action = '/phone/hospital' WHERE action = '/life?focus=hospital';
+  UPDATE notifications SET action = '/phone/gym' WHERE action = '/life?focus=gym';
+  UPDATE notifications SET app = 'hospital',
+    action = CASE WHEN action LIKE '/life?focus=%' OR action LIKE '/world/%' THEN '/phone/hospital' ELSE action END
+  WHERE app = 'mail' AND (
+    sender IN ('Hospital', 'Hospital billing', 'Family clinic', 'Antenatal clinic', 'Hospital records', 'Meridian General Hospital')
+    OR title LIKE 'Hospital bill%'
+    OR title IN (
+      'A baby at the hospital', 'Twins at the hospital', 'Kemi has arrived at the hospital',
+      'Kemi may be pregnant', 'Pregnancy confirmed', 'Medical debt recorded',
+      'Court order - unpaid hospital bill', 'Birth registered', 'Collapse'
+    )
+  );
+  UPDATE notifications SET app = 'gym' WHERE app = 'mail' AND sender = 'Gym desk';
+  UPDATE notifications SET app = 'housing' WHERE app = 'mail' AND sender IN ('Estate office', 'Property registry', 'Landlord');
+`);
+
 export function resetPlayerData(playerId: string) {
   const tables = [
     "pending_replies",

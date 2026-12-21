@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { Avatar, Card, Collapse, Empty, Meter, PageHead } from "../components/Bits";
-import { clock, gameDay, naira, relativeTime, shortDate } from "../lib/format";
+import { Avatar, Card, Collapse, Meter, PageHead } from "../components/Bits";
+import { clock, gameDay, naira } from "../lib/format";
 import { WorkTasks } from "../components/Work";
 
 const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
@@ -14,12 +14,7 @@ export default function HomeScreen() {
     [...(config?.energyStates ?? [])].sort((a, b) => b.min - a.min).find((s) => energyValue >= s.min)?.label ?? "Energy";
   const personal = state.accounts.find((a) => a.kind === "personal");
   const unread = state.notifications.filter((n) => !n.read).length;
-  const nextEvents = state.calendar
-    .filter((e) => e.status === "scheduled")
-    .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time))
-    .slice(0, 3);
   const people = [...state.relationships].sort((a, b) => b.trust + b.influence - (a.trust + a.influence)).slice(0, 3);
-  const news = state.posts.slice(0, 3);
   const hour = new Date(liveNow).getUTCHours();
   const firstName = state.character.preferred_name || state.character.first_name;
   const homeLocation = state.housing?.home?.location_id ?? "ogene-villa";
@@ -80,32 +75,6 @@ export default function HomeScreen() {
         <WorkTasks compact />
       ) : null}
 
-      <Collapse title="Agenda" summary={`${nextEvents.length} upcoming`}>
-        {nextEvents.length === 0 ? (
-          <Empty>No scheduled events.</Empty>
-        ) : (
-          <div className="list">
-            {nextEvents.map((e) => (
-              <div key={e.id} className="list-item">
-                <div className="col" style={{ width: 48 }}>
-                  <span className="small mono" style={{ color: "var(--accent)" }}>
-                    {shortDate(e.start_time)}
-                  </span>
-                  <span className="small muted">{clock(e.start_time)}</span>
-                </div>
-                <div className="grow col">
-                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{e.title}</span>
-                </div>
-                <span className={`pill ${e.status === "overdue" ? "bad" : ""}`}>{e.type}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        <Link className="btn btn-sm btn-ghost" to="/phone/calendar">
-          Calendar
-        </Link>
-      </Collapse>
-
       <Collapse title="Key relationships" summary={`${people.length} people`}>
         {people.map((p) => (
           <div key={p.id} className="row" style={{ gap: 12 }}>
@@ -123,21 +92,6 @@ export default function HomeScreen() {
         ))}
         <Link className="btn btn-sm btn-ghost" to="/people">
           All people
-        </Link>
-      </Collapse>
-
-      <Collapse title="City feed" summary={`${news.length} posts`}>
-        {news.map((post) => (
-          <div key={post.id} className="col" style={{ gap: 4 }}>
-            <div className="row between">
-              <span style={{ fontWeight: 600, fontSize: 13 }}>{post.author_name}</span>
-              <span className="small muted">{relativeTime(post.created_at, state.save.now)}</span>
-            </div>
-            <p className="card-text">{post.body}</p>
-          </div>
-        ))}
-        <Link className="btn btn-sm btn-ghost" to="/phone/uniconnect">
-          UniConnect
         </Link>
       </Collapse>
     </div>

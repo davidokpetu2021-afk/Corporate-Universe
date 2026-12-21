@@ -3006,6 +3006,12 @@ function defaultNotificationAction(app: string): string {
       return "/phone/messages";
     case "hospital":
       return "/phone/hospital";
+    case "gym":
+      return "/phone/gym";
+    case "housing":
+      return "/phone/housing";
+    case "food":
+      return "/phone/food";
     case "family":
       return "/life";
     case "world":
@@ -3037,6 +3043,12 @@ function defaultNotificationSender(app: string): string {
       return "Messages";
     case "hospital":
       return "Hospital";
+    case "gym":
+      return "Gym desk";
+    case "housing":
+      return "Estate office";
+    case "food":
+      return "Food delivery";
     case "family":
       return "Family desk";
     default:
@@ -5889,11 +5901,11 @@ function collapseFromExhaustion(playerId: string, when: string): string | null {
   const eventId = recordEvent(playerId, "life.collapsed", { bill, relief, shortfall }, "world_simulation");
   notify(
     playerId,
-    "mail",
+    "hospital",
     "Collapse",
     `You collapsed from empty energy. One day passed. Hospital bill ₦${bill.toLocaleString("en-NG")}; employer relief ₦${relief.toLocaleString("en-NG")}.`,
     eventId,
-    { sender: "Meridian General Hospital", action: "/world/meridian-general-hospital", priority: "high" },
+    { sender: "Meridian General Hospital", action: "/phone/hospital", priority: "high" },
   );
   if (employment) {
     const leaveEvent = recordEvent(playerId, "employment.sick_leave", { until: leaveUntil, days: leaveDays }, "world_simulation");
@@ -7631,6 +7643,8 @@ export function buyProperty(playerId: string, propertyId: unknown) {
   if (typeof propertyId !== "string") throw new GameError("Choose a property.");
   const def = PROPERTY_CATALOGUE.find((p) => p.id === propertyId);
   if (!def) throw new GameError("That property is not for sale.", 404);
+  // Homes are bought and rented in the Housing app only.
+  if (def.kind === "house") throw new GameError("Open the Housing app to rent or buy a home.", 400);
   const existing = one(
     "SELECT id FROM player_assets WHERE player_id = ? AND property_id = ? AND status = 'owned'",
     playerId,

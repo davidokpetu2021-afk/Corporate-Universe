@@ -52,7 +52,18 @@ export function relativeTime(iso: string, nowIso: string): string {
 /** True for notices that belong in Corporate Mail. Chat and the news feed
  *  keep their own apps; routine actions such as meals and visits stay out. */
 export function isMailNotification(n: { app: string; title: string }): boolean {
-  if (n.app === "messages" || n.app === "newswire" || n.app === "notice") return false;
+  if (
+    n.app === "messages" ||
+    n.app === "newswire" ||
+    n.app === "notice" ||
+    n.app === "hospital" ||
+    n.app === "gym" ||
+    n.app === "housing" ||
+    n.app === "police" ||
+    n.app === "food"
+  ) {
+    return false;
+  }
   if (n.app === "world") {
     // Deaths and age-stage notices stay out of mail. They show only in the
     // notification centre, and only for people in the player's relations.
@@ -86,6 +97,11 @@ const APP_LABELS: Record<string, string> = {
   gym: "Gym",
   food: "Food",
 };
+
+/** Green box for good news. Red box for an alert saved from a red bar. */
+export function notificationTone(n: { sender?: string | null }): "good" | "bad" {
+  return n.sender === "Alert" ? "bad" : "good";
+}
 
 /** Short name for a notification app in filters and cards. */
 export const appLabel = (app: string): string =>

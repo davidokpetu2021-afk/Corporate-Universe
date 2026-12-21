@@ -285,9 +285,9 @@ function raiseBill(playerId: string, visit: Row, amount: number, title: string, 
   );
   hook.notify(
     playerId,
-    "mail",
+    "hospital",
     `Hospital bill - ${title}`,
-    `${money(amount)} is due for ${visit.patient_name}. Pay or read the report within ${SIM.medicalBillHours} hours. The bill settles itself after the deadline.`,
+    `${money(amount)} is due for ${visit.patient_name}. Open the Hospital app to pay or read the report within ${SIM.medicalBillHours} hours. The bill settles itself after the deadline.`,
     null,
     {
       sender: "Hospital billing",
@@ -380,13 +380,13 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
   hook.recordEvent(playerId, "family.birth", { pregnancyId: pregnancy.id, children: ids, babies }, "simulation");
   hook.notify(
     playerId,
-    "mail",
+    "hospital",
     babies === 2 ? "Twins at the hospital" : "A baby at the hospital",
-    `Kemi delivered safely at the hospital. Open the hospital card to read the report, pay the bill and name the ${babies === 2 ? "babies" : "baby"}.`,
+    `Kemi delivered safely at the hospital. Open the Hospital app to read the report, pay the bill and name the ${babies === 2 ? "babies" : "baby"}.`,
     null,
     {
       sender: "Hospital",
-      action: `/world/${String(pregnancy.hospital_id ?? SIM.maternityHospitals[0])}?care=1`,
+      action: "/phone/hospital",
       attachment: { label: "Delivery report", kind: "report", ref: `pregnancy-${String(pregnancy.id)}` },
       priority: "high",
     },
@@ -422,9 +422,9 @@ export function advanceFamily(playerId: string, now: string): void {
       "Kemi may be pregnant.",
       conceived,
     );
-    hook.notify(playerId, "mail", "Kemi may be pregnant", "Kemi missed her period. A test at the clinic will confirm it.", null, {
+    hook.notify(playerId, "hospital", "Kemi may be pregnant", "Kemi missed her period. A test at the clinic will confirm it.", null, {
       sender: "Family clinic",
-      action: "/life?focus=family",
+      action: "/phone/hospital",
     });
     return;
   }
@@ -460,9 +460,9 @@ export function advanceFamily(playerId: string, now: string): void {
   if (stage === "suspected" && weeks >= 1) {
     run("UPDATE family_pregnancies SET stage = 'confirmed' WHERE id = ?", pregnancy.id);
     // Her shared work record stays active. Leave is read per player from this pregnancy.
-    hook.notify(playerId, "mail", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
+    hook.notify(playerId, "hospital", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
       sender: "Antenatal clinic",
-      action: "/life?focus=family",
+      action: "/phone/hospital",
       priority: "high",
     });
   }
@@ -494,11 +494,11 @@ export function advanceFamily(playerId: string, now: string): void {
       );
       hook.notify(
         playerId,
-        "mail",
+        "hospital",
         "Kemi has arrived at the hospital",
-        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. Open the hospital location and travel there to be with her.`,
+        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. Open the Hospital app to see her ward and travel there to be with her.`,
         null,
-        { sender: "Hospital", action: `/world/${hospital}?care=1`, priority: "high" },
+        { sender: "Hospital", action: "/phone/hospital", priority: "high" },
       );
     }
     run("UPDATE family_pregnancies SET stage = 'labour', hospital_id = ?, labour_at = ? WHERE id = ?", hospital, now, pregnancy.id);
@@ -638,7 +638,7 @@ export function settleMedicalBills(playerId: string, now: string): void {
       `Medical debt for ${bill.title}.`,
     );
     hook.recordEvent(playerId, "finance.medical_debt", { billId: bill.id, amount, expiresAt }, "simulation");
-    hook.notify(playerId, "mail", "Medical debt recorded", `${money(amount)} is unpaid. Enforcement starts in ${SIM.medicalEnforcementDays} days.`, null);
+    hook.notify(playerId, "hospital", "Medical debt recorded", `${money(amount)} is unpaid. Enforcement starts in ${SIM.medicalEnforcementDays} days.`, null, { sender: "Hospital billing", action: "/phone/hospital" });
   }
   // The court acts when an enforced bill is still unpaid after enforcement.
   const unpaid = many(
@@ -660,10 +660,11 @@ export function settleMedicalBills(playerId: string, now: string): void {
     hook.recordEvent(playerId, "finance.medical_court", { billId: bill.id, until, days }, "simulation");
     hook.notify(
       playerId,
-      "mail",
+      "hospital",
       "Court order - unpaid hospital bill",
       `The hospital bill stayed unpaid after enforcement. This is a game rule: ${days} days in custody. The debt stays on your record.`,
       null,
+      { sender: "Hospital billing", action: "/phone/hospital" },
     );
   }
 }
@@ -948,7 +949,7 @@ export function completeBirthRegistration(playerId: string, visitId: unknown): {
       KEMI,
     )?.name ?? "the baby",
   );
-  gameHooks().notify(playerId, "mail", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
+  gameHooks().notify(playerId, "hospital", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
     sender: "Hospital records",
     action: "/phone/hospital",
   });

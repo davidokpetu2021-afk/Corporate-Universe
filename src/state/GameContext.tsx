@@ -25,7 +25,7 @@ interface GameContextValue {
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
   sleep: (hours: number) => Promise<string | null>;
-  purchase: (businessId: string, category: string, quantity?: number) => Promise<void>;
+  purchase: (businessId: string, category: string, quantity?: number) => Promise<string | null>;
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
   transferToPerson: (accountNumber: string, amount: number) => Promise<string | null>;
   requestLoan: (amount: number, termDays?: number) => Promise<string | null>;
@@ -259,11 +259,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const purchase = useCallback(
-    (businessId: string, category: string, quantity: number = 1) =>
-      wrap("purchase", async () => (await api.purchase(businessId, category, quantity)).state),
-    [wrap],
-  );
+  const purchase = useCallback(async (businessId: string, category: string, quantity: number = 1) => {
+    setBusy("purchase");
+    setError(null);
+    try {
+      const result = await api.purchase(businessId, category, quantity);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The purchase did not go through.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
 
   const transfer = useCallback(async (fromAccountId: string, toAccountId: string, amount: number) => {
     setBusy("transfer");

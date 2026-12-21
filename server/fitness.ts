@@ -194,7 +194,7 @@ export function joinGym(playerId: string, gymId: unknown, planId: unknown, progr
     addDays(now, 30),
   );
   const eventId = hook.recordEvent(playerId, "gym.joined", { gymId: gym.id, plan: plan.id, programme: programme.id, total }, "player_action");
-  hook.notify(playerId, "mail", `Joined ${gym.name}`, `${plan.label}, ${programme.label}. Enrolment and first month: ₦${total.toLocaleString("en-NG")}.`, eventId, { sender: "Gym desk", action: "/life?focus=gym" });
+  hook.notify(playerId, "gym", `Joined ${gym.name}`, `${plan.label}, ${programme.label}. Enrolment and first month: ₦${total.toLocaleString("en-NG")}.`, eventId, { sender: "Gym desk", action: "/phone/gym" });
   return { message: `You joined ${gym.name} on the ${plan.label.toLowerCase()} plan, ${programme.label.toLowerCase()}.` };
 }
 
@@ -214,7 +214,7 @@ export function payMembership(playerId: string) {
     addDays(now, 30),
     membership.id,
   );
-  hook.notify(playerId, "mail", "Gym membership restored", "The unpaid month is settled. Training is open again.", hook.recordEvent(playerId, "gym.paid", { membershipId: membership.id }, "player_action"), { sender: "Gym desk", action: "/life?focus=gym" });
+  hook.notify(playerId, "gym", "Gym membership restored", "The unpaid month is settled. Training is open again.", hook.recordEvent(playerId, "gym.paid", { membershipId: membership.id }, "player_action"), { sender: "Gym desk", action: "/phone/gym" });
   return { message: "Membership paid. You can train again." };
 }
 
@@ -223,7 +223,7 @@ export function cancelMembership(playerId: string) {
   const membership = membershipRow(playerId);
   if (!membership) throw new RuleError("You have no gym membership.");
   run("UPDATE gym_memberships SET status = 'cancelled' WHERE id = ?", membership.id);
-  gameHooks().notify(playerId, "mail", "Gym membership cancelled", "You ended the membership. Unpaid months stay on your record.", null, { sender: "Gym desk", action: "/life?focus=gym" });
+  gameHooks().notify(playerId, "gym", "Gym membership cancelled", "You ended the membership. Unpaid months stay on your record.", null, { sender: "Gym desk", action: "/phone/gym" });
   return { message: "Membership cancelled." };
 }
 
@@ -272,7 +272,7 @@ export function gymTrain(playerId: string) {
   );
   run("UPDATE gym_memberships SET sessions_total = sessions_total + 1, last_session_at = ? WHERE id = ?", afterIso, membership.id);
   const eventId = hook.recordEvent(playerId, "gym.trained", { gymId: gym.id, programme: programme.id, gain: realGain }, "player_action");
-  hook.notify(playerId, "world", `Trained at ${gym.name}`, `${programme.label}. Stamina gain ${realGain}%. Fitness is now ${Math.round(after * 10) / 10}%.`, eventId, { sender: "Gym desk", action: "/life?focus=gym" });
+  hook.notify(playerId, "gym", `Trained at ${gym.name}`, `${programme.label}. Stamina gain ${realGain}%. Fitness is now ${Math.round(after * 10) / 10}%.`, eventId, { sender: "Gym desk", action: "/phone/gym" });
   return {
     message: `${SIM.gymSessionMinutes} minutes of ${programme.label.toLowerCase()} at ${gym.name}. Fitness +${realGain}%, now ${Math.round(after * 10) / 10}%.`,
   };
@@ -293,13 +293,13 @@ export function advanceFitness(playerId: string, now: string): void {
         run("UPDATE gym_memberships SET next_due_at = ? WHERE id = ?", addDays(now, 30), membership.id);
       } else {
         run("UPDATE gym_memberships SET status = 'overdue', overdue_since = ? WHERE id = ?", now, membership.id);
-        hook.notify(playerId, "mail", "Gym payment failed", `The ₦${fee.toLocaleString("en-NG")} gym charge did not go through. Pay within 7 days or the membership is suspended.`, null, { sender: "Gym desk", action: "/life?focus=gym", priority: "high" });
+        hook.notify(playerId, "gym", "Gym payment failed", `The ₦${fee.toLocaleString("en-NG")} gym charge did not go through. Pay within 7 days or the membership is suspended.`, null, { sender: "Gym desk", action: "/phone/gym", priority: "high" });
       }
     } else if (membership.status === "overdue" && membership.overdue_since) {
       const graceEnd = addDays(String(membership.overdue_since), SIM.gymOverdueGraceDays);
       if (now >= graceEnd) {
         run("UPDATE gym_memberships SET status = 'suspended', suspended_at = ? WHERE id = ?", now, membership.id);
-        hook.notify(playerId, "mail", "Gym membership suspended", "Seven days passed without payment. Training is blocked until the arrears are paid.", null, { sender: "Gym desk", action: "/life?focus=gym", priority: "high" });
+        hook.notify(playerId, "gym", "Gym membership suspended", "Seven days passed without payment. Training is blocked until the arrears are paid.", null, { sender: "Gym desk", action: "/phone/gym", priority: "high" });
       }
     }
   }

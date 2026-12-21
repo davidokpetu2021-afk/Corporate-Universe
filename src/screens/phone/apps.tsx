@@ -931,14 +931,22 @@ export function BankApp() {
                     <button
                       className="btn btn-sm"
                       disabled={busy !== null || !l.outstanding}
-                      onClick={() => void repayLoan(l.id, "installment")}
+                      onClick={() =>
+                        void repayLoan(l.id, "installment").then((message) => {
+                          if (message) setNotice(message);
+                        })
+                      }
                     >
                       {busy === "repay" ? "…" : `Pay ${naira(Math.min(l.installment ?? l.outstanding ?? 0, l.outstanding ?? 0))}`}
                     </button>
                     <button
                       className="btn btn-sm btn-ghost"
                       disabled={busy !== null || !l.outstanding}
-                      onClick={() => void repayLoan(l.id, "full")}
+                      onClick={() =>
+                        void repayLoan(l.id, "full").then((message) => {
+                          if (message) setNotice(message);
+                        })
+                      }
                     >
                       Repay all
                     </button>
@@ -976,14 +984,13 @@ export function PropertyApp() {
   const state = useGameState();
   const { config, buyProperty, sellProperty, upgradeProperty, busy } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
-  const [tab, setTab] = useState<"house" | "car" | "restaurant" | "school" | "shop" | "transport">("house");
+  const [tab, setTab] = useState<"car" | "restaurant" | "school" | "shop" | "transport">("car");
   const properties = config?.properties ?? [];
   const owned = state.assets.filter((a) => a.status === "owned");
   const monthlyNet = owned.reduce((sum, a) => sum + a.monthly_income - a.monthly_upkeep, 0);
   const personal = state.accounts.find((a) => a.kind === "personal");
 
   const tabs: { id: typeof tab; label: string }[] = [
-    { id: "house", label: "Homes" },
     { id: "car", label: "Cars" },
     { id: "restaurant", label: "Food" },
     { id: "school", label: "Schools" },
@@ -1057,7 +1064,9 @@ export function PropertyApp() {
                   <span className="muted">Monthly</span>
                   <span className="mono">{naira(a.monthly_income - a.monthly_upkeep)}</span>
                 </div>
-                {a.kind === "house" ? <span className="small muted">You own your home. Rent has stopped.</span> : null}
+                {a.kind === "house" ? (
+                  <span className="small muted">You own your home. Rent has stopped. Renting and buying homes is in the Housing app.</span>
+                ) : null}
                 {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
                 <div className="row" style={{ gap: 8, marginTop: 6 }}>
                   <button
@@ -1080,7 +1089,7 @@ export function PropertyApp() {
           })}
         </>
       ) : (
-        <Empty>You own no property yet. Buy a home, a car or a business below.</Empty>
+        <Empty>You own no property yet. Buy a car, a business or a business premises below.</Empty>
       )}
 
       {state.assets.some((a) => a.status === "repossessed") ? (
@@ -1094,6 +1103,17 @@ export function PropertyApp() {
           ))}
         </>
       ) : null}
+
+      <Card className="accent">
+        <span className="section-label">Homes</span>
+        <span className="small muted">
+          Renting and buying a home live in the Housing app. It shows every free flat, the deposit, the rent and the
+          move-in step.
+        </span>
+        <Link className="btn btn-sm btn-block" to="/phone/housing">
+          Open Housing app
+        </Link>
+      </Card>
 
       <span className="section-label">For sale</span>
       <div className="chips">
@@ -1409,11 +1429,21 @@ export { BoardroomApp as BoardPortalApp } from "./Boardroom";
 
 export function DealRoomApp() {
   const state = useGameState();
-  const { pursueDeal, busy } = useGame();
+  const { pursueDeal, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
   const owned = state.companies.find((c) => c.player_owned);
+
+  const pursue = async (dealId: string) => {
+    setNotice(null);
+    const message = await pursueDeal(dealId);
+    if (message) setNotice(message);
+  };
+
   return (
     <div className="col" style={{ gap: 10 }}>
       <span className="section-label">Deal pipeline</span>
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
       <Card>
         <span style={{ fontWeight: 650 }}>Local delivery contract</span>
         <p className="card-text">Small, fast, low margin. Good for early cash flow.</p>
@@ -1425,7 +1455,7 @@ export function DealRoomApp() {
             <span className="muted">Payout</span>
             <span className="mono">₦210,000</span>
           </div>
-          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("delivery-contract")}>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursue("delivery-contract")}>
             {busy === "deal" ? "Starting…" : "Pursue deal"}
           </button>
       </Card>
@@ -1440,7 +1470,7 @@ export function DealRoomApp() {
             <span className="muted">Payout</span>
             <span className="mono">₦470,000</span>
           </div>
-          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("retail-pilot")}>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursue("retail-pilot")}>
             {busy === "deal" ? "Starting…" : "Pursue deal"}
           </button>
       </Card>
@@ -1455,7 +1485,7 @@ export function DealRoomApp() {
             <span className="muted">Payout</span>
             <span className="mono">₦780,000</span>
           </div>
-          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursueDeal("services-retainer")}>
+          <button className="btn btn-sm btn-accent btn-block" disabled={busy !== null || !owned} onClick={() => void pursue("services-retainer")}>
             {busy === "deal" ? "Starting…" : "Pursue deal"}
           </button>
       </Card>
@@ -1785,7 +1815,8 @@ export function TradeApp() {
 
 export function BusinessApp() {
   const state = useGameState();
-  const { startProject, busy, config } = useGame();
+  const { startProject, busy, error, config } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
   const owned = state.companies.find((c) => c.player_owned);
   if (!owned) {
     return (
@@ -1809,6 +1840,12 @@ export function BusinessApp() {
   const inflow = companyTx.filter((t) => t.amount > 0).reduce((sum, t) => sum + t.amount, 0);
   const outflow = companyTx.filter((t) => t.amount < 0).reduce((sum, t) => sum + Math.abs(t.amount), 0);
 
+  const start = async (templateId: string) => {
+    setNotice(null);
+    const message = await startProject(templateId);
+    if (message) setNotice(message);
+  };
+
   const rows: { label: string; value: string; tone?: string }[] = [
     { label: "Cash", value: naira(owned.cash, true) },
     { label: "Valuation", value: naira(owned.valuation, true) },
@@ -1827,6 +1864,9 @@ export function BusinessApp() {
         <span style={{ fontSize: 19, fontWeight: 700 }}>{owned.name}</span>
         <span className="small muted">{active.length} active contract{active.length === 1 ? "" : "s"} · {staff} on payroll</span>
       </Card>
+
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
 
       <span className="section-label">Tracking</span>
       <Card>
@@ -1864,7 +1904,7 @@ export function BusinessApp() {
                 <button
                   className="btn btn-sm btn-accent"
                   disabled={busy !== null}
-                  onClick={() => void startProject(t.id)}
+                  onClick={() => void start(t.id)}
                 >
                   {busy === "project" ? "…" : "Start"}
                 </button>
@@ -2434,7 +2474,13 @@ export function HospitalApp() {
 
 export function GymApp() {
   const state = useGameState();
+  const { gymJoin, gymPay, gymCancel, gymTrain, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
   const gym = state.gym;
+  const [gymId, setGymId] = useState(gym?.gyms[0]?.id ?? "gym-meridian");
+  const [plan, setPlan] = useState("twice");
+  const [programme, setProgramme] = useState("general");
+
   if (!gym) {
     return (
       <div className="col" style={{ gap: 10 }}>
@@ -2442,6 +2488,10 @@ export function GymApp() {
       </div>
     );
   }
+
+  const say = (line: string | null) => {
+    if (line) setNotice(line);
+  };
   const membership = gym.membership;
   const gymName = membership ? gym.gyms.find((g) => g.id === membership.gym_id)?.name ?? membership.gym_id : null;
   const programmeLabel = (id: string) => gym.programmes.find((p) => p.id === id)?.label ?? id;
@@ -2449,6 +2499,9 @@ export function GymApp() {
 
   return (
     <div className="col" style={{ gap: 10 }}>
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+
       <Card className="accent">
         <span className="section-label">Fitness metrics</span>
         <div className="row between small">
@@ -2459,7 +2512,7 @@ export function GymApp() {
         </div>
         <Meter label="Fitness" value={(gym.fitness / gym.maxFitness) * 100} />
         <span className="small muted">
-          Sessions are {gym.sessionMinutes} minutes. Gyms are open 06:00–20:00.
+          Sessions are {gym.sessionMinutes} minutes. Gyms are open 06:00–20:00. Enrolment {naira(gym.enrolmentFee)}.
         </span>
       </Card>
 
@@ -2486,15 +2539,99 @@ export function GymApp() {
                 {shortDate(membership.next_due_at)} · {naira(membership.monthly_fee)}
               </span>
             </div>
+            <div className="row" style={{ gap: 8, marginTop: 6 }}>
+              {active ? (
+                <button
+                  className="btn btn-sm btn-accent grow"
+                  disabled={busy !== null}
+                  onClick={() => void gymTrain().then(say)}
+                >
+                  Train now ({gym.sessionMinutes} min)
+                </button>
+              ) : (
+                <button
+                  className="btn btn-sm btn-accent grow"
+                  disabled={busy !== null}
+                  onClick={() => void gymPay().then(say)}
+                >
+                  Pay {naira(membership.monthly_fee)}
+                </button>
+              )}
+              <button
+                className="btn btn-sm btn-ghost"
+                disabled={busy !== null}
+                onClick={() => void gymCancel().then(say)}
+              >
+                Cancel
+              </button>
+            </div>
+            <span className="small muted">Train at the gym building in World. Travel there first.</span>
           </>
         ) : (
-          <span className="small muted">No membership yet. Join a gym to start training.</span>
+          <>
+            <span className="small muted">Join a gym to start training.</span>
+            <select className="input" value={gymId} onChange={(e) => setGymId(e.target.value)} aria-label="Choose a gym">
+              {gym.gyms.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name} · {g.district}
+                </option>
+              ))}
+            </select>
+            <div className="row" style={{ gap: 8, marginTop: 6 }}>
+              <select className="input grow" value={plan} onChange={(e) => setPlan(e.target.value)} aria-label="Weekly plan">
+                {gym.plans.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} · {naira(p.monthlyFee)}/month
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input grow"
+                value={programme}
+                onChange={(e) => setProgramme(e.target.value)}
+                aria-label="Programme"
+              >
+                {gym.programmes.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label} · up to {p.maxGain}%
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              className="btn btn-sm btn-accent btn-block"
+              style={{ marginTop: 8 }}
+              disabled={busy !== null}
+              onClick={() => void gymJoin(gymId, plan, programme).then(say)}
+            >
+              Join · {naira(gym.enrolmentFee + (gym.plans.find((p) => p.id === plan)?.monthlyFee ?? 0))}
+            </button>
+          </>
         )}
       </Card>
 
-      <Link className="btn btn-accent btn-block" to="/life?focus=gym">
-        {active ? "Open the gym page to train" : "Open the gym page"}
-      </Link>
+      <span className="section-label">Gyms in the city</span>
+      <Card>
+        {gym.gyms.map((g) => {
+          const selected = membership?.gym_id === g.id;
+          return (
+            <div key={g.id} className="col" style={{ gap: 2, marginTop: 8 }}>
+              <div className="row between small">
+                <span style={{ fontWeight: 600 }}>{g.name}</span>
+                <span className={`pill ${selected ? "good" : ""}`}>
+                  {g.openingHours}–{g.closingHours}
+                </span>
+              </div>
+              <span className="small muted">{g.address}</span>
+              <span className="small muted">Trainers: {g.trainers.join(", ")}</span>
+              <span className="small muted">Equipment: {g.equipment.join(", ")}</span>
+              <Link className="small" to={`/world/${g.locationId}`}>
+                Go to this gym ›
+              </Link>
+            </div>
+          );
+        })}
+      </Card>
 
       <span className="section-label">Recent sessions</span>
       {gym.attendance.length === 0 ? (

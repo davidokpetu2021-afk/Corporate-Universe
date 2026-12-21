@@ -90,36 +90,73 @@ function priceFlat(householdId: string, site: Site) {
   };
 }
 
+/** Flats kept open in every building, so the market is never empty. */
+const OPEN_VACANCIES = 3;
+
+/** Add or refresh one listing for one flat. */
+function upsertListing(locationId: string, site: Site, id: string, label: string): void {
+  const price = priceFlat(id, site);
+  run(
+    `INSERT OR IGNORE INTO home_listings (id, location_id, label, category, bedrooms, monthly_rent, annual_rent,
+       deposit, agency_fee, legal_fee, agreement_fee, service_charge, landlord, monthly_payment, status, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?)`,
+    id,
+    locationId,
+    label,
+    price.category,
+    price.bedrooms,
+    price.monthlyRent,
+    price.annualRent,
+    price.deposit,
+    price.agencyFee,
+    price.legalFee,
+    price.agreementFee,
+    price.serviceCharge,
+    site.landlord,
+    price.monthlyPayment ? 1 : 0,
+    new Date().toISOString(),
+  );
+  const player = one("SELECT player_id FROM characters WHERE household_id = ?", id);
+  const occupied = Boolean(player) || Boolean(one("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL LIMIT 1", id));
+  // A flat reserved by a pending move keeps its reserved state.
+  run("UPDATE home_listings SET status = ?, label = ? WHERE id = ? AND status != 'reserved'", occupied ? "occupied" : "available", label, id);
+}
+
 /** Create the listing for every flat once, and keep its status current. */
 export function ensureListings(): void {
+  // A reserved flat with no live tenancy is free again.
+  for (const stale of many(
+    "SELECT id FROM home_listings WHERE status = 'reserved' AND NOT EXISTS (SELECT 1 FROM tenancies t WHERE t.household_id = home_listings.id AND t.status IN ('active','awaiting_move_in'))",
+  )) {
+    refreshListing(String(stale.id));
+  }
   for (const [locationId, site] of Object.entries(SITES)) {
     for (const flat of many("SELECT id, label FROM households WHERE location_id = ? ORDER BY id", locationId)) {
-      const id = String(flat.id);
-      const price = priceFlat(id, site);
+      upsertListing(locationId, site, String(flat.id), String(flat.label));
+    }
+  }
+  // Keep a few flats open in every building. A full city can not lock a
+  // player out of rent or purchase.
+  for (const [locationId, site] of Object.entries(SITES)) {
+    let open = Number(
+      one("SELECT COUNT(*) AS n FROM home_listings WHERE location_id = ? AND status = 'available'", locationId)?.n ?? 0,
+    );
+    for (let seq = 101; open < OPEN_VACANCIES && seq <= 140; seq += 1) {
+      const id = `hh-${locationId}-market-${seq}`;
+      if (one("SELECT id FROM households WHERE id = ?", id)) continue;
+      const label = `${site.name} · Market Annex · Flat ${seq - 100}`;
       run(
-        `INSERT OR IGNORE INTO home_listings (id, location_id, label, category, bedrooms, monthly_rent, annual_rent,
-           deposit, agency_fee, legal_fee, agreement_fee, service_charge, landlord, monthly_payment, status, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?)`,
+        `INSERT OR IGNORE INTO households (id, location_id, label, block, flat, capacity, kind, tenancy, monthly_rent, created_at)
+         VALUES (?, ?, ?, 'Market Annex', ?, ?, 'resident', 'Rented', 0, ?)`,
         id,
         locationId,
-        String(flat.label),
-        price.category,
-        price.bedrooms,
-        price.monthlyRent,
-        price.annualRent,
-        price.deposit,
-        price.agencyFee,
-        price.legalFee,
-        price.agreementFee,
-        price.serviceCharge,
-        site.landlord,
-        price.monthlyPayment ? 1 : 0,
+        label,
+        seq - 100,
+        SIM.householdMax,
         new Date().toISOString(),
       );
-      const player = one("SELECT player_id FROM characters WHERE household_id = ?", id);
-      const occupied = Boolean(player) || Boolean(one("SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL LIMIT 1", id));
-      // A flat reserved by a pending move keeps its reserved state.
-      run("UPDATE home_listings SET status = ?, label = ? WHERE id = ? AND status != 'reserved'", occupied ? "occupied" : "available", String(flat.label), id);
+      upsertListing(locationId, site, id, label);
+      open += 1;
     }
   }
 }
@@ -415,7 +452,7 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
   const eventId = hook.recordEvent(playerId, "housing.acquired", { householdId, mode, total: quote.total }, "player_action");
   hook.notify(
     playerId,
-    "mail",
+    "housing",
     `New home ready - ${listing.label}`,
     `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live at ${currentPlace} until you choose Move in from the Housing app.`,
     eventId,
@@ -476,7 +513,7 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
   const eventId = hook.recordEvent(playerId, "housing.bought", { householdId, mode, price }, "player_action");
   hook.notify(
     playerId,
-    "mail",
+    "housing",
     `Title deed - ${listing.label}`,
     `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live at ${currentPlace} until you choose Move in from the Housing app.`,
     eventId,
@@ -615,12 +652,12 @@ export function advanceHousing(playerId: string, now: string): void {
     const daysLeft = Math.ceil((Date.parse(String(tenancy.ends_at)) - Date.parse(now)) / 86400000);
     if (daysLeft === 30 && !tenancy.note?.toString().includes("renewal notice sent")) {
       run("UPDATE tenancies SET note = note || ' Renewal notice sent 30 days ahead.' WHERE id = ?", tenancy.id);
-      hook.notify(playerId, "mail", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
+      hook.notify(playerId, "housing", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
     }
   }
   if (tenancy.ends_at && String(tenancy.ends_at) <= now) {
     run("UPDATE tenancies SET status = 'expired' WHERE id = ?", tenancy.id);
-    hook.notify(playerId, "mail", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
+          hook.notify(playerId, "housing", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
   }
   // Rent rises once a year for a rental.
   if (tenancy.mode === "rent") {

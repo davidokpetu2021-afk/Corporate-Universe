@@ -424,6 +424,8 @@ export function BoardroomApp() {
         </div>
       </Card>
 
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+
       {board.restricted > 0 ? (
         <span className="small muted">
           {board.restricted} restricted meeting{board.restricted === 1 ? "" : "s"} on file. You are not on the guest list.
@@ -493,7 +495,11 @@ export function BoardroomApp() {
             meeting={meeting}
             open={openId === meeting.id}
             onOpen={() => setOpenId((prev) => (prev === meeting.id ? null : meeting.id))}
-            onJoin={() => void joinBoardMeeting(meeting.id)}
+            onJoin={() =>
+              void joinBoardMeeting(meeting.id).then((message) => {
+                if (message) setNotice(message);
+              })
+            }
             busy={busy}
           />
           {active?.id === meeting.id ? <MeetingDetail meeting={active} /> : null}

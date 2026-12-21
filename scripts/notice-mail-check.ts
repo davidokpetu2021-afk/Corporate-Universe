@@ -1,7 +1,7 @@
 // Checks the notice grouping rules and the Corporate Mail filter.
 // Run with: npx tsx scripts/notice-mail-check.ts
 import assert from "node:assert/strict";
-import { appLabel, isLifeEventNotification, isMailNotification } from "../src/lib/format.ts";
+import { appLabel, isLifeEventNotification, isMailNotification, notificationTone } from "../src/lib/format.ts";
 import {
   NOTICE_DEDUPE_MS,
   NOTICE_GROUP_WINDOW_MS,
@@ -22,6 +22,16 @@ assert.equal(isMailNotification({ app: "world", title: "Kemi is expecting" }), t
 assert.equal(isMailNotification({ app: "world", title: "Trained at Lekota Gym" }), false);
 assert.equal(isMailNotification({ app: "bank", title: "Wallet cover active" }), true);
 assert.equal(isMailNotification({ app: "mail", title: "Offer letter" }), true);
+assert.equal(isMailNotification({ app: "hospital", title: "Hospital bill - Antenatal visit" }), false);
+assert.equal(isMailNotification({ app: "gym", title: "Gym membership restored" }), false);
+assert.equal(isMailNotification({ app: "housing", title: "New home ready" }), false);
+assert.equal(isMailNotification({ app: "police", title: "Police report filed" }), false);
+assert.equal(isMailNotification({ app: "food", title: "Meal" }), false);
+
+// --- Notice box tone ---
+assert.equal(notificationTone({ sender: "Update" }), "good");
+assert.equal(notificationTone({ sender: "Alert" }), "bad");
+assert.equal(notificationTone({ sender: null }), "good");
 
 // --- Life events for relations ---
 assert.equal(isLifeEventNotification({ app: "world", title: "Kemi has died" }), true);

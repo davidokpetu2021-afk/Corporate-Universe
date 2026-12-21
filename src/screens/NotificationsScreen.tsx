@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
 import { Card, Empty, PageHead } from "../components/Bits";
-import { appLabel, relativeTime } from "../lib/format";
+import { appLabel, notificationTone, relativeTime } from "../lib/format";
 import { barsToNoticesEnabled, setBarsToNotices } from "../lib/noticePrefs";
 import type { Notification } from "../types";
 
@@ -81,7 +81,7 @@ export default function NotificationsScreen() {
       ) : (
         <div className="list">
           {list.map((n) => (
-            <Card key={n.id} className={n.read ? "" : "accent"}>
+            <Card key={n.id} className={`notif-box ${notificationTone(n)} ${n.read ? "read" : "unread"}`.trim()}>
               <div className="row between">
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>
                   {n.title}

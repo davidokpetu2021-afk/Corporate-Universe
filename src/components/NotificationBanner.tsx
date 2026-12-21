@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
+import { notificationTone } from "../lib/format";
 import type { Notification } from "../types";
 
 const BANNER_MS = 6000;
@@ -54,7 +55,7 @@ export function NotificationBanner() {
   };
 
   return (
-    <div className="notif-banner" role="status" aria-live="polite">
+    <div className={`notif-banner ${notificationTone(current)}`} role="status" aria-live="polite">
       <button className="notif-banner-main" onClick={open}>
         <span className="notif-banner-app">{current.sender || current.app}</span>
         <span className="notif-banner-title">{current.title}</span>
