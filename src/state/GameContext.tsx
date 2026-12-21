@@ -67,7 +67,7 @@ interface GameContextValue {
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string) => Promise<void>;
-  logNotice: (text: string, tone: "good" | "bad") => void;
+  logNotice: (text: string, tone: "good" | "bad", action?: string) => void;
   reportRobbery: () => Promise<string | null>;
   buyInsurance: () => Promise<string | null>;
   complainToHr: (topic?: string, detail?: string) => Promise<string | null>;
@@ -627,11 +627,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
   // Every red or green feedback bar also becomes a notification. The server
   // saves it under the "notice" app, which stays out of Corporate Mail, and
   // groups repeats of the same line with a count. The player can turn this off.
-  const logNotice = useCallback((text: string, tone: "good" | "bad") => {
+  const logNotice = useCallback((text: string, tone: "good" | "bad", action?: string) => {
     const clean = text.trim();
     if (!clean || !barsToNoticesEnabled()) return;
     void api
-      .recordNotice(clean, tone)
+      .recordNotice(clean, tone, action)
       .then((result) => setState(result.state))
       .catch(() => undefined);
   }, []);

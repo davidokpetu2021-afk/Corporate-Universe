@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { APP_FOLDERS, appById, PHONE_APPS, type AppFolder } from "./appMeta";
@@ -95,10 +95,22 @@ export default function PhoneScreen() {
   const [query, setQuery] = useState("");
   const [folder, setFolder] = useState<"all" | AppFolder>("all");
 
-  // Each app opens at its top. The phone frame itself stays still.
-  useEffect(() => {
-    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  // Each app opens at its top-left before the browser paints, so the previous
+  // app's scroll position never shows on the new app and the frame stays still.
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    body.scrollTop = 0;
+    body.scrollLeft = 0;
   }, [appId, npcId, applicationId]);
+
+  // The only phone button is Back. It returns to the previous screen, or to
+  // the phone home screen when the app was opened from a direct link.
+  const goBack = () => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (idx > 0) navigate(-1);
+    else navigate("/phone");
+  };
 
   useEffect(() => {
     if (!app || app.id === "mail") return;
@@ -127,8 +139,7 @@ export default function PhoneScreen() {
     <div className="page phone-page">
       <PhoneFrame
         className={npcId && appId === "messages" ? "chat-mode" : ""}
-        onHome={() => navigate("/phone")}
-        onBack={() => navigate(-1)}
+        onBack={goBack}
       >
         <div className="phone-body" ref={bodyRef}>
           {!app ? (

@@ -1122,14 +1122,20 @@ export function notify(
   return id;
 }
 
-/** Save a red or green on-screen feedback bar in the notification centre.
- *  It stays out of Corporate Mail: the app name is "notice". A repeat of the
- *  same line within a day joins the latest notice and adds to its count. */
-export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknown) {
+/** Save a red or green on-screen feedback bar as a full notification.
+ *  It follows the notification rules: unread, high priority, a short pop-up
+ *  banner, the same green/red box frame and an optional return link. It stays
+ *  out of Corporate Mail: the app name is "notice". A repeat of the same line
+ *  within a day joins the latest notice and adds to its count. */
+export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknown, actionRaw?: unknown) {
   const text = typeof textRaw === "string" ? textRaw.trim().slice(0, 600) : "";
   if (!text) return { state: getState(playerId) };
   const tone = toneRaw === "bad" ? "bad" : "good";
   const sender = tone === "bad" ? "Alert" : "Update";
+  const sourceAction =
+    typeof actionRaw === "string" && actionRaw.startsWith("/") && !actionRaw.startsWith("//")
+      ? actionRaw.slice(0, 300)
+      : "/notifications";
   const latest = one(
     "SELECT id, created_at FROM notifications WHERE player_id = ? AND app = 'notice' AND body = ? ORDER BY created_at DESC LIMIT 1",
     playerId,
@@ -1139,23 +1145,27 @@ export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknow
     latest ? { created_at: String(latest.created_at) } : undefined,
     Date.now(),
   );
+  const stamp = nowIso();
   if (action === "insert") {
     run(
       `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
-       VALUES (?, ?, 'notice', ?, ?, NULL, 0, ?, ?, NULL, ?, 'normal', NULL)`,
+       VALUES (?, ?, 'notice', ?, ?, NULL, 0, ?, ?, NULL, ?, 'high', ?)`,
       randomUUID(),
       playerId,
       noticeTitle(text),
       text,
-      nowIso(),
+      stamp,
       sender,
-      "/notifications",
+      sourceAction,
+      stamp,
     );
   } else if (action === "group" && latest) {
     run(
-      "UPDATE notifications SET repeat_count = repeat_count + 1, created_at = ?, read = 0, sender = ? WHERE id = ?",
-      nowIso(),
+      "UPDATE notifications SET repeat_count = repeat_count + 1, created_at = ?, read = 0, sender = ?, action = ?, priority = 'high', banner_at = ? WHERE id = ?",
+      stamp,
       sender,
+      sourceAction,
+      stamp,
       latest.id,
     );
   }

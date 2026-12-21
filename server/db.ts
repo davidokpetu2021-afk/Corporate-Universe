@@ -480,7 +480,6 @@ CREATE TABLE IF NOT EXISTS police_cases (
 );
 `);
 ensureColumn("messages", "answered_at", "TEXT");
-ensureColumn("adoptions", "dismissed", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "jail_until", "TEXT");
 ensureColumn("characters", "jail_reason", "TEXT");
@@ -655,6 +654,9 @@ CREATE TABLE IF NOT EXISTS kemi_accounts (
   created_at TEXT NOT NULL
 );
 `);
+
+// The adoptions table must exist before older saves get the new column.
+ensureColumn("adoptions", "dismissed", "INTEGER NOT NULL DEFAULT 0");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS households (

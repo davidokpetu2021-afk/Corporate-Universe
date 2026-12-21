@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { LineIcon } from "./Icons";
 import { useGame } from "../state/GameContext";
 
@@ -10,7 +10,7 @@ function plainText(node: ReactNode): string {
   return "";
 }
 
-/** Red or green feedback bar. It also saves its text as a notification. */
+/** Red or green feedback bar. It also sends its text as a full notification. */
 export function Banner({
   tone,
   children,
@@ -27,6 +27,7 @@ export function Banner({
   role?: string;
 }) {
   const { logNotice } = useGame();
+  const location = useLocation();
   const plain = (text ?? plainText(children)).trim();
   const lastLogged = useRef("");
   useEffect(() => {
@@ -35,8 +36,8 @@ export function Banner({
     // One mounted bar logs a line once, even when React runs the effect twice.
     if (lastLogged.current === key) return;
     lastLogged.current = key;
-    logNotice(plain, tone);
-  }, [plain, tone, logNotice]);
+    logNotice(plain, tone, `${location.pathname}${location.search}`);
+  }, [plain, tone, logNotice, location.pathname, location.search]);
   return (
     <div className={`banner ${tone} ${className}`.trim()} onClick={onClick} role={role}>
       {children}

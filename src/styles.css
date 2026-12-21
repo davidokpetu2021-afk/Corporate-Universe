@@ -180,6 +180,24 @@ p {
   overflow: clip;
 }
 
+/* Shell alerts stay in the flow on normal pages. On the phone page they float
+   above the stage so the phone frame keeps its size and position. */
+.shell-banner {
+  padding: 0 16px;
+}
+
+.phone-shell .shell-banner {
+  position: fixed;
+  top: 70px;
+  left: 0;
+  right: 0;
+  z-index: 55;
+  width: calc(100% - 24px);
+  max-width: 460px;
+  margin: 0 auto;
+  padding: 0;
+}
+
 /* The stage never scrolls. The frame is centered by fixed positioning so a
    focus scroll or a late size change can not push it to the left. */
 .phone-stage {
@@ -780,6 +798,7 @@ p {
   --phone-top: clamp(22px, 3.5vw, 30px);
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
@@ -830,6 +849,7 @@ p {
   position: relative;
   display: flex;
   align-items: center;
+  justify-content: center;
   padding: 8px 4px;
   border: none;
   background: transparent;
@@ -837,16 +857,7 @@ p {
   min-height: 52px;
 }
 
-.phone-nav-home {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  margin: 0;
-}
-
 .phone-nav-back {
-  position: absolute;
-  left: calc(50% + 60px);
   margin: 0;
 }
 
@@ -1007,7 +1018,7 @@ p {
   min-height: 320px;
 }
 
-.phone.chat-mode .phone-body {
+.phone-frame.chat-mode .phone-body {
   overflow: hidden;
 }
 
@@ -1980,13 +1991,17 @@ p {
 
 /* Native-phone style banner for important events. It sits above the app. */
 .notif-banner {
-  position: sticky;
-  top: 6px;
+  position: fixed;
+  top: 8px;
+  left: 0;
+  right: 0;
   z-index: 60;
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin: 6px 12px 0;
+  width: calc(100% - 24px);
+  max-width: 480px;
+  margin: 0 auto;
   padding: 10px 12px;
   border-radius: 14px;
   background: #171a23;

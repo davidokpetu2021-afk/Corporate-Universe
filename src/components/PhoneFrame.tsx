@@ -8,12 +8,10 @@ const DESIGN_HEIGHT = 844;
 
 export function PhoneFrame({
   children,
-  onHome,
   onBack,
   className = "",
 }: {
   children: ReactNode;
-  onHome: () => void;
   onBack: () => void;
   className?: string;
 }) {
@@ -66,9 +64,6 @@ export function PhoneFrame({
             </div>
             <div className="phone-screen">{children}</div>
             <div className="phone-nav">
-              <button type="button" className="phone-nav-home" onClick={onHome} aria-label="Home">
-                <LineIcon name="home" size={20} />
-              </button>
               <button type="button" className="phone-nav-back" onClick={onBack} aria-label="Back">
                 <LineIcon name="back" size={20} />
               </button>

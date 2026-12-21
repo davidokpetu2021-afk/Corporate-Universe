@@ -76,7 +76,7 @@ export default function Layout() {
       </header>
 
       {error ? (
-        <div style={{ padding: "0 16px" }}>
+        <div className="shell-banner">
           <Banner tone="bad" text={error} onClick={clearError} role="alert">
             {error} <span className="muted small">(tap to dismiss)</span>
           </Banner>
@@ -84,7 +84,7 @@ export default function Layout() {
       ) : null}
 
       {state.jail.active ? (
-        <div style={{ padding: "0 16px" }}>
+        <div className="shell-banner">
           <Banner
             tone="bad"
             text={`In a police cell for ${state.jail.reason} · ${state.jail.daysLeft} day${state.jail.daysLeft === 1 ? "" : "s"} left. Advance time to serve the sentence.`}

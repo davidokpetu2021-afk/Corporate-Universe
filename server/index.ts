@@ -738,7 +738,7 @@ app.post("/api/bank/insurance", (req, res) => {
 
 app.post("/api/notifications/note", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = recordNotice(player.id as string, req.body?.text, req.body?.tone);
+  const result = recordNotice(player.id as string, req.body?.text, req.body?.tone, req.body?.action);
   res.json(result);
 });
 

@@ -56,7 +56,7 @@ export default function NotificationsScreen() {
           <div className="col">
             <span style={{ fontWeight: 650 }}>Save feedback bars</span>
             <span className="small muted">
-              Red and green feedback bars are saved as notices. They never go to Corporate Mail.
+              Red and green feedback bars come as notifications: a pop-up, an unread row here and the same boxed frame. They never go to Corporate Mail.
             </span>
           </div>
           <button

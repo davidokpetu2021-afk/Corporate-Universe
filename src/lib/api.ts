@@ -230,8 +230,8 @@ export const api = {
     }),
   markRead: (id?: string) =>
     request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
-  recordNotice: (text: string, tone: "good" | "bad") =>
-    request<{ state: GameState }>("/api/notifications/note", { playerKey: getPlayerKey(), text, tone }),
+  recordNotice: (text: string, tone: "good" | "bad", action?: string) =>
+    request<{ state: GameState }>("/api/notifications/note", { playerKey: getPlayerKey(), text, tone, action }),
   reportRobbery: () =>
     request<{ message: string; state: GameState }>("/api/police/report-robbery", { playerKey: getPlayerKey() }),
   buyInsurance: () =>
