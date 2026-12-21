@@ -60,6 +60,7 @@ assert.equal(appLabel("something"), "Something");
 assert.equal(appLabel("police"), "Police");
 assert.equal(appLabel("housing"), "Housing");
 assert.equal(appLabel("gym"), "Gym");
+assert.equal(appLabel("hospital"), "Hospital");
 assert.equal(appLabel("food"), "Food");
 
 console.log("Notice and mail check passed.");

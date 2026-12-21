@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { appLabel, clock, gameDay, relativeTime, shortDate } from "../lib/format";
@@ -21,6 +21,12 @@ export default function Layout() {
   const lastTapRef = useRef(0);
   const location = useLocation();
   const navigate = useNavigate();
+
+  // A new page starts at the top. The layout stays mounted so the phone frame
+  // and other shared shells never jump on a route change.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   // Double tap (or double click) the sticky header to open the private admin page.
   const onHeaderTap = (event: PointerEvent<HTMLElement>) => {
@@ -89,7 +95,7 @@ export default function Layout() {
         </div>
       ) : null}
 
-      <main key={location.pathname} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+      <main style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <Outlet />
       </main>
 

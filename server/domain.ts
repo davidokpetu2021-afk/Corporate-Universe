@@ -3005,6 +3005,7 @@ function defaultNotificationAction(app: string): string {
     case "messages":
       return "/phone/messages";
     case "hospital":
+      return "/phone/hospital";
     case "family":
       return "/life";
     case "world":

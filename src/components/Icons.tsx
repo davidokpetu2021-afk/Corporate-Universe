@@ -17,6 +17,7 @@ const PATHS: Record<string, string> = {
   housing: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9z",
   food: "M4 11h16a8 8 0 0 1-16 0zM8 7c0-1 1-2 1-3M12 7c0-1 1-2 1-3M16 7c0-1 1-2 1-3",
   gym: "M6 7v10M18 7v10M3 9v6M21 9v6M6 12h12",
+  hospital: "M4 20V8h16v12M4 20h16M10 8V4h4v4M12 11v6M9 14h6",
   police: "M12 2l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V5l8-3zM12 8l1.2 2.4 2.8.4-2 2 .5 2.7L12 14.2 9.5 15.5l.5-2.7-2-2 2.8-.4L12 8z",
   uniconnect: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2c3 3 3 17 0 20M12 2c-3 3-3 17 0 20",
   newswire:

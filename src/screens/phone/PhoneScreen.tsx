@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { appById, PHONE_APPS } from "./appMeta";
@@ -13,6 +13,7 @@ import {
   DealRoomApp,
   FoodApp,
   GymApp,
+  HospitalApp,
   HousingApp,
   LinkedWorkApp,
   MailApp,
@@ -64,6 +65,8 @@ function AppBody({ appId }: { appId: string }) {
       return <FoodApp />;
     case "gym":
       return <GymApp />;
+    case "hospital":
+      return <HospitalApp />;
     case "police":
       return <PoliceApp />;
     case "newswire":
@@ -88,6 +91,12 @@ export default function PhoneScreen() {
   const navigate = useNavigate();
   const appId = appParam ?? (npcId ? "messages" : applicationId ? "linkedwork" : undefined);
   const app = appId ? appById(appId) : null;
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  // Each app opens at its top. The phone frame itself stays still.
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [appId, npcId, applicationId]);
 
   useEffect(() => {
     if (!app || app.id === "mail") return;
@@ -100,6 +109,7 @@ export default function PhoneScreen() {
     newswire: state.notifications.filter((n) => !n.read && n.app === "newswire").length,
     calendar: state.calendar.filter((e) => e.status === "overdue").length,
     bills: state.bills.filter((b) => b.status !== "paid").length,
+    hospital: state.family?.medicalBills.filter((b) => b.status !== "paid").length ?? 0,
     police: state.policeCases?.some((c) => c.latest && c.canReport) ? 1 : 0,
   };
 
@@ -114,7 +124,7 @@ export default function PhoneScreen() {
         onHome={() => navigate("/phone")}
         onBack={() => navigate(-1)}
       >
-        <div className="phone-body">
+        <div className="phone-body" ref={bodyRef}>
           {!app ? (
             <div className="vivo-home">
               <div className="vivo-wallpaper" aria-hidden />

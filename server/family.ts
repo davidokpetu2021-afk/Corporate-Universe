@@ -291,7 +291,7 @@ function raiseBill(playerId: string, visit: Row, amount: number, title: string, 
     null,
     {
       sender: "Hospital billing",
-      action: "/life?focus=hospital",
+      action: "/phone/hospital",
       attachment: { label: "Medical report", kind: "report", ref: `visit-${String(visit.id)}` },
       priority: "high",
     },
@@ -850,7 +850,7 @@ export function hospitalOverview(playerId: string) {
     "railway-maternity-clinic": "Railway Maternity & Child Clinic",
   };
   if (!names[hospital]) {
-    return { atHospital: false, hospitalId: null, hospitalName: null, patients: [], bills: [], note: "Go to a hospital to see the family ward." };
+    return { atHospital: false, hospitalId: null, hospitalName: null, patients: [], bills: [], note: "Open a hospital in World to see the family ward." };
   }
   const visits = many(
     "SELECT * FROM hospital_visits WHERE player_id = ? AND hospital_id = ? ORDER BY scheduled_at DESC LIMIT 20",
@@ -950,7 +950,7 @@ export function completeBirthRegistration(playerId: string, visitId: unknown): {
   );
   gameHooks().notify(playerId, "mail", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
     sender: "Hospital records",
-    action: "/life?focus=hospital",
+    action: "/phone/hospital",
   });
   return { message: "Birth registration completed." };
 }

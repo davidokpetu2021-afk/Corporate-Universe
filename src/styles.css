@@ -171,27 +171,32 @@ p {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  overflow: clip;
 }
 
 .app-shell.phone-shell main {
   min-height: 0;
   overflow: hidden;
+  overflow: clip;
 }
 
+/* The stage never scrolls. The frame is centered by fixed positioning so a
+   focus scroll or a late size change can not push it to the left. */
 .phone-stage {
   flex: 1;
   min-width: 0;
   min-height: 0;
   width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
   overflow: hidden;
+  overflow: clip;
 }
 
 .phone-scaler {
-  position: relative;
-  flex: 0 0 auto;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .page-head {
@@ -679,7 +684,7 @@ p {
 
 .phone-btn {
   position: absolute;
-  left: -3px;
+  left: 5px;
   width: clamp(3px, 0.6vw, 4px);
   background: linear-gradient(90deg, #2a2a30, #141418);
   border-radius: 2px 0 0 2px;
@@ -698,7 +703,7 @@ p {
 
 .phone-btn-power {
   left: auto;
-  right: -3px;
+  right: 5px;
   top: 26%;
   height: clamp(36px, 7vw, 52px);
   border-radius: 0 2px 2px 0;

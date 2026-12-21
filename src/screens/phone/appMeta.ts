@@ -24,6 +24,7 @@ export const PHONE_APPS: PhoneApp[] = [
   { id: "housing", name: "Housing", glyph: "🏠", status: "live", color: "#20A477" },
   { id: "food", name: "Food Delivery", glyph: "🍲", status: "live", color: "#C4A66A" },
   { id: "gym", name: "Gym", glyph: "🏋️", status: "live", color: "#20A477" },
+  { id: "hospital", name: "Hospital", glyph: "🏥", status: "live", color: "#6D9FD6" },
   { id: "police", name: "Police", glyph: "🚓", status: "live", color: "#6D9FD6" },
   { id: "uniconnect", name: "UniConnect", glyph: "🌐", status: "live", color: "#6D9FD6" },
   { id: "newswire", name: "NewsWire", glyph: "🗞️", status: "live", color: "#6D9FD6" },

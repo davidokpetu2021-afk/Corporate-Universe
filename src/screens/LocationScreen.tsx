@@ -298,7 +298,7 @@ export default function LocationScreen() {
   const careRequested = params.get("care") === "1" && MATERNITY_HOSPITALS.includes(locationId ?? "");
   useEffect(() => {
     if (location && careRequested && state.character.location_id === location.id) {
-      navigate("/life?focus=hospital", { replace: true });
+      navigate("/phone/hospital", { replace: true });
     }
   }, [location, careRequested, state.character.location_id, navigate]);
 
@@ -644,8 +644,8 @@ export default function LocationScreen() {
               {careRequested && state.character.location_id !== location.id ? (
                 <div className="banner">Hospital care is here. Travel to this hospital to open the family ward.</div>
               ) : null}
-              <Link className="btn btn-sm btn-accent" to="/life?focus=hospital">
-                Open hospital care card
+              <Link className="btn btn-sm btn-accent" to="/phone/hospital">
+                Open Hospital app
               </Link>
             </>
           ) : null}

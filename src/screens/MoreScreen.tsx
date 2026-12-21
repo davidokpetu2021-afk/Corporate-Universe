@@ -14,7 +14,7 @@ export default function MoreScreen() {
   const owned = state.companies.find((c) => c.player_owned);
   const unread = state.notifications.filter((n) => !n.read).length;
   const links = [
-    { to: "/life", title: "Life", meta: "Family, hospital, gym and adoption" },
+    { to: "/life", title: "Life", meta: "Family, gym and adoption" },
     { to: "/people", title: "People", meta: `${state.relationships.length} contact${state.relationships.length === 1 ? "" : "s"}` },
     { to: "/finance", title: "Finance", meta: `${state.accounts.length} account${state.accounts.length === 1 ? "" : "s"}` },
     { to: "/business", title: "Business", meta: owned?.name ?? "Start a business" },

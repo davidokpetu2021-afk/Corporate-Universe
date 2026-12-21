@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Banner, Card, Empty, Meter, PageHead, Tabs } from "../components/Bits";
-import { naira, shortDate, clock } from "../lib/format";
+import { naira, shortDate } from "../lib/format";
 
 const STAGE_LABEL: Record<string, string> = {
   "not-pregnant": "Not pregnant",
@@ -17,10 +17,9 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
-type LifeTab = "family" | "hospital" | "gym" | "adoption";
+type LifeTab = "family" | "gym" | "adoption";
 const LIFE_FOCUS: Record<string, LifeTab> = {
   family: "family",
-  hospital: "hospital",
   gym: "gym",
   adoption: "adoption",
 };
@@ -41,9 +40,7 @@ export default function LifeScreen() {
     gymPay,
     gymCancel,
     gymTrain,
-    payHospitalBill,
     nameChild,
-    registerBirth,
     startAdoption,
     clearAdoption,
   } = useGame();
@@ -56,9 +53,7 @@ export default function LifeScreen() {
 
   const gym = state.gym;
   const family = state.family;
-  const hospital = state.hospital;
   const adoption = state.adoption;
-  const unpaidHospital = family?.medicalBills.filter((bill) => bill.status === "unpaid").length ?? 0;
 
   const say = (line: string | null) => {
     if (line) setNotice(line);
@@ -67,7 +62,7 @@ export default function LifeScreen() {
   return (
     <div className="page">
       <BackLink to="/">Home</BackLink>
-      <PageHead title="Life" sub="Family, hospital, gym and adoption" />
+      <PageHead title="Life" sub="Family, gym and adoption" />
 
       {notice ? <Banner tone="good">{notice}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -78,7 +73,6 @@ export default function LifeScreen() {
         onChange={setTab}
         tabs={[
           { id: "family", label: "Family" },
-          { id: "hospital", label: "Hospital", badge: unpaidHospital > 0 ? unpaidHospital : undefined },
           { id: "gym", label: "Gym" },
           { id: "adoption", label: "Adoption" },
         ]}
@@ -184,111 +178,6 @@ export default function LifeScreen() {
               </div>
             ))
           )}
-
-          {family.medicalBills.length > 0 ? (
-            <>
-              <span className="section-label">Medical bills</span>
-              {family.medicalBills.map((bill) => (
-                <div key={bill.id} className="col" style={{ gap: 2, marginBottom: 4 }}>
-                  <div className="row between small">
-                    <span>
-                      {bill.title} · {naira(bill.amount)}
-                    </span>
-                    <span className={`pill ${bill.status === "paid" ? "good" : ""}`}>{bill.status.replace(/_/g, " ")}</span>
-                  </div>
-                  {bill.status === "unpaid" ? (
-                    <button
-                      className="btn btn-sm btn-accent"
-                      disabled={busy !== null}
-                      onClick={() => void payHospitalBill(bill.id).then(say)}
-                    >
-                      Pay {naira(bill.amount)} · {bill.hoursLeft}h left
-                    </button>
-                  ) : (
-                    <span className="small muted">{bill.note ?? ""}</span>
-                  )}
-                </div>
-              ))}
-            </>
-          ) : null}
-
-          {family.upcoming.length > 0 ? (
-            <>
-              <span className="section-label">Next hospital visits for Kemi</span>
-              {family.upcoming.map((visit) => (
-                <div key={visit.id} className="row between small">
-                  <span>{visit.type}</span>
-                  <span className="muted">
-                    {shortDate(visit.scheduled_at)} {clock(visit.scheduled_at)}
-                  </span>
-                </div>
-              ))}
-            </>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {tab === "hospital" && hospital ? (
-        <Card>
-          <span className="section-label">Hospital</span>
-          {!hospital.atHospital ? (
-            <>
-              <span className="small muted">{hospital.note}</span>
-              <div className="row" style={{ gap: 8, marginTop: 6 }}>
-                <Link className="btn btn-sm grow" to="/world/meridian-general-hospital">
-                  Meridian General
-                </Link>
-                <Link className="btn btn-sm grow" to="/world/palm-grove-private-clinic">
-                  Palm Grove Clinic
-                </Link>
-                <Link className="btn btn-sm grow" to="/world/railway-maternity-clinic">
-                  Railway Maternity
-                </Link>
-              </div>
-            </>
-          ) : (
-            <>
-              <span className="small muted">{hospital.hospitalName}</span>
-              {hospital.patients.length === 0 ? <Empty>No relative is under care here now.</Empty> : null}
-              {hospital.patients.map((patient) => (
-                <div key={patient.id} className="col" style={{ gap: 4, marginTop: 8 }}>
-                  <div className="row between">
-                    <span style={{ fontWeight: 650 }}>
-                      {patient.patient_name} · {patient.relationship}
-                    </span>
-                    <span className="pill">{patient.department}</span>
-                  </div>
-                  <span className="small muted">
-                    {patient.type.replace(/_/g, " ")} · {patient.status}
-                    {patient.attended_at ? ` · seen ${shortDate(patient.attended_at)}` : ""}
-                  </span>
-                  <span className="small muted">Clinician: {patient.clinician}</span>
-                  {patient.findings ? (
-                    <div className="col" style={{ gap: 2 }}>
-                      <span className="section-label">Report</span>
-                      <span className="small">{patient.findings}</span>
-                    </div>
-                  ) : null}
-                  {patient.instructions ? <span className="small muted">{patient.instructions}</span> : null}
-                  {patient.follow_up_at ? (
-                    <span className="small muted">Follow-up {shortDate(patient.follow_up_at)}</span>
-                  ) : null}
-                  {patient.type === "delivery" && patient.status === "completed" ? (
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy !== null}
-                      onClick={() => void registerBirth(patient.id).then(say)}
-                    >
-                      Complete birth registration
-                    </button>
-                  ) : null}
-                </div>
-              ))}
-            </>
-          )}
-          {hospital.patients.length > 0 || hospital.atHospital ? (
-            <span className="small muted">Reports are above. Medical bills sit once in the family card.</span>
-          ) : null}
         </Card>
       ) : null}
 
