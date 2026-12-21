@@ -57,5 +57,9 @@ assert.ok(longTitle.endsWith("…"));
 assert.equal(appLabel("notice"), "Notice");
 assert.equal(appLabel("world"), "World");
 assert.equal(appLabel("something"), "Something");
+assert.equal(appLabel("police"), "Police");
+assert.equal(appLabel("housing"), "Housing");
+assert.equal(appLabel("gym"), "Gym");
+assert.equal(appLabel("food"), "Food");
 
 console.log("Notice and mail check passed.");

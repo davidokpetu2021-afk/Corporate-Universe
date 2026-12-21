@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
 import { Card, Empty, PageHead } from "../components/Bits";
-import { PoliceCasesCard } from "../components/PoliceCases";
 import { appLabel, relativeTime } from "../lib/format";
 import { barsToNoticesEnabled, setBarsToNotices } from "../lib/noticePrefs";
 import type { Notification } from "../types";
@@ -70,8 +69,6 @@ export default function NotificationsScreen() {
           </button>
         </div>
       </Card>
-
-      <PoliceCasesCard hideWhenEmpty />
 
       {list.length === 0 ? (
         <Empty>

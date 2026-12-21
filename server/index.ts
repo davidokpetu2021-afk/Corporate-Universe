@@ -280,12 +280,12 @@ app.post("/api/visit", (req, res) => {
 
 app.get("/api/meals", (req, res) => {
   const player = requirePlayer(req.query.key);
-  res.json(listMeals(player.id as string));
+  res.json(listMeals(player.id as string, { delivery: req.query.delivery === "1" }));
 });
 
 app.post("/api/meals", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = orderMeal(player.id as string, req.body?.mealId);
+  const result = orderMeal(player.id as string, req.body?.mealId, req.body?.delivery === true);
   res.json(result);
 });
 

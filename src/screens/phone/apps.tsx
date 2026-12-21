@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../state/GameContext";
-import { Avatar, Banner, Card, Empty } from "../../components/Bits";
-import { PoliceCasesCard } from "../../components/PoliceCases";
+import { Avatar, Banner, Card, Collapse, Empty, Meter } from "../../components/Bits";
 import { api } from "../../lib/api";
 import { clock, naira, relativeTime, shortDate } from "../../lib/format";
-import type { MessageMeta } from "../../types";
+import type { MealOption, MessageMeta } from "../../types";
 import { CompanyOps } from "../../components/Work";
 import { LineIcon } from "../../components/Icons";
 
@@ -796,8 +795,6 @@ export function BankApp() {
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {notice ? <Banner tone="good">{notice}</Banner> : null}
-
-      <PoliceCasesCard />
 
       {state.robbery ? (
         <Card>
@@ -1883,6 +1880,488 @@ export function BusinessApp() {
         ))}
         {companyTx.length === 0 ? <p className="small muted">No company transactions yet.</p> : null}
       </Card>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Police, housing, food delivery and gym apps
+// ---------------------------------------------------------------------------
+
+const POLICE_CASE_STATUS: Record<string, string> = {
+  none: "Not reported",
+  pending: "Under review",
+  recovered: "Recovered",
+  closed: "Closed",
+};
+
+export function PoliceApp() {
+  const state = useGameState();
+  const { reportRobbery, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const cases = state.policeCases ?? [];
+  const robbery = state.robbery;
+
+  const report = async () => {
+    if (busy) return;
+    setNotice(null);
+    const message = await reportRobbery();
+    if (message) setNotice(message);
+  };
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Metropolitan Police</span>
+        <span style={{ fontWeight: 650, fontSize: 14 }}>Robbery reports</span>
+        <span className="small muted">
+          Report a robbery within 7 days. A case settles in 3 days. If the police find the robbers, half of the loss not
+          paid by insurance comes back to your wallet.
+        </span>
+        {robbery?.lastAt ? (
+          <div className="row between small">
+            <span className="muted">Last robbery</span>
+            <span className="mono">
+              {shortDate(robbery.lastAt)} · {naira(robbery.lastAmount)}
+            </span>
+          </div>
+        ) : null}
+      </Card>
+
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+
+      <span className="section-label">Your cases</span>
+      {cases.length === 0 ? (
+        <Empty>No robbery on record. Your record is clean.</Empty>
+      ) : (
+        cases.map((c) => (
+          <Card key={c.id}>
+            <div className="row between">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>Robbery · {shortDate(c.robberyAt)}</span>
+              <span
+                className={`pill ${c.status === "recovered" ? "good" : c.status === "pending" ? "accent" : c.status === "none" ? "bad" : ""}`}
+              >
+                {POLICE_CASE_STATUS[c.status] ?? c.status}
+              </span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Taken from wallet</span>
+              <span className="mono">{naira(c.amount)}</span>
+            </div>
+            {c.payout > 0 ? (
+              <div className="row between small">
+                <span className="muted">Recovered</span>
+                <span className="mono amount-pos">{naira(c.payout)}</span>
+              </div>
+            ) : null}
+            {c.status === "pending" && c.dueAt ? (
+              <span className="small muted">Police update due {shortDate(c.dueAt)}.</span>
+            ) : null}
+            {c.status === "none" && c.canReport ? (
+              <button
+                className="btn btn-sm btn-accent btn-block"
+                style={{ marginTop: 8 }}
+                disabled={busy !== null}
+                onClick={() => void report()}
+              >
+                {busy === "police" ? "Filing…" : "Report to police"}
+              </button>
+            ) : null}
+            {c.status === "none" && !c.canReport ? (
+              <span className="small muted">
+                This case can no longer be reported. The police take reports within 7 days of the robbery.
+              </span>
+            ) : null}
+          </Card>
+        ))
+      )}
+
+      <Link className="btn btn-block" to="/phone/bank">
+        Wallet insurance in Bank
+      </Link>
+    </div>
+  );
+}
+
+export function HousingApp() {
+  const state = useGameState();
+  const { rentHome, buyHome, moveInHome, busy, error } = useGame();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [housingMode, setHousingMode] = useState<"rent" | "lease" | "buy" | "mortgage">("rent");
+  const housing = state.housing;
+
+  const say = (line: string | null) => {
+    if (line) setNotice(line);
+  };
+
+  if (!housing) {
+    return (
+      <div className="col" style={{ gap: 10 }}>
+        <Empty>No housing record yet.</Empty>
+      </div>
+    );
+  }
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+
+      {housing.pendingMoveIn ? (
+        <Card className="accent">
+          <div className="row between">
+            <span style={{ fontWeight: 650 }}>{housing.pendingMoveIn.label}</span>
+            <span className="pill accent">Ready to move in</span>
+          </div>
+          <span className="small muted">
+            {housing.pendingMoveIn.building} · {housing.pendingMoveIn.mode}
+          </span>
+          <button
+            className="btn btn-sm btn-accent"
+            disabled={busy !== null}
+            onClick={() => void moveInHome(housing.pendingMoveIn!.householdId).then(say)}
+          >
+            {busy === "housing" ? "Moving…" : "Move in now"}
+          </button>
+          <span className="small muted">
+            This moves you out of {housing.home?.building ?? "your current home"} to {housing.pendingMoveIn.building}.
+            Kemi and the whole family move with you.
+          </span>
+        </Card>
+      ) : null}
+
+      <Card>
+        <span className="section-label">Your home</span>
+        {housing.home ? (
+          <>
+            <div className="row between">
+              <span style={{ fontWeight: 650 }}>{housing.home.label}</span>
+              <span className="pill">{housing.home.tenancy ?? housing.home.kind}</span>
+            </div>
+            <span className="small muted">
+              {housing.home.building}
+              {housing.tenancy ? ` · ${housing.tenancy.mode} · rent ${naira(housing.tenancy.monthly_rent)}/month` : ""}
+            </span>
+            {housing.tenancy?.ends_at ? (
+              <span className="small muted">
+                Agreement ends {shortDate(housing.tenancy.ends_at)}
+                {housing.tenancy.months_left !== null ? ` (${housing.tenancy.months_left} months)` : ""}
+              </span>
+            ) : null}
+            <span className="small muted">Landlord: {housing.tenancy?.landlord ?? "Private owner"}</span>
+            <div className="row between small">
+              <span className="muted">Service charge</span>
+              <span className="mono">{naira(housing.tenancy?.service_charge ?? 0)}</span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Security, waste, maintenance</span>
+              <span className="mono">
+                {naira(housing.monthlyCharges.security + housing.monthlyCharges.waste + housing.monthlyCharges.maintenance)}
+              </span>
+            </div>
+            <span className="section-label">Household</span>
+            {housing.members.map((member) => (
+              <div key={member.id} className="row between small">
+                <span>{member.name}</span>
+                <span className="muted">
+                  {member.relation} · age {member.age}
+                </span>
+              </div>
+            ))}
+          </>
+        ) : (
+          <span className="small muted">No home on record.</span>
+        )}
+      </Card>
+
+      <span className="section-label">Available homes</span>
+      <div className="row" style={{ gap: 6 }}>
+        {(["rent", "lease", "buy", "mortgage"] as const).map((mode) => (
+          <button
+            key={mode}
+            className={`chip ${housingMode === mode ? "selected" : ""}`}
+            onClick={() => setHousingMode(mode)}
+          >
+            {mode === "lease" ? "Lease" : mode === "buy" ? "Buy cash" : mode === "mortgage" ? "Mortgage" : "Rent"}
+          </button>
+        ))}
+      </div>
+      <span className="small muted">{housing.chargesNote}</span>
+      {housing.listings.length === 0 ? (
+        <Empty>No flat is free at the moment.</Empty>
+      ) : (
+        housing.listings.map((listing) => {
+          const upfront =
+            housingMode === "rent"
+              ? (listing.monthly_payment ? listing.monthly_rent : listing.annual_rent) +
+                listing.deposit +
+                listing.agency_fee +
+                listing.legal_fee +
+                listing.agreement_fee +
+                listing.service_charge
+              : housingMode === "lease"
+                ? listing.lease.advance + listing.legal_fee + listing.agreement_fee + listing.service_charge
+                : housingMode === "buy"
+                  ? listing.purchase_price +
+                    Math.round(listing.purchase_price * 0.03) +
+                    Math.round(listing.purchase_price * 0.015) +
+                    listing.agreement_fee
+                  : listing.mortgage.down +
+                    Math.round(listing.purchase_price * 0.03) +
+                    Math.round(listing.purchase_price * 0.015) +
+                    listing.agreement_fee;
+          return (
+            <Collapse key={listing.id} title={listing.label} summary={`${naira(upfront)} up front`}>
+              <div className="col" style={{ gap: 2 }}>
+                <span className="small muted">
+                  {listing.building} · {listing.neighbourhood} · {listing.bedrooms} bedroom
+                  {listing.bedrooms === 1 ? "" : "s"}
+                </span>
+                <div className="row between small">
+                  <span className="muted">Monthly rent</span>
+                  <span className="mono">{naira(listing.monthly_rent)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Yearly rent</span>
+                  <span className="mono">{naira(listing.annual_rent)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Deposit</span>
+                  <span className="mono">{naira(listing.deposit)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Agency and legal</span>
+                  <span className="mono">{naira(listing.agency_fee + listing.legal_fee + listing.agreement_fee)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Purchase price</span>
+                  <span className="mono">{naira(listing.purchase_price)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Mortgage (monthly)</span>
+                  <span className="mono">{naira(listing.mortgage.monthly)}</span>
+                </div>
+                <span className="small muted">
+                  {listing.landlord} · {listing.monthly_payment ? "monthly rent accepted" : "yearly rent in advance only"}
+                </span>
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    if (housingMode === "rent" || housingMode === "lease") {
+                      void rentHome(listing.id, housingMode).then(say);
+                    } else {
+                      void buyHome(listing.id, housingMode).then(say);
+                    }
+                  }}
+                >
+                  {housingMode === "rent"
+                    ? `Rent · ${naira(upfront)} up front`
+                    : housingMode === "lease"
+                      ? `Lease · ${naira(upfront)}`
+                      : housingMode === "buy"
+                        ? `Buy · ${naira(upfront)}`
+                        : `Mortgage · ${naira(upfront)} down`}
+                </button>
+                <span className="small muted">
+                  After you pay, choose Move in to leave {housing.home?.building ?? "your current home"}. Kemi and the whole
+                  family move with you.
+                </span>
+              </div>
+            </Collapse>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+export function FoodApp() {
+  const state = useGameState();
+  const { refresh } = useGame();
+  const [menu, setMenu] = useState<{ deliveryFee: number; meals: MealOption[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [ordering, setOrdering] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api.deliveryMeals();
+      setMenu({ deliveryFee: data.deliveryFee, meals: data.meals });
+      setError(null);
+    } catch (e) {
+      setMenu(null);
+      setError(e instanceof Error ? e.message : "The menu did not load.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const order = async (mealId: string) => {
+    if (ordering) return;
+    setNotice(null);
+    setError(null);
+    setOrdering(mealId);
+    try {
+      const result = await api.orderMeal(mealId, true);
+      setNotice(result.message);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The order did not go through.");
+    } finally {
+      setOrdering(null);
+    }
+  };
+
+  const fee = menu?.deliveryFee ?? 0;
+  const wallet = state.accounts.find((a) => a.kind === "personal")?.balance ?? 0;
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Food delivery</span>
+        <span style={{ fontWeight: 650, fontSize: 14 }}>City restaurants, to your door</span>
+        <span className="small muted">
+          A delivery fee of {naira(fee)} is added to each order. Your food arrives at once.
+        </span>
+        <div className="row between small">
+          <span className="muted">Wallet</span>
+          <span className="mono">{naira(wallet)}</span>
+        </div>
+        <div className="row" style={{ gap: 12 }}>
+          <div className="grow">
+            <Meter label="Food" value={state.character.food ?? 100} tone="food" />
+          </div>
+          <div className="grow">
+            <Meter label="Water" value={state.character.hydration ?? 100} />
+          </div>
+        </div>
+      </Card>
+
+      {error ? <Banner tone="bad">{error}</Banner> : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
+
+      <div className="row between">
+        <span className="section-label">Menu</span>
+        <button className="btn btn-sm btn-ghost" disabled={loading} onClick={() => void load()}>
+          {loading ? "…" : "Refresh"}
+        </button>
+      </div>
+      {loading && !menu ? <Empty>Loading menu…</Empty> : null}
+      {(menu?.meals ?? []).map((meal) => (
+        <Card key={meal.id}>
+          <div className="row between">
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{meal.name}</span>
+            <span className="mono">{naira(meal.price + fee)}</span>
+          </div>
+          <span className="small muted">
+            Food +{meal.nutrition ?? 0} · Water +{meal.hydration ?? 0} · Energy +6
+          </span>
+          <span className="small muted">
+            Meal {naira(meal.price)} + delivery {naira(fee)}
+          </span>
+          <button
+            className="btn btn-sm btn-accent btn-block"
+            style={{ marginTop: 8 }}
+            disabled={ordering !== null}
+            onClick={() => void order(meal.id)}
+          >
+            {ordering === meal.id ? "Ordering…" : `Order · ${naira(meal.price + fee)}`}
+          </button>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function GymApp() {
+  const state = useGameState();
+  const gym = state.gym;
+  if (!gym) {
+    return (
+      <div className="col" style={{ gap: 10 }}>
+        <Empty>No gym record yet.</Empty>
+      </div>
+    );
+  }
+  const membership = gym.membership;
+  const gymName = membership ? gym.gyms.find((g) => g.id === membership.gym_id)?.name ?? membership.gym_id : null;
+  const programmeLabel = (id: string) => gym.programmes.find((p) => p.id === id)?.label ?? id;
+  const active = membership?.status === "active";
+
+  return (
+    <div className="col" style={{ gap: 10 }}>
+      <Card className="accent">
+        <span className="section-label">Fitness metrics</span>
+        <div className="row between small">
+          <span className="muted">Fitness (cuts energy drain)</span>
+          <span className="mono">
+            {gym.fitness}% / {gym.maxFitness}%
+          </span>
+        </div>
+        <Meter label="Fitness" value={(gym.fitness / gym.maxFitness) * 100} />
+        <span className="small muted">
+          Sessions are {gym.sessionMinutes} minutes. Gyms are open 06:00–20:00.
+        </span>
+      </Card>
+
+      <Card>
+        <span className="section-label">Membership</span>
+        {membership ? (
+          <>
+            <div className="row between">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{gymName}</span>
+              <span className={`pill ${active ? "good" : "bad"}`}>{membership.status}</span>
+            </div>
+            <span className="small muted">
+              {membership.plan_label} · {membership.programme_label} · max gain {membership.maxGain}%
+            </span>
+            <div className="row between small">
+              <span className="muted">This week</span>
+              <span>
+                {membership.sessionsThisWeek}/{membership.weeklySessions} sessions
+              </span>
+            </div>
+            <div className="row between small">
+              <span className="muted">Next charge</span>
+              <span>
+                {shortDate(membership.next_due_at)} · {naira(membership.monthly_fee)}
+              </span>
+            </div>
+          </>
+        ) : (
+          <span className="small muted">No membership yet. Join a gym to start training.</span>
+        )}
+      </Card>
+
+      <Link className="btn btn-accent btn-block" to="/life?focus=gym">
+        {active ? "Open the gym page to train" : "Open the gym page"}
+      </Link>
+
+      <span className="section-label">Recent sessions</span>
+      {gym.attendance.length === 0 ? (
+        <Empty>No sessions yet.</Empty>
+      ) : (
+        <Card>
+          {gym.attendance.map((a, index) => (
+            <div key={`${a.at}-${index}`} className="row between small" style={{ padding: "4px 0" }}>
+              <span className="muted">
+                {shortDate(a.at)} · {programmeLabel(a.programme)}
+              </span>
+              <span className="mono">
+                +{a.gain}% · {a.minutes} min
+              </span>
+            </div>
+          ))}
+        </Card>
+      )}
     </div>
   );
 }

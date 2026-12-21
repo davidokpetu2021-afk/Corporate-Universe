@@ -11,11 +11,15 @@ import {
   BoardPortalApp,
   ContactsApp,
   DealRoomApp,
+  FoodApp,
+  GymApp,
+  HousingApp,
   LinkedWorkApp,
   MailApp,
   MessageThread,
   MessagesApp,
   NewsWireApp,
+  PoliceApp,
   PropertyApp,
   SportsApp,
   TradeApp,
@@ -54,6 +58,14 @@ function AppBody({ appId }: { appId: string }) {
       return <BusinessApp />;
     case "property":
       return <PropertyApp />;
+    case "housing":
+      return <HousingApp />;
+    case "food":
+      return <FoodApp />;
+    case "gym":
+      return <GymApp />;
+    case "police":
+      return <PoliceApp />;
     case "newswire":
       return <NewsWireApp />;
     case "calendar":
@@ -88,6 +100,7 @@ export default function PhoneScreen() {
     newswire: state.notifications.filter((n) => !n.read && n.app === "newswire").length,
     calendar: state.calendar.filter((e) => e.status === "overdue").length,
     bills: state.bills.filter((b) => b.status !== "paid").length,
+    police: state.policeCases?.some((c) => c.latest && c.canReport) ? 1 : 0,
   };
 
   const dock = PHONE_APPS.filter((a) => a.dock);

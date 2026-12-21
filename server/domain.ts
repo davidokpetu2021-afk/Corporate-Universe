@@ -2996,6 +2996,8 @@ function defaultNotificationAction(app: string): string {
       return "/phone/calendar";
     case "bank":
       return "/phone/bank";
+    case "police":
+      return "/phone/police";
     case "bills":
       return "/phone/bills";
     case "newswire":
@@ -3024,6 +3026,8 @@ function defaultNotificationSender(app: string): string {
       return "Calendar";
     case "bank":
       return "Bank";
+    case "police":
+      return "Metropolitan Police";
     case "bills":
       return "Billing";
     case "newswire":
@@ -3123,14 +3127,14 @@ function attemptRobbery(playerId: string, now: string) {
   const eventId = recordEvent(playerId, "life.robbery", { amount: balance, beatUp }, "system");
   notify(
     playerId,
-    "bank",
+    "police",
     "Robbed on the street",
     (beatUp
       ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet. You are in hospital.`
       : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`) +
       (insurancePayout > 0 ? ` Your wallet insurance paid back ₦${insurancePayout.toLocaleString("en-NG")}.` : ""),
     eventId,
-    { sender: "City police", action: "/phone/bank", priority: "high" },
+    { sender: "City police", action: "/phone/police", priority: "high" },
   );
 }
 
@@ -3203,11 +3207,11 @@ function processPoliceReports(playerId: string, now: string) {
     }
     notify(
       playerId,
-      "bank",
+      "police",
       "Stolen funds recovered",
       `The police found the robbers. ₦${payout.toLocaleString("en-NG")} is back in your wallet.`,
       null,
-      { sender: "Metropolitan Police", action: "/phone/bank", priority: "high" },
+      { sender: "Metropolitan Police", action: "/phone/police", priority: "high" },
     );
     return;
   }
@@ -3217,11 +3221,11 @@ function processPoliceReports(playerId: string, now: string) {
   }
   notify(
     playerId,
-    "bank",
+    "police",
     "Police case closed",
     "The police could not find the robbers. No money was recovered.",
     null,
-    { sender: "Metropolitan Police", action: "/phone/bank" },
+    { sender: "Metropolitan Police", action: "/phone/police" },
   );
 }
 
@@ -3257,11 +3261,11 @@ export function reportRobbery(playerId: string): { message: string } {
   );
   notify(
     playerId,
-    "bank",
+    "police",
     "Police report filed",
     `You reported ₦${stolen.toLocaleString("en-NG")} stolen. The police will give an update in 3 days.`,
     null,
-    { sender: "Metropolitan Police", action: "/phone/bank" },
+    { sender: "Metropolitan Police", action: "/phone/police" },
   );
   return { message: "Report filed. The police will give an update in 3 days." };
 }
@@ -5622,42 +5626,59 @@ function menuFor(place: MealPlace, now: string) {
   });
 }
 
-/** Meals the player can order where they stand. */
-export function listMeals(playerId: string) {
+const DELIVERY_FEE = 500;
+
+/** Meals the player can order where they stand, or by phone delivery. */
+export function listMeals(playerId: string, options: { delivery?: boolean } = {}) {
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
+  if (options.delivery) {
+    const now = String(save.now);
+    return {
+      place: "delivery" as const,
+      deliveryFee: Math.round(DELIVERY_FEE * storyEffect(now).cost),
+      meals: menuFor("restaurant", now),
+    };
+  }
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
   const place = mealPlaceFor(playerId, String(character?.location_id ?? ""));
   if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
   return { place, meals: menuFor(place, String(save.now)) };
 }
 
-export function orderMeal(playerId: string, rawMealId: unknown) {
+export function orderMeal(playerId: string, rawMealId: unknown, delivery = false) {
   tickPlayerTime(playerId);
   assertFree(playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const character = one("SELECT location_id, energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
-  const place = mealPlaceFor(playerId, String(character.location_id));
-  if (!place) throw new GameError("You can eat at home, a restaurant or a hotel.");
-  const meals = menuFor(place, save.now as string);
+  const place = delivery ? null : mealPlaceFor(playerId, String(character.location_id));
+  if (!delivery && !place) throw new GameError("You can eat at home, a restaurant or a hotel.");
+  const now = String(save.now);
+  const meals = menuFor(delivery ? "restaurant" : place!, now);
   const meal = meals.find((m) => m.id === rawMealId);
-  if (!meal) throw new GameError("That meal is not on the menu here.");
+  if (!meal) throw new GameError(delivery ? "That meal is not on the delivery menu." : "That meal is not on the menu here.");
   if (!meal.available) throw new GameError("A shop is out of an ingredient for this meal.");
+  const deliveryFee = delivery ? Math.round(DELIVERY_FEE * storyEffect(now).cost) : 0;
+  const total = meal.price + deliveryFee;
   const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (!account) throw new GameError("No personal wallet.");
-  if (ledgerBalance(playerId, account.id as string) < meal.price) {
-    throw new GameError("You cannot afford this meal.");
+  if (ledgerBalance(playerId, account.id as string) < total) {
+    throw new GameError(
+      delivery
+        ? `You cannot afford this order. Meal and delivery come to ₦${total.toLocaleString("en-NG")}.`
+        : "You cannot afford this meal.",
+    );
   }
-  if (meal.price > 0) {
+  if (total > 0) {
     postTransaction({
       playerId,
       accountId: account.id as string,
-      amount: -meal.price,
+      amount: -total,
       type: "food",
-      description: `${meal.name}${place === "home" ? " (groceries)" : ""}`,
+      description: delivery ? `Delivery: ${meal.name}` : `${meal.name}${place === "home" ? " (groceries)" : ""}`,
       reference: `meal-${randomUUID().slice(0, 8)}`,
-      timestamp: save.now as string,
+      timestamp: now,
     });
   }
   // Home cooking takes the ingredients from the shops that hold them.
@@ -5673,7 +5694,6 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
     }
   }
   // Eating does not fast-forward the clock. Only sleep and work move it ahead.
-  const now = save.now as string;
   const energy = Math.min(100, Number(character.energy ?? 100) + (place === "home" ? 4 : 6));
   const food = Math.min(100, Number(character.food ?? 100) + meal.nutrition);
   const hydrate = Math.min(100, Number(character.hydration ?? 100) + meal.hydration);
@@ -5684,11 +5704,28 @@ export function orderMeal(playerId: string, rawMealId: unknown) {
     hydrate,
     playerId,
   );
-  const eventId = recordEvent(playerId, "life.ate", { mealId: meal.id, place, cost: meal.price }, "player_action");
-  notify(playerId, "world", "Meal", `You had ${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}.`, eventId);
+  const eventId = recordEvent(
+    playerId,
+    "life.ate",
+    { mealId: meal.id, place: delivery ? "delivery" : place, cost: total },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "world",
+    "Meal",
+    delivery
+      ? `You had ${meal.name} delivered. Food +${meal.nutrition}, water +${meal.hydration}.`
+      : `You had ${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}.`,
+    eventId,
+  );
   const collapsed = collapseFromExhaustion(playerId, now);
   return {
-    message: collapsed ?? `${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}, energy +${place === "home" ? 4 : 6}.`,
+    message:
+      collapsed ??
+      (delivery
+        ? `${meal.name} delivered. Food +${meal.nutrition}, water +${meal.hydration}, energy +6.`
+        : `${meal.name}. Food +${meal.nutrition}, water +${meal.hydration}, energy +${place === "home" ? 4 : 6}.`),
     state: getState(playerId),
   };
 }

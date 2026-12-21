@@ -366,7 +366,7 @@ function moveHousehold(playerId: string, householdId: string, mode: string, rent
 
 function assertNoPendingMove(playerId: string): void {
   const pending = one("SELECT id FROM tenancies WHERE player_id = ? AND status = 'awaiting_move_in' LIMIT 1", playerId);
-  if (pending) throw new RuleError("You already have a home waiting. Move into it from Life > Home first.");
+  if (pending) throw new RuleError("You already have a home waiting. Move into it from the Housing app first.");
 }
 
 /** Rent or lease a flat. The keys are ready; the player chooses when to move in. */
@@ -404,7 +404,7 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
     mode === "rent" ? Number(listing.monthly_payment) : 0,
     now,
     mode === "lease" ? endsAt : new Date(Date.parse(now) + 365 * 86400000).toISOString(),
-    `${listing.label}. ${mode === "lease" ? `${SIM.tenancyFees.leaseMonths}-month lease, ${SIM.tenancyFees.leaseAdvanceMonths} months paid in advance.` : Number(listing.monthly_payment) === 1 ? "Monthly rent." : "One year paid in advance."} Keys ready. Move in from Life > Home.`,
+    `${listing.label}. ${mode === "lease" ? `${SIM.tenancyFees.leaseMonths}-month lease, ${SIM.tenancyFees.leaseAdvanceMonths} months paid in advance.` : Number(listing.monthly_payment) === 1 ? "Monthly rent." : "One year paid in advance."} Keys ready. Move in from the Housing app.`,
   );
   run("UPDATE home_listings SET status = 'reserved' WHERE id = ?", householdId);
   const currentHome = one(
@@ -417,11 +417,11 @@ export function rentHome(playerId: string, householdId: unknown, rawMode: unknow
     playerId,
     "mail",
     `New home ready - ${listing.label}`,
-    `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live at ${currentPlace} until you choose Move in under Life > Home.`,
+    `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. The keys are yours. You still live at ${currentPlace} until you choose Move in from the Housing app.`,
     eventId,
-    { sender: "Estate office", action: "/life?focus=home", priority: "high" },
+    { sender: "Estate office", action: "/phone/housing", priority: "high" },
   );
-  return { message: `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. Choose Move in under Life > Home to leave ${currentPlace} and move your family.` };
+  return { message: `You paid ₦${quote.total.toLocaleString("en-NG")} for ${listing.label}. Choose Move in from the Housing app to leave ${currentPlace} and move your family.` };
 }
 
 /** Buy a home with cash or with a mortgage. The player chooses when to move in. */
@@ -452,7 +452,7 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     Number(listing.annual_rent),
     Number(listing.service_charge),
     now,
-    `Title verified. ${mode === "mortgage" ? `Mortgage: ${SIM.mortgage.downPct * 100}% down, ${SIM.mortgage.years} years at ${SIM.mortgage.annualRate * 100}%.` : "Full cash purchase."} Registration and legal costs paid. Keys ready. Move in from Life > Home.`,
+    `Title verified. ${mode === "mortgage" ? `Mortgage: ${SIM.mortgage.downPct * 100}% down, ${SIM.mortgage.years} years at ${SIM.mortgage.annualRate * 100}%.` : "Full cash purchase."} Registration and legal costs paid. Keys ready. Move in from the Housing app.`,
   );
   run("UPDATE home_listings SET status = 'reserved' WHERE id = ?", householdId);
   run(
@@ -478,11 +478,11 @@ export function buyHome(playerId: string, householdId: unknown, rawMode: unknown
     playerId,
     "mail",
     `Title deed - ${listing.label}`,
-    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live at ${currentPlace} until you choose Move in under Life > Home.`,
+    `You bought ${listing.label} for ₦${price.toLocaleString("en-NG")}. The title is verified and the deed is in your name. You still live at ${currentPlace} until you choose Move in from the Housing app.`,
     eventId,
-    { sender: "Property registry", action: "/life?focus=home", priority: "high" },
+    { sender: "Property registry", action: "/phone/housing", priority: "high" },
   );
-  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Choose Move in under Life > Home to leave ${currentPlace} and move your family.` };
+  return { message: `${listing.label} is yours for ₦${price.toLocaleString("en-NG")}. Choose Move in from the Housing app to leave ${currentPlace} and move your family.` };
 }
 
 /** Move into a home the player has already rented, leased or bought. */
@@ -548,7 +548,7 @@ export function moveInHome(playerId: string, householdId: unknown) {
     `Moved in - ${listing.label}`,
     `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family moved with you.${oldLine}`,
     eventId,
-    { sender: "Estate office", action: "/life?focus=home", priority: "high" },
+    { sender: "Estate office", action: "/phone/housing", priority: "high" },
   );
   return { message: `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family came with you.${oldLine}` };
 }
@@ -615,12 +615,12 @@ export function advanceHousing(playerId: string, now: string): void {
     const daysLeft = Math.ceil((Date.parse(String(tenancy.ends_at)) - Date.parse(now)) / 86400000);
     if (daysLeft === 30 && !tenancy.note?.toString().includes("renewal notice sent")) {
       run("UPDATE tenancies SET note = note || ' Renewal notice sent 30 days ahead.' WHERE id = ?", tenancy.id);
-      hook.notify(playerId, "mail", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null, { sender: "Landlord", action: "/life?focus=home", priority: "high" });
+      hook.notify(playerId, "mail", "Tenancy renewal", `Your ${String(tenancy.mode)} agreement ends in 30 days. Renew it or plan a move.`, null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
     }
   }
   if (tenancy.ends_at && String(tenancy.ends_at) <= now) {
     run("UPDATE tenancies SET status = 'expired' WHERE id = ?", tenancy.id);
-    hook.notify(playerId, "mail", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null, { sender: "Landlord", action: "/life?focus=home", priority: "high" });
+    hook.notify(playerId, "mail", "Tenancy ended", "Your agreement has run out. Rent now falls due as a new tenancy.", null, { sender: "Landlord", action: "/phone/housing", priority: "high" });
   }
   // Rent rises once a year for a rental.
   if (tenancy.mode === "rent") {

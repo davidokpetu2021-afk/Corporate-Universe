@@ -81,6 +81,10 @@ const APP_LABELS: Record<string, string> = {
   bills: "Bills",
   hospital: "Hospital",
   family: "Family",
+  police: "Police",
+  housing: "Housing",
+  gym: "Gym",
+  food: "Food",
 };
 
 /** Short name for a notification app in filters and cards. */

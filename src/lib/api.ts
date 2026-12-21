@@ -121,8 +121,16 @@ export const api = {
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
   meals: () => request<{ place: "home" | "restaurant" | "hotel"; meals: MealOption[] }>(`/api/meals?key=${encodeURIComponent(getPlayerKey())}`),
-  orderMeal: (mealId: string) =>
-    request<{ message: string; state: GameState }>("/api/meals", { playerKey: getPlayerKey(), mealId }),
+  deliveryMeals: () =>
+    request<{ place: "delivery"; deliveryFee: number; meals: MealOption[] }>(
+      `/api/meals?key=${encodeURIComponent(getPlayerKey())}&delivery=1`,
+    ),
+  orderMeal: (mealId: string, delivery = false) =>
+    request<{ message: string; state: GameState }>("/api/meals", {
+      playerKey: getPlayerKey(),
+      mealId,
+      ...(delivery ? { delivery: true } : {}),
+    }),
   cafeteriaMeal: () =>
     request<{ message: string; state: GameState }>("/api/cafeteria", { playerKey: getPlayerKey() }),
   sleep: (hours: number) =>
