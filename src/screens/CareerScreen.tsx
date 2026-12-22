@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Collapse, Empty, PageHead } from "../components/Bits";
-import { naira, shortDate } from "../lib/format";
+import { api } from "../lib/api";
+import { isWeekend, naira, shortDate } from "../lib/format";
 import { ATTRIBUTES } from "../types";
 import { WorkTasks } from "../components/Work";
 
@@ -33,10 +35,95 @@ function rungIndex(ladder: string[], role: string): number {
   return best;
 }
 
+/** Compact licence and training summary for the Career page. */
+function HustleCreds() {
+  const state = useGameState();
+  const [data, setData] = useState<any | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    api
+      .hustleOverview()
+      .then((next) => {
+        if (live) setData(next);
+      })
+      .catch(() => {
+        if (live) setData(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [state.save.now]);
+
+  const jobs: any[] = data?.jobs ?? [];
+  const active = data?.activeTraining ?? null;
+  const licensed = jobs.filter((j) => j.requiresTraining && j.licensed);
+  const weekend = isWeekend(state.save.now);
+  const summary = active
+    ? active.examReady
+      ? "Exam ready"
+      : "In training"
+    : `${licensed.length} licence${licensed.length === 1 ? "" : "s"}`;
+
+  return (
+    <Collapse title="Hustle licences & training" summary={summary}>
+      {active ? (
+        <div className="col" style={{ gap: 4 }}>
+          <div className="row between">
+            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{active.name}</span>
+            <span className={`pill ${active.examReady ? "good" : "accent"}`}>
+              {active.examReady ? "exam ready" : "in training"}
+            </span>
+          </div>
+          <span className="small muted">
+            {active.provider} · for {active.jobName}
+            {active.examReady
+              ? ""
+              : ` · ${Math.floor(active.remainingMinutes / 1440)}d ${Math.floor((active.remainingMinutes % 1440) / 60)}h left`}
+          </span>
+          <Link className="btn btn-sm btn-accent" to="/phone/training" style={{ marginTop: 4 }}>
+            {active.examReady ? "Open exam in Training" : "Open Training"}
+          </Link>
+        </div>
+      ) : (
+        <span className="small muted">No active hustle training.</span>
+      )}
+      <span className="section-label" style={{ marginTop: 8 }}>
+        Licences
+      </span>
+      {licensed.length === 0 ? (
+        <span className="small muted">No hustle licences yet. Open Training to enrol.</span>
+      ) : (
+        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          {licensed.map((j) => (
+            <span key={j.id} className="pill good">
+              {j.name}
+            </span>
+          ))}
+        </div>
+      )}
+      {weekend ? (
+        <span className="small muted" style={{ marginTop: 6 }}>
+          City Hustle is closed for new shifts on weekends. Shifts start again on Monday.
+        </span>
+      ) : null}
+      <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+        <Link className="btn btn-sm" to="/phone/hustle">
+          Open City Hustle
+        </Link>
+        <Link className="btn btn-sm btn-ghost" to="/phone/training">
+          Open Training
+        </Link>
+      </div>
+    </Collapse>
+  );
+}
+
 export default function CareerScreen() {
   const state = useGameState();
   const { requestReview, busy } = useGame();
   const employment = state.employment;
+  const weekend = isWeekend(state.save.now);
   const LADDER = employment?.career_ladder?.length ? employment.career_ladder : DEFAULT_LADDER;
   const currentIndex = employment ? rungIndex(LADDER, employment.role) : -1;
   const applications = state.applications;
@@ -91,14 +178,17 @@ export default function CareerScreen() {
 
       {employment ? <WorkTasks /> : null}
 
+      <HustleCreds />
+
       {employment ? (
         <Collapse title="Review record" summary={`${state.reviews.length} reviews`}>
           <div className="row between">
             <span className="section-label">Reviews</span>
-            <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void requestReview()}>
-              {busy === "review" ? "Reviewing…" : "Request review"}
+            <button className="btn btn-sm btn-accent" disabled={busy !== null || weekend} onClick={() => void requestReview()}>
+              {busy === "review" ? "Reviewing…" : weekend ? "Opens Monday" : "Request review"}
             </button>
           </div>
+          {weekend ? <span className="small muted">Reviews run on weekdays. Request a review from Monday.</span> : null}
           {state.reviews.length === 0 ? (
             <Empty>No reviews yet.</Empty>
           ) : (

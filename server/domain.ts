@@ -1452,9 +1452,12 @@ export function requestPerformanceReview(playerId: string): { message: string; s
     playerId,
   );
   if (!employment) return { message: "You are not employed.", state: getState(playerId) };
-  if (Number(employment.access_card ?? 0) !== 1) return { message: "Collect your access card during onboarding first.", state: getState(playerId) };
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = String(save.now);
+  if (isWeekendIso(now)) {
+    return { message: "Reviews run on weekdays. Request a review from Monday.", state: getState(playerId) };
+  }
+  if (Number(employment.access_card ?? 0) !== 1) return { message: "Collect your access card during onboarding first.", state: getState(playerId) };
   const tasks = many("SELECT status, score FROM work_tasks WHERE player_id = ?", playerId);
   const done = tasks.filter((t) => t.status === "done").length;
   const failed = tasks.filter((t) => t.status === "failed" || t.status === "missed").length;
@@ -6848,6 +6851,9 @@ export function submitInterview(playerId: string, applicationId: unknown, answer
   if (application.status !== "interview") throw new GameError("This application is not waiting for an interview.");
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const now = save.now as string;
+  if (isWeekendIso(now)) {
+    throw new GameError("Interviews run on weekdays. The panel meets again on Monday.");
+  }
   const interviewAt = application.interview_at as string | null;
   if (interviewAt && Date.parse(interviewAt) > Date.parse(now)) {
     throw new GameError(`The interview is scheduled for ${dateLabel(interviewAt)}. Advance time first.`);
@@ -7234,30 +7240,66 @@ export function dialogueContext(
   }
 
   // Recent records: notices, game events and money movements, newest first.
-  // Keep this short and compact so the prompt stays small.
+  // Keep this short and compact so the prompt stays small. Close ties see all
+  // records. Work contacts see work records only, so health, family and money
+  // stay private.
+  const tieKind = String(relationship.kind ?? "");
+  const closeTies = new Set(["spouse", "wife", "husband", "partner", "friend", "family", "mother", "father", "sibling"]);
+  const seesAllRecords = closeTies.has(tieKind);
+  const workApps = new Set(["linkedwork", "training", "hustle"]);
+  const workEventPrefixes = new Set([
+    "work",
+    "career",
+    "hustle",
+    "training",
+    "licence",
+    "license",
+    "performance",
+    "company",
+    "business",
+    "board",
+    "project",
+    "deal",
+    "application",
+  ]);
+  const workTitle = /\b(offer|interview|application|task|review|onboarding|contract|probation|promotion|vacanc|hiring|work|job|career|training|licen[cs]e|hustle|shift)\b/i;
   const recentNotifs = many(
-    "SELECT title, body, created_at FROM notifications WHERE player_id = ? AND app != 'notice' ORDER BY created_at DESC, rowid DESC LIMIT 4",
+    "SELECT title, body, app, created_at FROM notifications WHERE player_id = ? AND app != 'notice' ORDER BY created_at DESC, rowid DESC LIMIT 10",
     playerId,
   );
   const recentEvents = many(
-    "SELECT type, payload, created_at FROM game_events WHERE player_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 4",
+    "SELECT type, payload, created_at FROM game_events WHERE player_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 10",
     playerId,
   );
   const recentMoney = many(
-    "SELECT description, amount, timestamp AS created_at FROM transactions WHERE player_id = ? AND status = 'posted' ORDER BY timestamp DESC, rowid DESC LIMIT 3",
+    "SELECT description, amount, timestamp AS created_at FROM transactions WHERE player_id = ? AND status = 'posted' ORDER BY timestamp DESC, rowid DESC LIMIT 6",
     playerId,
   );
-  const recentRecords = [
-    ...recentNotifs.map((r) => ({ at: String(r.created_at), text: `${String(r.title)}: ${String(r.body).slice(0, 90)}` })),
-    ...recentEvents.map((r) => ({
-      at: String(r.created_at),
-      text: `${String(r.type).replace(/[._]/g, " ")} ${String(r.payload).slice(0, 70)}`,
-    })),
+  const taggedRecords: { at: string; text: string; scope: "work" | "private" }[] = [
+    ...recentNotifs.map((r) => {
+      const app = String(r.app ?? "");
+      const scope: "work" | "private" =
+        workApps.has(app) || (app === "mail" && workTitle.test(String(r.title))) ? "work" : "private";
+      return { at: String(r.created_at), text: `${String(r.title)}: ${String(r.body).slice(0, 90)}`, scope };
+    }),
+    ...recentEvents.map((r) => {
+      const type = String(r.type ?? "");
+      const prefix = type.split(".")[0] ?? "";
+      const scope: "work" | "private" = workEventPrefixes.has(prefix) ? "work" : "private";
+      return {
+        at: String(r.created_at),
+        text: `${type.replace(/[._]/g, " ")} ${String(r.payload).slice(0, 70)}`,
+        scope,
+      };
+    }),
     ...recentMoney.map((r) => ({
       at: String(r.created_at),
       text: `${String(r.description).slice(0, 60)} (${Number(r.amount) >= 0 ? "+" : "-"}₦${Math.abs(Number(r.amount)).toLocaleString("en-NG")})`,
+      scope: "private" as const,
     })),
-  ]
+  ];
+  const recentRecords = taggedRecords
+    .filter((r) => seesAllRecords || r.scope === "work")
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 6)
     .map((r) => `${r.at.slice(5, 16).replace("T", " ")} ${r.text}`);

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { api } from "../lib/api";
-import { clock, naira, shortDate } from "../lib/format";
+import { clock, isWeekend, naira, shortDate } from "../lib/format";
 import { Banner, Card, Empty, SectionLabel } from "./Bits";
 import type { CompanyDepartment, WorkTask } from "../types";
 
@@ -90,6 +90,7 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
     .sort((a, b) => Date.parse(b.completed_at ?? b.created_at) - Date.parse(a.completed_at ?? a.created_at))
     .slice(0, compact ? 1 : 3);
   const performance = state.employment?.performance ?? 0;
+  const weekend = isWeekend(state.save.now);
   const openMinutes = open.reduce((sum, t) => sum + (t.estimate_minutes || 0), 0);
 
   const run = async (taskId: string, approach: (typeof APPROACHES)[number]["id"]) => {
@@ -148,6 +149,9 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
       ) : null}
       <Card>
         {notice ? <Banner tone="good">{notice}</Banner> : null}
+        {state.employment && weekend ? (
+          <span className="small muted">Weekend: only work carried over from Friday can be done. New tasks arrive on Monday.</span>
+        ) : null}
         {!state.employment ? (
           <Empty>No employer. Work tasks start when you accept a role.</Empty>
         ) : open.length === 0 ? (

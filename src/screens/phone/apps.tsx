@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../state/GameContext";
 import { Avatar, Banner, Card, Collapse, Empty, Meter } from "../../components/Bits";
 import { api } from "../../lib/api";
-import { clock, naira, relativeTime, shortDate } from "../../lib/format";
+import { clock, isWeekend, naira, relativeTime, shortDate } from "../../lib/format";
 import type { MealOption, MessageMeta } from "../../types";
 import { CompanyOps } from "../../components/Work";
 import { LineIcon } from "../../components/Icons";
@@ -428,6 +428,7 @@ export function ApplicationDetail() {
 
   const application = state.applications.find((a) => a.id === applicationId);
   if (!application) return <Empty>Application not found.</Empty>;
+  const weekend = isWeekend(state.save.now);
 
   const questions = application.questions ?? [];
   const interviewReached = !application.interview_at || Date.parse(application.interview_at) <= Date.parse(state.save.now);
@@ -455,6 +456,7 @@ export function ApplicationDetail() {
   };
 
   const decide = async (action: "accept" | "decline" | "negotiate") => {
+    if (action === "accept" && weekend) return;
     setConfirmAction(null);
     setNotice(null);
     const message = await respondToOffer(application.id, action);
@@ -539,10 +541,11 @@ export function ApplicationDetail() {
                   </div>
                 </Card>
               ))}
-              <button className="btn btn-accent btn-block" disabled={!allAnswered || busy !== null} onClick={() => void submit()}>
-                {busy === "interview" ? "Interviewing…" : "Finish interview"}
+              {weekend ? <p className="small muted">Interviews run on weekdays. Come back on Monday to finish.</p> : null}
+              <button className="btn btn-accent btn-block" disabled={!allAnswered || busy !== null || weekend} onClick={() => void submit()}>
+                {busy === "interview" ? "Interviewing…" : weekend ? "Interviews open on Monday" : "Finish interview"}
               </button>
-              {!allAnswered ? <p className="small muted">Answer every question to submit.</p> : null}
+              {!allAnswered && !weekend ? <p className="small muted">Answer every question to submit.</p> : null}
             </>
           ) : null}
         </>
@@ -578,15 +581,15 @@ export function ApplicationDetail() {
                 <button className="btn grow" onClick={() => setConfirmAction(null)}>
                   Cancel
                 </button>
-                <button className="btn btn-accent grow" disabled={busy !== null} onClick={() => void decide(confirmAction)}>
+                <button className="btn btn-accent grow" disabled={busy !== null || (confirmAction === "accept" && weekend)} onClick={() => void decide(confirmAction)}>
                   {busy === "offer" ? "Saving…" : confirmAction === "accept" ? "Confirm accept" : "Confirm decline"}
                 </button>
               </div>
             </Card>
           ) : (
             <div className="col" style={{ gap: 8 }}>
-              <button className="btn btn-accent btn-block" disabled={busy !== null} onClick={() => setConfirmAction("accept")}>
-                Accept offer
+              <button className="btn btn-accent btn-block" disabled={busy !== null || weekend} onClick={() => setConfirmAction("accept")}>
+                {weekend ? "Accepting opens on Monday" : "Accept offer"}
               </button>
               <div className="row" style={{ gap: 8 }}>
                 <button
@@ -600,6 +603,7 @@ export function ApplicationDetail() {
                   Decline
                 </button>
               </div>
+              {weekend ? <p className="small muted">Accepting an offer starts new work. Offers can be accepted from Monday.</p> : null}
             </div>
           )}
         </>
@@ -647,6 +651,7 @@ export function LinkedWorkApp() {
   const [notice, setNotice] = useState<string | null>(null);
   const latestFor = (vacancyId: string) => state.applications.find((a) => a.vacancy_id === vacancyId);
   const liveStatuses = new Set(["interview", "offered", "accepted"]);
+  const weekend = isWeekend(state.save.now);
 
   const apply = async (vacancyId: string) => {
     setNotice(null);
@@ -657,6 +662,11 @@ export function LinkedWorkApp() {
   return (
     <div className="col" style={{ gap: 10 }}>
       {notice ? <Banner tone="good">{notice}</Banner> : null}
+      {weekend ? (
+        <Card>
+          <span className="small muted">No new job applications on weekends. Applications open again on Monday.</span>
+        </Card>
+      ) : null}
 
       {state.applications.length > 0 ? (
         <>
@@ -713,10 +723,10 @@ export function LinkedWorkApp() {
             ) : (
               <button
                 className="btn btn-sm btn-accent"
-                disabled={busy !== null}
+                disabled={busy !== null || weekend}
                 onClick={() => void apply(v.id)}
               >
-                {busy === "apply" ? "Sending…" : latestFor(v.id) ? "Apply again" : "Apply"}
+                {busy === "apply" ? "Sending…" : weekend ? "Opens Monday" : latestFor(v.id) ? "Apply again" : "Apply"}
               </button>
             )}
           </div>
@@ -2874,6 +2884,7 @@ export function HustleApp() {
   const minute = nowDate.getUTCMinutes();
   const nowMinutes = hour * 60 + minute;
   const inWindow = nowMinutes >= 8 * 60 && nowMinutes < 22 * 60;
+  const weekend = isWeekend(nowStamp);
   const wallet = state.accounts.find((a) => a.kind === "personal")?.balance ?? 0;
 
   const run = async (jobId: string) => {
@@ -2895,9 +2906,9 @@ export function HustleApp() {
     <div className="col" style={{ gap: 10 }}>
       <Card className="accent">
         <span className="section-label">City Hustle</span>
-        <span style={{ fontWeight: 650, fontSize: 14 }}>Side work between 8:00 a.m. and 10:00 p.m.</span>
+        <span style={{ fontWeight: 650, fontSize: 14 }}>Side work on weekdays, 8:00 a.m. to 10:00 p.m.</span>
         <span className="small muted">
-          Pick a shift, earn cash, and spend energy. Licensed jobs unlock only after training and an exam pass in the Training app. Shifts only start inside the working window.
+          Pick a shift, earn cash, and spend energy. Licensed jobs unlock only after training and an exam pass in the Training app. Shifts run on weekdays inside the working window. No new work on weekends.
         </span>
         <div className="row between small">
           <span className="muted">Wallet</span>
@@ -2921,7 +2932,11 @@ export function HustleApp() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {notice ? <Banner tone="good">{notice}</Banner> : null}
 
-      {!inWindow ? (
+      {weekend ? (
+        <Card>
+          <span className="small muted">It is the weekend. City Hustle is closed for new shifts. Shifts start again on Monday. Friday work carries over.</span>
+        </Card>
+      ) : !inWindow ? (
         <Card>
           <span className="small muted">Hustle shifts run from 8:00 a.m. to 10:00 p.m. Come back in the working window.</span>
         </Card>
@@ -2930,7 +2945,7 @@ export function HustleApp() {
       <span className="section-label">Jobs</span>
       {loading && jobs.length === 0 ? <Empty>Loading jobs…</Empty> : null}
       {jobs.map((job) => {
-        const fits = inWindow && (nowMinutes + job.minutes) <= 22 * 60;
+        const fits = !weekend && inWindow && (nowMinutes + job.minutes) <= 22 * 60;
         const licensed = Boolean(job.licensed);
         return (
           <Card key={job.id}>
@@ -2960,16 +2975,18 @@ export function HustleApp() {
             <button
               className="btn btn-sm btn-accent btn-block"
               style={{ marginTop: 8 }}
-              disabled={busy !== null || !licensed || !fits || (state.character.energy ?? 0) < job.energy}
+              disabled={busy !== null || weekend || !licensed || !fits || (state.character.energy ?? 0) < job.energy}
               onClick={() => void run(job.id)}
             >
               {running === job.id
                 ? "Working…"
-                : !licensed
-                  ? "Licence required"
-                  : !fits
-                    ? "Does not fit today"
-                    : "Start shift"}
+                : weekend
+                  ? "Closed on weekends"
+                  : !licensed
+                    ? "Licence required"
+                    : !fits
+                      ? "Does not fit today"
+                      : "Start shift"}
             </button>
             {!licensed ? (
               <Link to="/phone/training" className="btn btn-sm btn-ghost btn-block" style={{ marginTop: 6 }}>

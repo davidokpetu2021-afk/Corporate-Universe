@@ -13,6 +13,12 @@ export const naira = (value: number, compact = false): string => {
 export const shortDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
 
+/** True on Saturday or Sunday in game time. Matches the server rule. */
+export const isWeekend = (iso: string): boolean => {
+  const day = new Date(iso).getUTCDay();
+  return day === 0 || day === 6;
+};
+
 export const fullDate = (iso: string): string =>
   new Date(iso).toLocaleDateString("en-GB", {
     weekday: "short",

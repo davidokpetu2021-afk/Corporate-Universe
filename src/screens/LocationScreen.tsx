@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useGame, useGameState } from "../state/GameContext";
 import { BackLink, Banner, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
-import { clock, naira, shortDate } from "../lib/format";
+import { clock, isWeekend, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
 import { api } from "../lib/api";
 import type { MealOption } from "../types";
@@ -560,8 +560,12 @@ export default function LocationScreen() {
             >
               {busy === "hr" ? "Sending…" : "Complain to HR"}
             </button>
-            <button className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void requestReview()}>
-              {busy === "review" ? "Reviewing…" : "Request review"}
+            <button
+              className="btn btn-sm btn-ghost"
+              disabled={busy !== null || isWeekend(state.save.now)}
+              onClick={() => void requestReview()}
+            >
+              {busy === "review" ? "Reviewing…" : isWeekend(state.save.now) ? "Review opens Monday" : "Request review"}
             </button>
           </div>
         </Card>
