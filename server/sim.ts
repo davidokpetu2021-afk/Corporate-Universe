@@ -22,16 +22,16 @@ export const SIM = {
    * never rests collapses after about 7 game days (168 game hours).
    */
   energyPerHour: {
-    resting: 0.08,
-    office: 0.35,
-    walking: 0.38,
-    chores: 0.42,
-    moderateWork: 0.6,
-    heavyWork: 0.9,
-    exercise: 1.5,
+    resting: 0.32,
+    office: 1.4,
+    walking: 1.52,
+    chores: 1.68,
+    moderateWork: 2.4,
+    heavyWork: 3.6,
+    exercise: 6.0,
   },
-  /** A fit, fed player can stay awake about 7 game days on light activity. */
-  lightActivityHours: 168,
+  /** A fit, fed player can stay awake about 3 game days on light activity. */
+  lightActivityHours: 72,
   /**
    * Food lost per hour, in percentage points. A full food bar lasts 1.25 game
    * days: one whole day and a quarter of the next day (30 game hours).

@@ -15,6 +15,7 @@ import {
   GymApp,
   HospitalApp,
   HousingApp,
+  HustleApp,
   LinkedWorkApp,
   MailApp,
   MessageThread,
@@ -67,6 +68,8 @@ function AppBody({ appId }: { appId: string }) {
       return <GymApp />;
     case "hospital":
       return <HospitalApp />;
+    case "hustle":
+      return <HustleApp />;
     case "police":
       return <PoliceApp />;
     case "newswire":

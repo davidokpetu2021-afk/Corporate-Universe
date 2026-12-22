@@ -32,7 +32,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
   {
     title: "Collapse",
     lines: [
-      "Energy falls slowly. A player who never rests collapses after about seven game days.",
+      "Energy falls faster now. A player who never rests collapses after about three game days.",
       "If the energy bar reaches zero, the player collapses.",
       "One day passes and the player wakes in Meridian General Hospital. The hospital bill is ₦120,000.",
       "The employer pays half as welfare and relief. The other half comes from the wallet now, or from the next salary if the wallet cannot cover it.",

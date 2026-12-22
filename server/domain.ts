@@ -907,6 +907,19 @@ function momentAt(iso: string, playerLocationId: unknown, npcLocationId: unknown
 export const addDays = (iso: string, days: number) =>
   new Date(Date.parse(iso) + days * 86400_000).toISOString();
 
+/** True on Saturday or Sunday in game time. No new work is added on weekends. */
+function isWeekendIso(iso: string): boolean {
+  const day = new Date(iso).getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/** Move a deadline that falls on a weekend to the next Monday. */
+function nextWeekdayIso(iso: string): string {
+  let stamp = iso;
+  for (let guard = 0; guard < 7 && isWeekendIso(stamp); guard += 1) stamp = addDays(stamp, 1);
+  return stamp;
+}
+
 const START_DATE_UTC = Date.parse(START_TIME.slice(0, 10) + "T00:00:00.000Z");
 function dayOf(iso: string): number {
   return 1 + Math.floor((Date.parse(iso) - START_DATE_UTC) / 86400_000);
@@ -956,6 +969,12 @@ export function tickPlayerTime(playerId: string): void {
   const oldNowMs = Date.parse(String(save.now));
   const newNowMs = oldNowMs + gameElapsed;
 
+  // Offline, the character goes home first, so daily processing and energy
+  // drain both apply the home routine. No work or payments happen for hustle.
+  if (realElapsed >= 15 * 60 * 1000) {
+    run("UPDATE characters SET location_id = ? WHERE player_id = ?", homeLocationFor(playerId), playerId);
+  }
+
   // Process each calendar day the clock enters, so salary, rent, reviews and
   // world events happen on the same calendar the player sees. Complete days
   // are settled at their end; the current day settles at the new time.
@@ -974,6 +993,7 @@ export function tickPlayerTime(playerId: string): void {
     resolveCompanyProjects(playerId, finalIso);
   }
   applyPendingTrainings(playerId, finalIso);
+  advanceHustleTrainings(playerId, finalIso);
   run(
     "UPDATE saves SET now = ?, day = ?, last_seen_at = ? WHERE player_id = ?",
     finalIso,
@@ -999,11 +1019,13 @@ export function tickPlayerTime(playerId: string): void {
   // Work keeps arriving through the working day.
   const hour = new Date(finalIso).getUTCHours();
   const employment = activeEmployment(playerId);
-  if (employment && hour >= 8 && hour < 18 && openTaskCount(playerId) < 5 && Math.random() < 0.45) {
+  // New work arrives on weekdays only. Friday work carries into the weekend.
+  if (employment && !isWeekendIso(finalIso) && hour >= 8 && hour < 18 && openTaskCount(playerId) < 5 && Math.random() < 0.45) {
     createWorkTask(playerId, employment, finalIso, 1);
   }
 
-  // Energy and food move with the same clock.
+  // Energy and food move with the same clock. The character is already home,
+  // so the home routine applies: rest, eat and sleep, but no work or payments.
   drainEnergy(playerId, oldNowMs, newNowMs);
   refreshMonthlyPerformance(playerId, undefined, finalIso);
   });
@@ -1440,8 +1462,8 @@ export function requestPerformanceReview(playerId: string): { message: string; s
   const avgScore = tasks.filter((t) => t.score !== null).reduce((s, t) => s + Number(t.score), 0) / Math.max(1, tasks.filter((t) => t.score !== null).length);
   const performance = monthlyPerformanceFor(playerId, employment, now);
   run("UPDATE employments SET performance = ? WHERE id = ?", performance, employment.id);
-  const score = clamp(Math.round(performance * 0.6 + (done * 4) - (failed * 3) + (Number.isFinite(avgScore) ? avgScore * 0.2 : 0)));
-  const outcome = score >= 75 ? "exceeds_expectations" : score >= 50 ? "meets_expectations" : "needs_improvement";
+  const score = clamp(Math.round(performance * 0.7 + (done * 4) - (failed * 1.5) + (Number.isFinite(avgScore) ? avgScore * 0.2 : 0)));
+  const outcome = score >= 65 ? "exceeds_expectations" : score >= 45 ? "meets_expectations" : "needs_improvement";
   const note = `Review for ${employment.role} at ${employment.company_name}. Tasks done ${done}, failed ${failed}, open ${open}. Average task score ${Number.isFinite(avgScore) ? Math.round(avgScore) : 0}. Performance index ${performance}.`;
   const reviewId = randomUUID();
   run(
@@ -1542,6 +1564,567 @@ export function recordBoardVote(playerId: string, resolutionId: unknown, vote: u
   return { message: `Vote recorded: ${vote}.`, state: getState(playerId) };
 }
 
+export interface HustleTrainingNote {
+  /** Game minutes after the training starts when this note unlocks. */
+  atMinutes: number;
+  title: string;
+  body: string;
+}
+
+export interface HustleExamQuestion {
+  question: string;
+  options: string[];
+  answer: number;
+}
+
+export interface HustleTrainingDef {
+  name: string;
+  provider: string;
+  fee: number;
+  /** Full training period in game minutes. */
+  minutes: number;
+  blurb: string;
+  notes: HustleTrainingNote[];
+  exam: HustleExamQuestion[];
+  passMark: number;
+}
+
+export interface HustleJobDef {
+  id: string;
+  name: string;
+  pay: number;
+  minutes: number;
+  energy: number;
+  food: number;
+  hydration: number;
+  detail: string;
+  requiresTraining: boolean;
+  training?: HustleTrainingDef;
+}
+
+/**
+ * City Hustle jobs and their licensing courses. Low-end jobs need no licence.
+ * Licensed jobs need a training period and an exam, and pay more as the course
+ * gets longer and harder. All training waiting times use game minutes.
+ */
+export const HUSTLE_JOBS: HustleJobDef[] = [
+  {
+    id: "flyer",
+    name: "Street flyer hand",
+    pay: 4000,
+    minutes: 60,
+    energy: 8,
+    food: 6,
+    hydration: 5,
+    detail: "Hand out shop flyers at busy junctions. Low pay, no licence needed.",
+    requiresTraining: false,
+  },
+  {
+    id: "washer",
+    name: "Car washer",
+    pay: 5500,
+    minutes: 90,
+    energy: 12,
+    food: 7,
+    hydration: 8,
+    detail: "Wash and dry cars at a roadside bay. Low pay, no licence needed.",
+    requiresTraining: false,
+  },
+  {
+    id: "cleaner",
+    name: "Cleaner",
+    pay: 9000,
+    minutes: 90,
+    energy: 16,
+    food: 8,
+    hydration: 8,
+    detail: "Workplace cleaning shift. Induction and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Workplace cleaning induction",
+      provider: "Lekota Facilities Training Centre",
+      fee: 6000,
+      minutes: 1440,
+      blurb: "One full game day of cleaning safety, chemicals and site rules.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: Site rules", body: "Sign in at the supervisor's desk. Know the fire exits and the store room before you touch any equipment." },
+        { atMinutes: 240, title: "Lesson 2: Personal protection", body: "Wear gloves, a mask and sensible shoes. Wash your hands before breaks and after chemical use." },
+        { atMinutes: 600, title: "Lesson 3: Chemicals", body: "Never mix bleach with acid cleaners. Always dilute to the label ratio and keep bottles capped." },
+        { atMinutes: 1000, title: "Lesson 4: Wet floors", body: "Put out a wet floor sign before mopping. Clean from the back of the room toward the door." },
+        { atMinutes: 1380, title: "Lesson 5: Exam brief", body: "Check every room against the cleaning sheet. The exam covers site rules, protection and chemicals." },
+      ],
+      exam: [
+        { question: "What must you place before mopping a floor?", options: ["A wet floor sign", "A chair", "A bucket of bleach"], answer: 0 },
+        { question: "What should you never mix with bleach?", options: ["Water", "Acid cleaners", "Dish soap"], answer: 1 },
+        { question: "Which protection is needed for chemical cleaning?", options: ["Gloves and a mask", "Sunglasses", "No protection"], answer: 0 },
+      ],
+    },
+  },
+  {
+    id: "courier",
+    name: "Courier",
+    pay: 13000,
+    minutes: 90,
+    energy: 12,
+    food: 8,
+    hydration: 8,
+    detail: "Short parcel runs across districts. Dispatch course and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Courier dispatch course",
+      provider: "Lekota Logistics Institute",
+      fee: 10000,
+      minutes: 2880,
+      blurb: "Two game days of parcels, addresses, proof of delivery and care.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: The parcel desk", body: "Check the sender, the receiver and the phone number before a parcel leaves the desk." },
+        { atMinutes: 480, title: "Lesson 2: Address checks", body: "Read the address twice. If a landmark is unclear, call the receiver before you ride." },
+        { atMinutes: 1200, title: "Lesson 3: Packing and fragile items", body: "Keep fragile parcels upright and on top. Never put heavy loads on top of boxes." },
+        { atMinutes: 1900, title: "Lesson 4: Weather and delays", body: "Rain slows every road. Leave early on wet days and keep parcels dry under the cover." },
+        { atMinutes: 2600, title: "Lesson 5: Proof of delivery", body: "Get a name and a signature or photo at handover. Never drop a parcel at a gate without consent." },
+        { atMinutes: 2820, title: "Lesson 6: Exam brief", body: "The exam asks about address checks, fragile loads and proof of delivery." },
+      ],
+      exam: [
+        { question: "When must you call the receiver?", options: ["When the address or landmark is unclear", "After the parcel is dropped", "Never"], answer: 0 },
+        { question: "Where do fragile parcels go?", options: ["At the bottom of the load", "On top and upright", "In the rain"], answer: 1 },
+        { question: "What proves a parcel was delivered?", options: ["A name and signature or photo at handover", "A guess", "Nothing"], answer: 0 },
+      ],
+    },
+  },
+  {
+    id: "delivery",
+    name: "Delivery rider",
+    pay: 17000,
+    minutes: 120,
+    energy: 18,
+    food: 10,
+    hydration: 12,
+    detail: "Motorbike runs, stairs, heat and deadlines. Rider course and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Delivery rider course",
+      provider: "Lekota Road Safety Academy",
+      fee: 14000,
+      minutes: 4320,
+      blurb: "Three game days of road safety, routing, food handling and customer care.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: Helmet and bike check", body: "Check brakes, lights, tyres and helmet before every shift. A loose strap is not safe." },
+        { atMinutes: 720, title: "Lesson 2: Road position", body: "Ride with the flow, keep a gap from parked cars and signal before every turn." },
+        { atMinutes: 1800, title: "Lesson 3: Hot food and spills", body: "Keep hot food level and sealed. Spilled food is a failed delivery." },
+        { atMinutes: 2900, title: "Lesson 4: Route planning", body: "Group orders by district. Check the route before you leave the restaurant." },
+        { atMinutes: 3900, title: "Lesson 5: Customer handover", body: "Confirm the order number at the door. Be polite even when the wait is long." },
+        { atMinutes: 4260, title: "Lesson 6: Exam brief", body: "The exam covers safety checks, hot food handling and handover." },
+      ],
+      exam: [
+        { question: "What do you check before a rider shift?", options: ["Brakes, lights, tyres and helmet", "Only the fuel", "Nothing"], answer: 0 },
+        { question: "How should hot food be carried?", options: ["Tilted to save space", "Level and sealed", "Open to cool"], answer: 1 },
+        { question: "What confirms the right order at the door?", options: ["The order number", "The price only", "The colour of the bag"], answer: 0 },
+      ],
+    },
+  },
+  {
+    id: "security",
+    name: "Security guard",
+    pay: 23000,
+    minutes: 240,
+    energy: 12,
+    food: 8,
+    hydration: 6,
+    detail: "Standing watch, rounds and gate checks. Guard course and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Security guard course",
+      provider: "Lekota Security Training School",
+      fee: 18000,
+      minutes: 5760,
+      blurb: "Four game days of gate control, patrols, incident reports and lawful conduct.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: The gate log", body: "Record every visitor's name, time and host. Never wave a stranger through." },
+        { atMinutes: 900, title: "Lesson 2: Patrol rounds", body: "Walk the route in order and check gates, lights and locks. Note the time at each point." },
+        { atMinutes: 2400, title: "Lesson 3: Incident reports", body: "Write what you saw, where and when. Keep to facts and do not guess the cause." },
+        { atMinutes: 3800, title: "Lesson 4: Calm de-escalation", body: "Speak slowly and keep space. Call for support before a situation turns violent." },
+        { atMinutes: 5100, title: "Lesson 5: Limits of your role", body: "A guard observes, reports and protects. You do not punish or search without lawful authority." },
+        { atMinutes: 5700, title: "Lesson 6: Exam brief", body: "The exam covers the gate log, incident reports and the limits of a guard's power." },
+      ],
+      exam: [
+        { question: "What must be logged at the gate?", options: ["Visitor name, time and host", "Only your lunch time", "Nothing"], answer: 0 },
+        { question: "How should an incident report be written?", options: ["With facts, place and time", "With guesses about motive", "As a joke"], answer: 0 },
+        { question: "What is a guard's role?", options: ["Observe, report and protect", "Punish suspects", "Search anyone"], answer: 0 },
+      ],
+    },
+  },
+  {
+    id: "market",
+    name: "Market trader",
+    pay: 28000,
+    minutes: 180,
+    energy: 14,
+    food: 12,
+    hydration: 10,
+    detail: "Run a stall, price goods and handle buyers. Trading course and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Market trading course",
+      provider: "New Market Traders Association",
+      fee: 20000,
+      minutes: 7200,
+      blurb: "Five game days of stall permits, pricing, weights, records and customer care.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: Stall permit", body: "Pay the stall fee and keep the permit visible. A trader without a permit is moved on." },
+        { atMinutes: 1200, title: "Lesson 2: Pricing", body: "Know your cost per item before you set a price. Leave room for waste and slow days." },
+        { atMinutes: 3000, title: "Lesson 3: Weights and measures", body: "Use a stamped scale. Never sell short weight; buyers check and report it." },
+        { atMinutes: 4800, title: "Lesson 4: Records", body: "Write every sale and purchase in the daily book. Count the cash at closing." },
+        { atMinutes: 6500, title: "Lesson 5: Handling disputes", body: "Stay calm, show the receipt and exchange spoiled goods from the same batch." },
+        { atMinutes: 7140, title: "Lesson 6: Exam brief", body: "The exam covers permits, scale accuracy and sales records." },
+      ],
+      exam: [
+        { question: "What must stay visible at your stall?", options: ["Your stall permit", "Your phone", "A price list only"], answer: 0 },
+        { question: "What scale must you use?", options: ["A stamped scale", "Any rough guess", "A broken scale"], answer: 0 },
+        { question: "What do you write in the daily book?", options: ["Every sale and purchase", "Only the date", "Nothing"], answer: 0 },
+      ],
+    },
+  },
+  {
+    id: "taxi",
+    name: "Taxi driver",
+    pay: 38000,
+    minutes: 180,
+    energy: 14,
+    food: 8,
+    hydration: 6,
+    detail: "City rounds, traffic and long hours behind the wheel. Driving school and licence needed.",
+    requiresTraining: true,
+    training: {
+      name: "Taxi driving school",
+      provider: "Lekota Driver Training Centre",
+      fee: 26000,
+      minutes: 10080,
+      blurb: "Seven game days of driving rules, fares, passenger care and vehicle checks.",
+      passMark: 2,
+      notes: [
+        { atMinutes: 0, title: "Lesson 1: Papers and insurance", body: "A taxi needs a valid driving licence, road tax and passenger insurance before the first fare." },
+        { atMinutes: 1500, title: "Lesson 2: Vehicle checks", body: "Check tyres, brakes, lights, horn and mirrors every morning. Do not drive with a fault." },
+        { atMinutes: 3600, title: "Lesson 3: Traffic rules", body: "Obey lights, speed limits and junctions. Never fight for a turn on a busy road." },
+        { atMinutes: 5800, title: "Lesson 4: Fares", body: "Agree the fare or use the meter before the trip starts. Give change and a clear receipt." },
+        { atMinutes: 8000, title: "Lesson 5: Passengers", body: "Be polite, keep the cab clean and let passengers belt up. Refuse a request that breaks the law." },
+        { atMinutes: 9700, title: "Lesson 6: Fatigue", body: "Rest after long hours. A tired driver misses signs and brakes too late." },
+        { atMinutes: 10020, title: "Lesson 7: Exam brief", body: "The exam covers papers, fares, traffic rules and fatigue." },
+      ],
+      exam: [
+        { question: "What must a taxi have before the first fare?", options: ["Licence, road tax and passenger insurance", "A new paint job", "A loud horn"], answer: 0 },
+        { question: "When should the fare be agreed?", options: ["Before the trip starts", "After the trip ends", "Never"], answer: 0 },
+        { question: "What do you do after long hours of driving?", options: ["Rest", "Drive faster", "Ignore tiredness"], answer: 0 },
+      ],
+    },
+  },
+];
+
+function hustleJob(jobId: unknown): HustleJobDef {
+  const job = HUSTLE_JOBS.find((j) => j.id === jobId);
+  if (!job) throw new GameError("Choose a hustle job.");
+  return job;
+}
+
+function hasHustleLicence(playerId: string, jobId: string): boolean {
+  return Boolean(one("SELECT id FROM hustle_licenses WHERE player_id = ? AND job_id = ?", playerId, jobId));
+}
+
+/** Move a finished training period to the exam stage and tell the player. */
+export function advanceHustleTrainings(playerId: string, now: string): number {
+  const ready = many(
+    "SELECT * FROM hustle_trainings WHERE player_id = ? AND status = 'active' AND ends_at <= ?",
+    playerId,
+    now,
+  );
+  for (const row of ready) {
+    run("UPDATE hustle_trainings SET status = 'exam' WHERE id = ?", row.id);
+    notify(
+      playerId,
+      "training",
+      `${String(row.name)} - exam ready`,
+      `You finished the lectures for ${String(row.name)}. Open the Training app and take the exam.`, 
+      null,
+      { sender: String(row.provider), action: "/phone/training", priority: "high" },
+    );
+  }
+  return ready.length;
+}
+
+/** City Hustle jobs, licences and the one active training, read at the save clock. */
+export function hustleOverview(playerId: string) {
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const now = String(save?.now ?? nowIso());
+  advanceHustleTrainings(playerId, now);
+  const nowMs = Date.parse(now);
+  const licenseRows = many(
+    "SELECT job_id, licensed_at, score FROM hustle_licenses WHERE player_id = ? ORDER BY licensed_at DESC",
+    playerId,
+  );
+  const licensedIds = new Set(licenseRows.map((r) => String(r.job_id)));
+  const activeRow = one(
+    "SELECT * FROM hustle_trainings WHERE player_id = ? AND status IN ('active','exam') ORDER BY created_at DESC LIMIT 1",
+    playerId,
+  );
+  let activeTraining: Record<string, unknown> | null = null;
+  if (activeRow) {
+    const job = HUSTLE_JOBS.find((j) => j.id === String(activeRow.job_id));
+    const t = job?.training;
+    if (job && t) {
+      const startMs = Date.parse(String(activeRow.started_at));
+      const endMs = Date.parse(String(activeRow.ends_at));
+      const total = Math.max(1, t.minutes);
+      const elapsed = Math.max(0, Math.min(total, Math.floor((nowMs - startMs) / 60_000)));
+      const examReady = nowMs >= endMs || String(activeRow.status) === "exam";
+      const notes = t.notes.map((n) => {
+        const atMs = startMs + n.atMinutes * 60_000;
+        return {
+          at: new Date(atMs).toISOString(),
+          atMinutes: n.atMinutes,
+          title: n.title,
+          body: n.body,
+          unlocked: nowMs >= atMs,
+        };
+      });
+      const unlocked = notes.filter((n) => n.unlocked);
+      activeTraining = {
+        id: String(activeRow.id),
+        jobId: job.id,
+        jobName: job.name,
+        name: t.name,
+        provider: t.provider,
+        fee: t.fee,
+        startedAt: String(activeRow.started_at),
+        endsAt: String(activeRow.ends_at),
+        status: examReady ? "exam" : "active",
+        attempts: Number(activeRow.attempts ?? 0),
+        lastScore: activeRow.last_score === null || activeRow.last_score === undefined ? null : Number(activeRow.last_score),
+        totalMinutes: total,
+        elapsedMinutes: elapsed,
+        remainingMinutes: Math.max(0, total - elapsed),
+        progressPct: Math.round((elapsed / total) * 100),
+        examReady,
+        passMark: t.passMark,
+        notes,
+        currentNote: unlocked.length > 0 ? unlocked[unlocked.length - 1] : null,
+        paper: examReady ? t.exam.map((q) => ({ question: q.question, options: q.options })) : [],
+      };
+    }
+  }
+  return {
+    now,
+    jobs: HUSTLE_JOBS.map((job) => {
+      const licensed = !job.requiresTraining || licensedIds.has(job.id);
+      return {
+        id: job.id,
+        name: job.name,
+        pay: job.pay,
+        minutes: job.minutes,
+        energy: job.energy,
+        food: job.food,
+        hydration: job.hydration,
+        detail: job.detail,
+        requiresTraining: job.requiresTraining,
+        licensed,
+        needsLicence: job.requiresTraining && !licensedIds.has(job.id),
+        training: job.training
+          ? {
+              name: job.training.name,
+              provider: job.training.provider,
+              fee: job.training.fee,
+              minutes: job.training.minutes,
+              days: Math.round((job.training.minutes / 1440) * 10) / 10,
+              blurb: job.training.blurb,
+              passMark: job.training.passMark,
+              questions: job.training.exam.length,
+            }
+          : null,
+      };
+    }),
+    licenses: licenseRows.map((r) => {
+      const job = HUSTLE_JOBS.find((j) => j.id === String(r.job_id));
+      return {
+        jobId: String(r.job_id),
+        name: job?.name ?? String(r.job_id),
+        licensedAt: String(r.licensed_at),
+        score: Number(r.score ?? 0),
+      };
+    }),
+    activeTraining,
+  };
+}
+
+export function trainingOverview(playerId: string) {
+  tickPlayerTime(playerId);
+  return { programs: listTrainingPrograms(playerId), hustle: hustleOverview(playerId) };
+}
+
+export function startHustleTraining(playerId: string, jobIdRaw: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof jobIdRaw !== "string") throw new GameError("Choose a job to train for.");
+  const job = hustleJob(jobIdRaw);
+  if (!job.requiresTraining || !job.training) {
+    throw new GameError(`${job.name} needs no licence. You can start a shift now.`);
+  }
+  const training = job.training;
+  tickPlayerTime(playerId);
+  if (hasHustleLicence(playerId, job.id)) {
+    throw new GameError(`You already hold the licence for ${job.name}.`);
+  }
+  const active = one(
+    "SELECT name FROM hustle_trainings WHERE player_id = ? AND status IN ('active','exam') ORDER BY created_at DESC LIMIT 1",
+    playerId,
+  );
+  if (active) {
+    throw new GameError(`Only one training at a time. Finish ${String(active.name)} first.`);
+  }
+  const pending = one("SELECT name FROM pending_trainings WHERE player_id = ? AND status = 'pending' LIMIT 1", playerId);
+  if (pending) {
+    throw new GameError(`Only one training at a time. Finish ${String(pending.name)} first.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (!personal) throw new GameError("No personal account.", 500);
+  if (training.fee > 0 && ledgerBalance(playerId, personal.id as string) < training.fee) {
+    throw new GameError(`You cannot afford the ${training.name} fee of ₦${training.fee.toLocaleString("en-NG")}.`);
+  }
+  if (training.fee > 0) {
+    postTransaction({
+      playerId,
+      accountId: personal.id as string,
+      amount: -training.fee,
+      type: "training_fee",
+      description: `Training - ${training.name}`,
+      reference: `hustle-train-${job.id}-${Date.now()}`,
+      timestamp: now,
+    });
+  }
+  const endsAt = addMinutes(now, training.minutes);
+  run(
+    `INSERT INTO hustle_trainings (id, player_id, job_id, name, provider, started_at, ends_at, status, attempts, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'active', 0, ?)`,
+    randomUUID(),
+    playerId,
+    job.id,
+    training.name,
+    training.provider,
+    now,
+    endsAt,
+    now,
+  );
+  const eventId = recordEvent(playerId, "hustle.training_started", { jobId: job.id, name: training.name, endsAt }, "player_action");
+  notify(
+    playerId,
+    "training",
+    `Training started - ${training.name}`,
+    `${training.provider}. The course runs for ${Math.round((training.minutes / 1440) * 10) / 10} game days. Open the Training app for the lecture notes.`,
+    eventId,
+    { sender: training.provider, action: "/phone/training" },
+  );
+  return {
+    message: `Registered for ${training.name}. Training ends ${endsAt.slice(0, 16).replace("T", " ")}. Lecture notes unlock as time passes.`,
+    state: getState(playerId),
+  };
+}
+
+export function submitHustleExam(
+  playerId: string,
+  jobIdRaw: unknown,
+  answersRaw: unknown,
+): { passed: boolean; score: number; message: string; state: ReturnType<typeof getState> } {
+  if (typeof jobIdRaw !== "string") throw new GameError("Choose a job exam.");
+  const job = hustleJob(jobIdRaw);
+  if (!job.requiresTraining || !job.training) throw new GameError(`${job.name} needs no licence exam.`);
+  const training = job.training;
+  tickPlayerTime(playerId);
+  const row = one(
+    "SELECT * FROM hustle_trainings WHERE player_id = ? AND job_id = ? AND status IN ('active','exam') ORDER BY created_at DESC LIMIT 1",
+    playerId,
+    job.id,
+  );
+  if (!row) {
+    if (hasHustleLicence(playerId, job.id)) throw new GameError(`You already hold the licence for ${job.name}.`);
+    throw new GameError(`Start the ${training.name} in the Training app first.`);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  const endMs = Date.parse(String(row.ends_at));
+  if (Date.parse(now) < endMs) {
+    const left = Math.max(1, Math.ceil((endMs - Date.parse(now)) / 60_000));
+    const hours = Math.floor(left / 60);
+    const mins = left % 60;
+    throw new GameError(`The training period is not finished. The exam opens in ${hours}h ${mins}m of game time.`);
+  }
+  const answers = Array.isArray(answersRaw) ? answersRaw.map((a) => Number(a)) : [];
+  let correct = 0;
+  training.exam.forEach((q, i) => {
+    if (Number.isInteger(answers[i]) && answers[i] === q.answer) correct += 1;
+  });
+  const totalQ = training.exam.length;
+  const score = Math.round((correct / Math.max(1, totalQ)) * 100);
+  const passed = correct >= training.passMark;
+  // The exam takes 30 game minutes, whether it passes or fails.
+  const examAt = addMinutes(now, 30);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", examAt, dayOf(examAt), playerId);
+  runDaysBetween(playerId, now, examAt);
+  const eventIdBase = { jobId: job.id, name: training.name, correct, total: totalQ, score };
+  if (passed) {
+    run("UPDATE hustle_trainings SET status = 'passed', last_score = ? WHERE id = ?", score, row.id);
+    run(
+      `INSERT INTO hustle_licenses (id, player_id, job_id, licensed_at, score) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(player_id, job_id) DO UPDATE SET licensed_at = excluded.licensed_at, score = excluded.score`,
+      randomUUID(),
+      playerId,
+      job.id,
+      examAt,
+      score,
+    );
+    const eventId = recordEvent(playerId, "hustle.licensed", eventIdBase, "player_action");
+    notify(
+      playerId,
+      "training",
+      `Licence issued - ${job.name}`,
+      `You passed the ${training.name} exam with ${correct}/${totalQ}. Your ${job.name} licence is active. City Hustle now accepts you for ${job.name} shifts.`,
+      eventId,
+      { sender: training.provider, action: "/phone/hustle", priority: "high" },
+    );
+    return {
+      passed: true,
+      score,
+      message: `Exam passed ${correct}/${totalQ}. ${job.name} licence issued. City Hustle shifts for ${job.name} are now unlocked.`,
+      state: getState(playerId),
+    };
+  }
+  // Failure restarts the full training period from the start.
+  const restartEnd = addMinutes(examAt, training.minutes);
+  run(
+    "UPDATE hustle_trainings SET started_at = ?, ends_at = ?, status = 'active', attempts = attempts + 1, last_score = ? WHERE id = ?",
+    examAt,
+    restartEnd,
+    score,
+    row.id,
+  );
+  const eventId = recordEvent(playerId, "hustle.exam_failed", eventIdBase, "player_action");
+  notify(
+    playerId,
+    "training",
+    `Exam failed - ${training.name} restarted`,
+    `You scored ${correct}/${totalQ}. The course restarts from day one. Read the lecture notes again and retake the exam when the period ends.`,
+    eventId,
+    { sender: training.provider, action: "/phone/training", priority: "high" },
+  );
+  return {
+    passed: false,
+    score,
+    message: `Exam failed ${correct}/${totalQ}. ${training.name} restarts from day one. Read the notes again during the new training period.`,
+    state: getState(playerId),
+  };
+}
+
 export interface TrainingProgram {
   id: string;
   name: string;
@@ -1588,6 +2171,18 @@ export function startTraining(playerId: string, programId: unknown): { message: 
   const programs = listTrainingPrograms(playerId);
   const program = programs.find((p) => p.id === programId);
   if (!program) throw new GameError("Programme not found.", 404);
+  // One training at a time, across every training route.
+  const activeHustle = one(
+    "SELECT name FROM hustle_trainings WHERE player_id = ? AND status IN ('active','exam') ORDER BY created_at DESC LIMIT 1",
+    playerId,
+  );
+  if (activeHustle) {
+    throw new GameError(`Only one training at a time. Finish ${String(activeHustle.name)} first.`);
+  }
+  const pendingProgramme = one("SELECT name FROM pending_trainings WHERE player_id = ? AND status = 'pending' LIMIT 1", playerId);
+  if (pendingProgramme) {
+    throw new GameError(`Only one training at a time. Finish ${String(pendingProgramme.name)} first.`);
+  }
   const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   if (!personal) throw new GameError("No personal account.", 500);
   if (program.cost > 0 && ledgerBalance(playerId, personal.id as string) < program.cost) {
@@ -1872,6 +2467,11 @@ seedStaticWorld();
 // Homes, dates of birth and family links for every resident.
 ensureHouseholds();
 backfillBirthDates();
+// Kemi starts as a 24-year-old. Repair older saves that seeded her at 29.
+run(
+  "UPDATE npcs SET age = 24, birth_date = ? WHERE id = 'npc-kemi' AND (age = 29 OR birth_date IS NULL)",
+  new Date(Date.UTC(2001, 5, 15)).toISOString(),
+);
 ensureOrphans();
 ensureShopStaff();
 assignHouseholds();
@@ -4059,7 +4659,9 @@ function monthlyPerformanceFor(playerId: string, employment: Row, now: string): 
     const closedAt = String(task.completed_at ?? task.due_at ?? task.created_at ?? "");
     if (closedAt.slice(0, 7) !== month) continue;
     count += 1;
-    if (String(task.status) === "done") sum += clamp(Number(task.score ?? 0));
+    const status = String(task.status);
+    if (status === "done") sum += clamp(Number(task.score ?? 0));
+    else sum += status === "rejected" ? 30 : 40;
   }
   if (count === 0) return 0;
   return clamp(Math.round(sum / count));
@@ -4114,6 +4716,7 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
   const pool = taskPoolFor(employment.department as string);
   const template = pool[Math.floor(Math.random() * pool.length)];
   const id = randomUUID();
+  const dueAt = nextWeekdayIso(addDays(now, dueInDays));
   const type = taskTypeFor(template);
   const route = TASK_ROUTES[type];
   const workMode =
@@ -4139,7 +4742,7 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     template.difficulty,
     template.priority,
     template.estimateMinutes,
-    addDays(now, dueInDays),
+    dueAt,
     now,
     type,
     route.authority,
@@ -4151,7 +4754,7 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
     playerId,
     "calendar",
     `New task - ${template.title}`,
-    `${template.detail} Due ${String(addDays(now, dueInDays)).slice(0, 10)}. Open Career to start it.`,
+    `${template.detail} Due ${dueAt.slice(0, 10)}. Open Career to start it.`,
     null,
     { sender: approver ? String(approver.name) : "Your manager", action: "/career" },
   );
@@ -4161,6 +4764,8 @@ function createWorkTask(playerId: string, employment: Row, now: string, dueInDay
 export function seedWorkTasks(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
+  // Weekends add no new work. Existing Friday work stays open for the weekend.
+  if (isWeekendIso(now)) return;
   for (let i = 0; i < 3; i++) {
     if (openTaskCount(playerId) >= 5) break;
     createWorkTask(playerId, employment, now, i + 1);
@@ -4170,6 +4775,7 @@ export function seedWorkTasks(playerId: string, now: string) {
 function maybeCreateWorkTask(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
+  if (isWeekendIso(now)) return;
   if (openTaskCount(playerId) >= 5) return;
   if (Math.random() < 0.75) createWorkTask(playerId, employment, now, 1 + Math.floor(Math.random() * 3));
 }
@@ -4254,6 +4860,16 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   const skillKey = skillKeyFor(String(task.department), String(task.title));
   const skillBefore = skillLevel(playerId, skillKey, nowText);
   const difficulty = Number(task.difficulty);
+  // Real complexity: harder tasks do not allow the quick turnaround approach.
+  const allowedApproaches =
+    difficulty >= 3
+      ? ["careful", "delegate", "escalate"]
+      : difficulty === 2
+        ? ["careful", "fast", "delegate", "escalate"]
+        : ["careful", "fast", "delegate", "escalate"];
+  if (!allowedApproaches.includes(approachKey)) {
+    throw new GameError("That approach does not fit a task of this complexity.");
+  }
   const late = Date.parse(String(task.due_at)) < Date.parse(nowText);
   const energyNow = Number(character.energy ?? 100);
   const foodNow = Number(character.food ?? 100);
@@ -4277,12 +4893,12 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
   );
   // More than skills decide the result. Tired, hungry, loaded or hurried work
   // scores lower, and the person who signs it off counts too.
-  const experienceBonus = Math.min(8, monthsInRole);
+  const experienceBonus = Math.min(10, monthsInRole);
   const stress =
-    (energyNow < 35 ? 10 : 0) +
-    (foodNow < 40 ? 8 : 0) +
-    Math.max(0, workload - 2) * 3 +
-    (late ? 5 : 0);
+    (energyNow < 35 ? 6 : 0) +
+    (foodNow < 40 ? 5 : 0) +
+    Math.max(0, workload - 3) * 2 +
+    (late ? 3 : 0);
   const factors: { label: string; points: number }[] = [
     { label: `${SKILL_LABELS[skillKey] ?? skillKey} skill`, points: Math.round(skillBefore * 0.35) },
     { label: "Intelligence", points: Math.round(attrs.intelligence * 0.1) },
@@ -4293,18 +4909,25 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
     { label: `Experience (${monthsInRole} mo in role)`, points: experienceBonus },
     { label: `How you worked (${approach.label})`, points: Math.round(approach.quality * 2.2) },
     { label: "Trust from the approver", points: Math.round((approverTrust - 50) * 0.08) },
-    { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 1.0) },
+    { label: `Difficulty ${difficulty}`, points: -Math.round(difficulty * 0.6) },
     { label: "Energy, food and workload", points: -stress },
   ];
-  const score = clamp(18 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 5, 100);
-  const success = score >= 50;
+  const score = clamp(24 + factors.reduce((sum, factor) => sum + factor.points, 0) + Math.random() * 6, 10, 100);
+  const success = score >= 45;
   const gain = finalPlayerStep ? (success ? (score >= 80 ? 4 : 3) : 1) : 1;
   const skillAfter = gainSkill(playerId, skillKey, gain, nowText);
   // Work also shapes the underlying attributes, a little at a time.
   applyWorkAttributeGain(playerId, skillKey, approachKey, success, score);
   const skillNote = `${SKILL_LABELS[skillKey] ?? skillKey} ${skillAfter} (+${gain})`;
   const breakdown = JSON.stringify(factors);
-  const taskMinutes = approachKey === "careful" ? 30 : approachKey === "delegate" ? 20 : 15;
+  const taskMinutes =
+    approachKey === "careful"
+      ? 20 + difficulty * 5
+      : approachKey === "delegate"
+        ? 15 + difficulty * 3
+        : approachKey === "escalate"
+          ? 10
+          : 12;
   // The task closes at game time, after its work minutes, not at real time.
   const stamp = addMinutes(nowText, taskMinutes);
 
@@ -4377,7 +5000,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
       ok ? (score >= 85 ? 3 : 2) : 0,
       employment.id,
     );
-    if (!ok) applySalaryFine(playerId, 0.2, `Task not completed in time - ${task.title}`, stamp);
+    if (!ok) applySalaryFine(playerId, 0.1, `Task not completed in time - ${task.title}`, stamp);
     if (ok && score >= 85) {
       run("UPDATE companies SET reputation = MIN(100, reputation + 1) WHERE id = ?", employment.company_id);
     }
@@ -4430,7 +5053,7 @@ export function completeWorkTask(playerId: string, taskId: unknown, rawApproach:
       employment.department,
     );
     const teamQuality = clamp(40 + Math.min(25, Number(department?.headcount ?? 2) * 4));
-    const ok = score * 0.7 + teamQuality * 0.3 >= 50;
+    const ok = score * 0.7 + teamQuality * 0.3 >= 45;
     const { note, bonus } = settle(ok, "the team");
     advanceTaskClock();
     return {
@@ -4511,7 +5134,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         50,
     );
     const authority = String(task.authority ?? "senior");
-    const strictness = authority === "boss" ? 12 : authority === "manager" ? 8 : 5;
+    const strictness = authority === "boss" ? 10 : authority === "manager" ? 6 : 3;
     const reworkCount = Number(task.rework_count ?? 0);
     const finalAttempt = reworkCount >= MAX_REWORK_ROUNDS;
     const reworked = reworkCount > 0 ? -5 : 0;
@@ -4520,9 +5143,9 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
     const who = String(approver?.name ?? "Your senior");
     let outcome: "approved" | "rework" | "rejected";
     // After the last allowed rework the work must settle. No third return.
-    if (finalAttempt) outcome = score >= 45 ? "approved" : "rejected";
-    else if (roll < approveChance && score >= 45) outcome = "approved";
-    else if (roll < approveChance + 25 || score >= 40) outcome = "rework";
+    if (finalAttempt) outcome = score >= 40 ? "approved" : "rejected";
+    else if (roll < approveChance && score >= 40) outcome = "approved";
+    else if (roll < approveChance + 25 || score >= 35) outcome = "rework";
     else outcome = "rejected";
     const decidedAt = String(task.decision_at ?? now);
 
@@ -4581,7 +5204,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
         `UPDATE work_tasks SET status = 'open', stage = 0, decision = 'rework', rework_count = rework_count + 1,
            difficulty = ?, due_at = ?, completed_at = NULL, decision_at = NULL, feedback = ? WHERE id = ?`,
         difficulty,
-        addDays(now, 1),
+        nextWeekdayIso(addDays(now, 1)),
         reworkCount + 1 >= MAX_REWORK_ROUNDS
           ? `${who} sent it back once more. This is the final attempt: the next decision is final.`
           : `${who} sent it back: fix it and submit again. This is attempt ${reworkCount + 2} of ${MAX_REWORK_ROUNDS + 1}.`,
@@ -4613,7 +5236,7 @@ function resolveWorkSubmissions(playerId: string, now: string): void {
       refreshMonthlyPerformance(playerId, String(employment.id), now);
       const warnings = Number(employment.warnings ?? 0) + 1;
       run("UPDATE employments SET warnings = ? WHERE id = ?", warnings, employment.id);
-      applySalaryFine(playerId, 0.3, `Rejected work - ${task.title}`, decidedAt);
+      applySalaryFine(playerId, 0.2, `Rejected work - ${task.title}`, decidedAt);
       run("UPDATE companies SET reputation = MAX(0, reputation - 1) WHERE id = ?", employment.company_id);
       const eventId = recordEvent(
         playerId,
@@ -4695,6 +5318,8 @@ function ladderIndexFor(ladder: string[], role: string): number {
 function maybeRunReview(playerId: string, now: string) {
   const employment = activeEmployment(playerId);
   if (!employment) return;
+  // Reviews are weekday work. A weekend due date waits for Monday.
+  if (isWeekendIso(now)) return;
   const since = (employment.last_review_at as string | null) ?? (employment.start_date as string);
   if (Date.parse(now) - Date.parse(since) < 30 * 86400_000) return;
 
@@ -4710,20 +5335,20 @@ function maybeRunReview(playerId: string, now: string) {
   let outcome: string;
   let note: string;
   const onProbation = employment.status === "probation";
-  if (onProbation && score < 40) {
+  if (onProbation && score < 30) {
     outcome = "probation_failed";
     note = `Probation review scored ${score}. The role is not confirmed.`;
     run("UPDATE employments SET status = 'terminated', last_review_at = ? WHERE id = ?", now, employment.id);
     run("UPDATE saves SET objective = ? WHERE player_id = ?", "Find a new role and rebuild your record.", playerId);
-  } else if (onProbation && score < 50) {
+  } else if (onProbation && score < 40) {
     outcome = "probation_warning";
     note = `Probation review scored ${score}. Probation continues. Clear your open tasks before the next review.`;
     run("UPDATE employments SET last_review_at = ? WHERE id = ?", now, employment.id);
-  } else if (score >= 75) {
+  } else if (score >= 65) {
     const PROMOTION_LADDER = promotionLadderFor(employment.company_id, employment.department);
     const currentIdx = ladderIndexFor(PROMOTION_LADDER, String(employment.role));
     const nextRole = currentIdx >= 0 && currentIdx < PROMOTION_LADDER.length - 1 ? PROMOTION_LADDER[currentIdx + 1] : null;
-    const promoted = Boolean(nextRole) && score >= 85 && performance >= 70;
+    const promoted = Boolean(nextRole) && score >= 75 && performance >= 60;
     const newRole = promoted ? (nextRole as string) : String(employment.role);
     const raiseFactor = promoted ? 1.15 : 1.08;
     const raised = Math.round((Number(employment.salary) * raiseFactor) / 1000) * 1000;
@@ -4741,7 +5366,7 @@ function maybeRunReview(playerId: string, now: string) {
     if (promoted) {
       notify(playerId, "mail", `Promotion - ${newRole}`, note, null);
     }
-  } else if (score >= 50) {
+  } else if (score >= 40) {
     outcome = "meets";
     note = `Review score ${score}. The role continues on the same terms.`;
     run("UPDATE employments SET status = 'active', last_review_at = ? WHERE id = ?", now, employment.id);
@@ -5118,6 +5743,7 @@ function processDay(playerId: string, now: string, i: number) {
   releaseIfServed(playerId, now);
   decaySkills(playerId, now);
   applyPendingTrainings(playerId, now);
+  advanceHustleTrainings(playerId, now);
   if (dayOfMonth === 1) seedMonthlyBills(playerId, now);
   markLateBills(playerId, now);
 
@@ -5128,7 +5754,7 @@ function processDay(playerId: string, now: string, i: number) {
 
   seedMonthlyBills(playerId, now);
 
-  // Work tasks appear while employed, and late tasks cost performance.
+  // Work tasks appear on weekdays only, and late tasks cost performance.
   maybeCreateWorkTask(playerId, now);
   maybeRunReview(playerId, now);
 
@@ -6088,6 +6714,9 @@ export function applyToVacancy(playerId: string, vacancyId: unknown) {
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!character || !save) throw new GameError("Save not found.", 404);
   if (Number(character.age) < 21) throw new GameError("You must be 21 or older to apply.");
+  if (isWeekendIso(String(save.now))) {
+    throw new GameError("No new job applications on weekends. Applications open again on Monday.");
+  }
 
   const interviewer = interviewerFor(vacancy.company_id as string);
   const stamp = nowIso();
@@ -6153,7 +6782,7 @@ export function applyToVacancy(playerId: string, vacancyId: unknown) {
     };
   }
 
-  const interviewAt = addHours(save.now as string, 24);
+  const interviewAt = nextWeekdayIso(addHours(save.now as string, 24));
 
   run(
     `INSERT INTO applications
@@ -6283,7 +6912,7 @@ export function submitInterview(playerId: string, applicationId: unknown, answer
   }
 
   const salary = offerSalary(toVacancyInfo(vacancyRow), result.fit);
-  const expiresAt = addDays(now, 5);
+  const expiresAt = nextWeekdayIso(addDays(now, 5));
   run(
     `UPDATE applications
      SET status = 'offered', fit_score = ?, note = ?, offer_salary = ?, offer_expires_at = ?, answers = ?, updated_at = ?
@@ -6340,6 +6969,9 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
 
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const now = save.now as string;
+  if (action === "accept" && isWeekendIso(now)) {
+    throw new GameError("No new work on weekends. Accept the offer from Monday to start the job.");
+  }
   const expiresAt = application.offer_expires_at as string | null;
   if (expiresAt && Date.parse(expiresAt) < Date.parse(now)) {
     run("UPDATE applications SET status = 'expired', updated_at = ? WHERE id = ?", nowIso(), application.id);
@@ -6419,8 +7051,8 @@ export function respondToOffer(playerId: string, applicationId: unknown, action:
     playerId,
     `Onboarding - ${company.name}`,
     `Meet your new manager, collect your access card, and confirm your probation terms.`,
-    addDays(now, 1),
-    addDays(now, 2),
+    nextWeekdayIso(addDays(now, 1)),
+    nextWeekdayIso(addDays(now, 2)),
     vacancy.location_id,
   );
   run(
@@ -6546,6 +7178,15 @@ export function dialogueContext(
   statusParts.push(`health: ${health}`);
   statusParts.push(`age ${String(npc.age ?? "-")}, ${lifeStage}${npc.gender ? `, ${String(npc.gender)}` : ""}`);
   if (household?.label) statusParts.push(`home: ${String(household.label)}`);
+  if (npcKey(npc) === "npc-kemi") {
+    const children = many(
+      "SELECT name, age FROM npcs WHERE death_date IS NULL AND household_id = ? AND (mother_id = 'npc-kemi' OR father_id = 'player') ORDER BY age DESC",
+      viewNpc.household_id ?? "",
+    );
+    if (children.length > 0) {
+      statusParts.push(`children: ${children.map((c) => `${String(c.name)} (age ${String(c.age)})`).join(", ")}`);
+    }
+  }
   if (npcEmp) {
     const empStatus = String(npcEmp.status ?? "");
     let job = `${String(npcEmp.role ?? npc.role)}${npcEmp.company_name ? ` at ${String(npcEmp.company_name)}` : ""}`;
@@ -6561,9 +7202,69 @@ export function dialogueContext(
   const stateParts = [`at ${locationName(npcLocationAt(viewNpc, now))}`, `currently ${npcActivityAt(viewNpc, now)}`];
   if (npc.death_date) stateParts.push("deceased");
 
+  // The player's live parameters: bars, health, conditions, job, training and licences.
+  const playerStatusParts: string[] = [`location: ${locationName(character.location_id)}`];
+  if (character.hospital_until && String(character.hospital_until) > now) {
+    playerStatusParts.push(`in hospital until ${String(character.hospital_until).slice(0, 16).replace("T", " ")}`);
+  }
+  if (character.jail_until && String(character.jail_until) > now) {
+    playerStatusParts.push(`in a police cell until ${String(character.jail_until).slice(0, 16).replace("T", " ")}`);
+  }
+  playerStatusParts.push(`fitness ${Math.round(Number(character.fitness ?? 0))}%`);
+  if (employment) {
+    let jobInfo = `${String(employment.role)}${employment.company_name ? ` at ${String(employment.company_name)}` : ""}`;
+    if (employment.performance !== undefined && employment.performance !== null) jobInfo += `, performance ${Number(employment.performance)}/100`;
+    if (employment.status && String(employment.status) !== "active") jobInfo += ` (${String(employment.status)})`;
+    playerStatusParts.push(`work: ${jobInfo}`);
+  }
+  const playerTraining = one(
+    "SELECT name, status, ends_at FROM hustle_trainings WHERE player_id = ? AND status IN ('active','exam') ORDER BY created_at DESC LIMIT 1",
+    playerId,
+  );
+  if (playerTraining) {
+    playerStatusParts.push(
+      `training: ${String(playerTraining.name)} (${String(playerTraining.status) === "exam" ? "exam ready" : `ends ${String(playerTraining.ends_at).slice(0, 16).replace("T", " ")}`})`,
+    );
+  }
+  const playerLicences = many("SELECT job_id FROM hustle_licenses WHERE player_id = ?", playerId);
+  if (playerLicences.length > 0) {
+    playerStatusParts.push(
+      `hustle licences: ${playerLicences.map((l) => HUSTLE_JOBS.find((j) => j.id === String(l.job_id))?.name ?? String(l.job_id)).join(", ")}`,
+    );
+  }
+
+  // Recent records: notices, game events and money movements, newest first.
+  // Keep this short and compact so the prompt stays small.
+  const recentNotifs = many(
+    "SELECT title, body, created_at FROM notifications WHERE player_id = ? AND app != 'notice' ORDER BY created_at DESC, rowid DESC LIMIT 4",
+    playerId,
+  );
+  const recentEvents = many(
+    "SELECT type, payload, created_at FROM game_events WHERE player_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 4",
+    playerId,
+  );
+  const recentMoney = many(
+    "SELECT description, amount, timestamp AS created_at FROM transactions WHERE player_id = ? AND status = 'posted' ORDER BY timestamp DESC, rowid DESC LIMIT 3",
+    playerId,
+  );
+  const recentRecords = [
+    ...recentNotifs.map((r) => ({ at: String(r.created_at), text: `${String(r.title)}: ${String(r.body).slice(0, 90)}` })),
+    ...recentEvents.map((r) => ({
+      at: String(r.created_at),
+      text: `${String(r.type).replace(/[._]/g, " ")} ${String(r.payload).slice(0, 70)}`,
+    })),
+    ...recentMoney.map((r) => ({
+      at: String(r.created_at),
+      text: `${String(r.description).slice(0, 60)} (${Number(r.amount) >= 0 ? "+" : "-"}₦${Math.abs(Number(r.amount)).toLocaleString("en-NG")})`,
+    })),
+  ]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 6)
+    .map((r) => `${r.at.slice(5, 16).replace("T", " ")} ${r.text}`);
+
   return {
     npc: {
-      id: npc.id as string,
+      id: npcKey(npc),
       name: npc.name as string,
       role: npc.role as string,
       company: (company?.name as string) ?? null,
@@ -6572,21 +7273,21 @@ export function dialogueContext(
       status: statusParts.join("; "),
       state: stateParts.join("; "),
       knowledge: npc.knowledge_scope as string,
+      // Spouse-only rules are for Kemi alone.
+      isKemi: npcKey(npc) === "npc-kemi",
     },
     player: {
       name: (character.preferred_name as string) || `${character.first_name} ${character.surname}`,
       role: (employment?.role as string) ?? null,
       company: (employment?.company_name as string) ?? null,
       date: now.slice(0, 10),
-      // Bars show on the face and body in person only. Phone talks do not sense them.
-      vitals:
-        channelKey === "face_to_face"
-          ? {
-              energy: Math.round(Math.max(0, Math.min(100, Number(character.energy ?? 100)))),
-              food: Math.round(Math.max(0, Math.min(100, Number(character.food ?? 100)))),
-              water: Math.round(Math.max(0, Math.min(100, Number(character.hydration ?? 100)))),
-            }
-          : null,
+      // The AI always reads the player's bars, on any channel.
+      vitals: {
+        energy: Math.round(Math.max(0, Math.min(100, Number(character.energy ?? 100)))),
+        food: Math.round(Math.max(0, Math.min(100, Number(character.food ?? 100)))),
+        water: Math.round(Math.max(0, Math.min(100, Number(character.hydration ?? 100)))),
+      },
+      status: playerStatusParts.join("; "),
     },
     relationship: {
       trust: Number(relationship.trust),
@@ -6601,6 +7302,7 @@ export function dialogueContext(
       sender: m.sender as string,
       body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}`,
     })),
+    recentRecords,
     memories: memories.map((m) => m.summary as string),
   };
 }
@@ -7890,7 +8592,7 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         const rawNpc = one("SELECT * FROM npcs WHERE id = ?", rel.npc_id);
         const availability = npcAvailability(rawNpc ? npcForPlayer(rawNpc, playerId) : {}, now);
         if (availability.asleep || availability.busy) continue;
-        const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
+        const lastMsg = one("SELECT sender, created_at FROM messages WHERE player_id = ? AND npc_id = ? AND channel = 'phone' ORDER BY created_at DESC LIMIT 1", playerId, rel.npc_id);
         if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
         // Never jump in while the player is waiting for an answer.
         if (lastMsg && lastMsg.sender === "player") continue;
@@ -8007,6 +8709,63 @@ export function adoptionClear(playerId: string) {
   tickPlayerTime(playerId);
   const result = clearFinishedAdoptions(playerId);
   return { ...result, state: getState(playerId) };
+}
+
+export function doHustleShift(playerId: string, jobRaw: unknown): { message: string; state: ReturnType<typeof getState> } {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const job = hustleJob(jobRaw);
+  if (job.requiresTraining && !hasHustleLicence(playerId, job.id)) {
+    const course = job.training?.name ?? "the course";
+    throw new GameError(
+      `You are not licensed for ${job.name}. Register for ${course} in the Training app, finish the training period, pass the exam and get the licence first.`,
+    );
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
+  const now = String(save.now);
+  if (isWeekendIso(now)) {
+    throw new GameError("No new work on weekends. City Hustle shifts start again on Monday. You can still finish work carried over from Friday.");
+  }
+  const startMinutes = new Date(now).getUTCHours() * 60 + new Date(now).getUTCMinutes();
+  const endMinutes = startMinutes + job.minutes;
+  if (startMinutes < 8 * 60 || endMinutes > 22 * 60) {
+    throw new GameError("Hustle shifts run from 8:00 a.m. to 10:00 p.m. Start earlier in the day.");
+  }
+  const character = one("SELECT energy, food, hydration FROM characters WHERE player_id = ?", playerId)!;
+  if (Number(character.energy ?? 0) < job.energy) {
+    throw new GameError("Too tired for this shift. Rest or eat first.");
+  }
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  if (personal) {
+    postTransaction({
+      playerId,
+      accountId: String(personal.id),
+      amount: job.pay,
+      type: "hustle",
+      description: `${job.name} shift`,
+      reference: `hustle-${randomUUID().slice(0, 8)}`,
+      timestamp: now,
+    });
+  }
+  recordEvent(playerId, "hustle.shift", { jobId: job.id, pay: job.pay, minutes: job.minutes }, "player_action");
+  const newEnergy = Math.max(0, Number(character.energy ?? 100) - job.energy);
+  const newFood = Math.max(0, Number(character.food ?? 100) - job.food);
+  const newHydration = Math.max(0, Number(character.hydration ?? 100) - job.hydration);
+  run(
+    "UPDATE characters SET energy = ?, food = ?, hydration = ?, xp = xp + 3 WHERE player_id = ?",
+    Math.round(newEnergy),
+    Math.round(newFood),
+    Math.round(newHydration),
+    playerId,
+  );
+  const stamp = addMinutes(now, job.minutes);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", stamp, dayOf(stamp), playerId);
+  runDaysBetween(playerId, now, stamp);
+  collapseFromExhaustion(playerId, stamp);
+  return {
+    message: `${job.name} shift done. Earned ₦${job.pay.toLocaleString("en-NG")}. Energy -${job.energy}, food -${job.food}.`,
+    state: getState(playerId),
+  };
 }
 
 // The new simulation files take these few services from this file, so that

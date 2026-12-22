@@ -49,6 +49,7 @@ interface GameContextValue {
     taskId: string,
     approach: "careful" | "fast" | "delegate" | "escalate",
   ) => Promise<string | null>;
+  hustleShift: (job: string) => Promise<string | null>;
   hireStaff: (department: string) => Promise<string | null>;
   startProject: (templateId: string) => Promise<string | null>;
   registerBusiness: (input: {
@@ -105,6 +106,8 @@ interface GameContextValue {
   reviewBoardDocument: (documentId: string, status: "reviewed" | "flagged", note?: string) => Promise<string | null>;
   pursueDeal: (dealId: string) => Promise<string | null>;
   startTraining: (programId: string) => Promise<string | null>;
+  startHustleTraining: (jobId: string) => Promise<string | null>;
+  submitHustleExam: (jobId: string, answers: number[]) => Promise<{ passed: boolean; message: string } | null>;
   gymJoin: (gymId: string, plan: string, programme: string) => Promise<string | null>;
   gymPay: () => Promise<string | null>;
   gymCancel: () => Promise<string | null>;
@@ -564,6 +567,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const hustleShift = useCallback(async (job: string) => {
+    setBusy("hustle");
+    setError(null);
+    try {
+      const result = await api.hustleShift(job);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The shift did not close.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const hireStaff = useCallback(async (department: string) => {
     setBusy("hire");
     setError(null);
@@ -933,6 +951,36 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const startHustleTraining = useCallback(async (jobId: string) => {
+    setBusy("train");
+    setError(null);
+    try {
+      const result = await api.startHustleTraining(jobId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The training did not start.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const submitHustleExam = useCallback(async (jobId: string, answers: number[]) => {
+    setBusy("train");
+    setError(null);
+    try {
+      const result = await api.submitHustleExam(jobId, answers);
+      setState(result.state);
+      return { passed: result.passed, message: result.message };
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The exam did not submit.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const registerBusiness = useCallback(
     async (input: {
       categoryId: string;
@@ -1060,6 +1108,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       submitInterview,
       respondToOffer,
       completeTask,
+      hustleShift,
       hireStaff,
       startProject,
       registerBusiness,
@@ -1087,6 +1136,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       reviewBoardDocument,
       pursueDeal,
       startTraining,
+      startHustleTraining,
+      submitHustleExam,
       gymJoin,
       gymPay,
       gymCancel,
@@ -1134,6 +1185,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       submitInterview,
       respondToOffer,
       completeTask,
+      hustleShift,
       hireStaff,
       startProject,
       registerBusiness,
@@ -1159,6 +1211,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       reviewBoardDocument,
       pursueDeal,
       startTraining,
+      startHustleTraining,
+      submitHustleExam,
       act,
       moveInHome,
       gymJoin,

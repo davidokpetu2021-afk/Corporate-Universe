@@ -2009,7 +2009,7 @@ export const NPCS: NpcSeed[] = [
     name: "Kemi Okonkwo",
     role: "Teacher, Unity Community Primary",
     companyId: null,
-    age: 29,
+    age: 24,
     personality: "Steady, warm, notices when you are pretending to be fine. Loves vague, open-ended discussion and reads between the lines. Detail-oriented to a fault: she remembers small promises, missed dinners and slight changes in mood.",
     bio: "Shares your home in Ogene Villa, Palm Heights. Has seen every job rejection and every small win up close. Keeps track of household money, promises made at dinner and the small things others forget.",
     locationId: "ogene-villa",

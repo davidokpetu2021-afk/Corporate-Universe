@@ -205,7 +205,13 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
                   />
                 ) : openId === task.id ? (
                   <div className="col" style={{ gap: 6 }}>
-                    {APPROACHES.map((a) => (
+                    {APPROACHES.filter((a) =>
+                      task.difficulty >= 3
+                        ? a.id === "careful" || a.id === "escalate"
+                        : task.difficulty === 2
+                          ? a.id !== "fast"
+                          : true,
+                    ).map((a) => (
                       <button
                         key={a.id}
                         className="option"

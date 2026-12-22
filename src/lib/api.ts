@@ -293,9 +293,18 @@ export const api = {
       note,
     }),
   pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
-  listTraining: () => request<{ programs: any[] }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
+  listTraining: () => request<{ programs: any[]; hustle: any }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
   startTraining: (programId: string) =>
     request<{ message: string; state: GameState }>("/api/training/start", { playerKey: getPlayerKey(), programId }),
+  hustleOverview: () => request<any>(`/api/hustle?key=${encodeURIComponent(getPlayerKey())}`),
+  startHustleTraining: (jobId: string) =>
+    request<{ message: string; state: GameState }>("/api/training/hustle/start", { playerKey: getPlayerKey(), jobId }),
+  submitHustleExam: (jobId: string, answers: number[]) =>
+    request<{ passed: boolean; score: number; message: string; state: GameState }>("/api/training/hustle/exam", {
+      playerKey: getPlayerKey(),
+      jobId,
+      answers,
+    }),
   transfer: (fromAccountId: string, toAccountId: string, amount: number) =>
     request<{ message: string; state: GameState }>("/api/transfer", {
       playerKey: getPlayerKey(),
@@ -383,5 +392,10 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/property/upgrade", {
       playerKey: getPlayerKey(),
       assetId,
+    }),
+  hustleShift: (job: string) =>
+    request<{ message: string; state: GameState }>("/api/hustle", {
+      playerKey: getPlayerKey(),
+      job,
     }),
 };

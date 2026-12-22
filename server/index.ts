@@ -35,6 +35,10 @@ import {
   listTrainingPrograms,
   submitInterview,
   startTraining,
+  trainingOverview,
+  hustleOverview,
+  startHustleTraining,
+  submitHustleExam,
   togglePostLike,
   transferFunds,
   transferToPerson,
@@ -65,6 +69,7 @@ import {
   hospitalPayBill,
   familyNameChild,
   familyRegisterBirth,
+  doHustleShift,
 } from "./domain.ts";
 import { aiEnabled, aiModelInfo } from "./ai.ts";
 import {
@@ -618,12 +623,32 @@ app.get("/api/training", (req, res) => {
   if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
   const player = one("SELECT * FROM players WHERE player_key = ?", key);
   if (!player) return res.status(404).json({ error: "Player not found." });
-  res.json({ programs: listTrainingPrograms(player.id as string) });
+  res.json(trainingOverview(player.id as string));
 });
 
 app.post("/api/training/start", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = startTraining(player.id as string, req.body?.programId);
+  res.json(result);
+});
+
+app.get("/api/hustle", (req, res) => {
+  const key = req.query.key;
+  if (typeof key !== "string" || key.length < 8) return res.status(401).json({ error: "Missing player key." });
+  const player = one("SELECT * FROM players WHERE player_key = ?", key);
+  if (!player) return res.status(404).json({ error: "Player not found." });
+  res.json(hustleOverview(player.id as string));
+});
+
+app.post("/api/training/hustle/start", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = startHustleTraining(player.id as string, req.body?.jobId);
+  res.json(result);
+});
+
+app.post("/api/training/hustle/exam", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = submitHustleExam(player.id as string, req.body?.jobId, req.body?.answers);
   res.json(result);
 });
 
@@ -683,6 +708,12 @@ app.post("/api/applications/:id/offer", (req, res) => {
 app.post("/api/tasks/:id/complete", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = completeWorkTask(player.id as string, req.params.id, req.body?.approach);
+  res.json(result);
+});
+
+app.post("/api/hustle", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = doHustleShift(player.id as string, req.body?.job);
   res.json(result);
 });
 

@@ -32,6 +32,7 @@ const PATHS: Record<string, string> = {
     "M3 6h18v12H3zM7 6v12M17 6v12M3 12h18",
   training:
     "M12 3l9 5-9 5-9-5 9-5zM3 10v6c0 2 4 4 9 4s9-2 9-4v-6",
+  hustle: "M3 17h2l2-6 4 4 3-8 4 3 3-4M3 20h18",
   home: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9z",
   back: "M15 6l-6 6 6 6",
   phone: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM10 18h4",

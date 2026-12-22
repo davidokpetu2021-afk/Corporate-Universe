@@ -765,6 +765,29 @@ CREATE TABLE IF NOT EXISTS pending_trainings (
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS hustle_trainings (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  started_at TEXT NOT NULL,
+  ends_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_score INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hustle_licenses (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  job_id TEXT NOT NULL,
+  licensed_at TEXT NOT NULL,
+  score INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (player_id, job_id)
+);
 `);
 
 // ---------------------------------------------------------------------------
@@ -958,6 +981,8 @@ export function resetPlayerData(playerId: string) {
     "pending_replies",
     "pending_hr_complaints",
     "pending_trainings",
+    "hustle_trainings",
+    "hustle_licenses",
     "business_statements",
     "business_registrations",
     "board_minutes",

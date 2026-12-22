@@ -1,6 +1,6 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
-import { claimsCompletedState } from "../server/ai.ts";
+import { claimsCompletedState, tiePrompt } from "../server/ai.ts";
 
 const mustBlock = [
   "I have transferred the money to your account.",
@@ -42,4 +42,12 @@ for (const text of mustPass) {
   }
 }
 assert.equal(failed, 0, `${failed} AI guard cases failed`);
-console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed.`);
+
+// The wife-only AI rules apply to Kemi alone. Other spouses get the generic tone.
+const kemiPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", isKemi: true } } as never);
+assert.match(kemiPrompt, /wife, Kemi/, "Kemi gets her wife-only prompt");
+const otherSpousePrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-adaeze", isKemi: false } } as never);
+assert.doesNotMatch(otherSpousePrompt, /Kemi/, "another spouse must not get Kemi's rules");
+const spoofedPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", isKemi: false } } as never);
+assert.doesNotMatch(spoofedPrompt, /wife, Kemi/, "the id alone must not unlock Kemi's rules");
+console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only.`);
