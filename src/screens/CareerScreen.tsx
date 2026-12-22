@@ -104,7 +104,7 @@ function HustleCreds() {
       )}
       {weekend ? (
         <span className="small muted" style={{ marginTop: 6 }}>
-          City Hustle is closed for new shifts on weekends. Shifts start again on Monday.
+          City Hustle runs on weekends too. Office applications and reviews wait for Monday.
         </span>
       ) : null}
       <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>

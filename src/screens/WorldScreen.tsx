@@ -33,6 +33,7 @@ const FACILITY_PRESETS = [
   { id: "hospital", label: "Hospital" },
   { id: "hotel", label: "Hotel" },
   { id: "restaurant", label: "Restaurant" },
+  { id: "adoption", label: "Adoption home" },
 ] as const;
 
 type FacilityPresetId = (typeof FACILITY_PRESETS)[number]["id"];
@@ -128,6 +129,15 @@ export default function WorldScreen() {
         return (config?.businesses ?? [])
           .filter((b) => b.type === "restaurant")
           .map((b) => ({ key: b.id, name: b.name, locationId: b.centreId, detail: "Restaurant" }));
+      case "adoption":
+        return [
+          {
+            key: "hope-harbour-orphanage",
+            name: "Hope Harbour Children's Home",
+            locationId: "hope-harbour-orphanage",
+            detail: "Adoption office",
+          },
+        ];
       default:
         return [];
     }

@@ -1494,7 +1494,7 @@ export function TrainingApp() {
             <>
               <span className="section-label">Examination</span>
               <span className="small muted">
-                Pass mark {active.passMark}/{active.paper?.length ?? 0} correct. A failed exam restarts the full training from day one.
+                Pass mark {active.passMark}/{active.paper?.length ?? 0} correct. A failed exam restarts the full training from day one. There is no extra exam fee.
               </span>
               {(active.paper ?? []).map((q: any, i: number) => (
                 <div key={i} className="col" style={{ gap: 6 }}>
@@ -1531,7 +1531,7 @@ export function TrainingApp() {
       <span className="section-label">City Hustle licences</span>
       <Card>
         <span className="small muted">
-          Licensed jobs need training in this app. Finish the training period, pass the exam and get the licence. Only one training at a time. A failed exam restarts the training from day one.
+          Licensed jobs need training in this app. Finish the training period, pass the exam and get the licence. Only one training at a time. A failed exam restarts the training from day one, with no extra exam fee.
         </span>
       </Card>
       {jobs.length === 0 && !loading ? <Empty>No hustle courses open right now.</Empty> : null}
@@ -2884,7 +2884,6 @@ export function HustleApp() {
   const minute = nowDate.getUTCMinutes();
   const nowMinutes = hour * 60 + minute;
   const inWindow = nowMinutes >= 8 * 60 && nowMinutes < 22 * 60;
-  const weekend = isWeekend(nowStamp);
   const wallet = state.accounts.find((a) => a.kind === "personal")?.balance ?? 0;
 
   const run = async (jobId: string) => {
@@ -2906,9 +2905,9 @@ export function HustleApp() {
     <div className="col" style={{ gap: 10 }}>
       <Card className="accent">
         <span className="section-label">City Hustle</span>
-        <span style={{ fontWeight: 650, fontSize: 14 }}>Side work on weekdays, 8:00 a.m. to 10:00 p.m.</span>
+        <span style={{ fontWeight: 650, fontSize: 14 }}>Side work every day, 8:00 a.m. to 10:00 p.m.</span>
         <span className="small muted">
-          Pick a shift, earn cash, and spend energy. Licensed jobs unlock only after training and an exam pass in the Training app. Shifts run on weekdays inside the working window. No new work on weekends.
+          Pick a shift, earn cash, and spend energy. Licensed jobs unlock only after training and an exam pass in the Training app. Shifts run every day inside the working window, including weekends.
         </span>
         <div className="row between small">
           <span className="muted">Wallet</span>
@@ -2932,26 +2931,24 @@ export function HustleApp() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {notice ? <Banner tone="good">{notice}</Banner> : null}
 
-      {weekend ? (
+      {!inWindow ? (
         <Card>
-          <span className="small muted">It is the weekend. City Hustle is closed for new shifts. Shifts start again on Monday. Friday work carries over.</span>
-        </Card>
-      ) : !inWindow ? (
-        <Card>
-          <span className="small muted">Hustle shifts run from 8:00 a.m. to 10:00 p.m. Come back in the working window.</span>
+          <span className="small muted">Hustle shifts run every day from 8:00 a.m. to 10:00 p.m. Come back in the working window.</span>
         </Card>
       ) : null}
 
       <span className="section-label">Jobs</span>
       {loading && jobs.length === 0 ? <Empty>Loading jobs…</Empty> : null}
       {jobs.map((job) => {
-        const fits = !weekend && inWindow && (nowMinutes + job.minutes) <= 22 * 60;
+        const fits = inWindow && (nowMinutes + job.minutes) <= 22 * 60;
         const licensed = Boolean(job.licensed);
         return (
           <Card key={job.id}>
             <div className="row between">
               <span style={{ fontWeight: 650, fontSize: 13.5 }}>{job.name}</span>
-              <span className={`pill ${licensed ? "accent" : ""}`}>{naira(job.pay)}</span>
+              <span className={`pill ${licensed ? "accent" : ""}`}>
+                {naira(job.pay)} · {naira(job.payPerHour ?? Math.round((job.pay * 60) / job.minutes))}/h
+              </span>
             </div>
             <span className="small muted">{job.detail}</span>
             <div className="row between small">
@@ -2975,18 +2972,16 @@ export function HustleApp() {
             <button
               className="btn btn-sm btn-accent btn-block"
               style={{ marginTop: 8 }}
-              disabled={busy !== null || weekend || !licensed || !fits || (state.character.energy ?? 0) < job.energy}
+              disabled={busy !== null || !licensed || !fits || (state.character.energy ?? 0) < job.energy}
               onClick={() => void run(job.id)}
             >
               {running === job.id
                 ? "Working…"
-                : weekend
-                  ? "Closed on weekends"
-                  : !licensed
-                    ? "Licence required"
-                    : !fits
-                      ? "Does not fit today"
-                      : "Start shift"}
+                : !licensed
+                  ? "Licence required"
+                  : !fits
+                    ? "Does not fit today"
+                    : "Start shift"}
             </button>
             {!licensed ? (
               <Link to="/phone/training" className="btn btn-sm btn-ghost btn-block" style={{ marginTop: 6 }}>

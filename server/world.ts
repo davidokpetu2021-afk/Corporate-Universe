@@ -1552,6 +1552,8 @@ export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
   "bode-close": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "eko-terraces": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "riverside-court": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  // Staff are on site at all hours. Hope Harbour never locks the player out.
+  "hope-harbour-orphanage": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "meridian-grand-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "lagoon-view-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "cedar-court-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },

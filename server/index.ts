@@ -71,7 +71,7 @@ import {
   familyRegisterBirth,
   doHustleShift,
 } from "./domain.ts";
-import { aiEnabled, aiModelInfo } from "./ai.ts";
+import { aiEnabled, aiHealth, aiModelInfo } from "./ai.ts";
 import {
   adminLogin,
   adminLogout,
@@ -145,7 +145,7 @@ const asyncRoute =
 
 const PORT = Number(process.env.PORT ?? 3010);
 
-app.get("/api/health", (_req, res) => res.json({ ok: true }));
+app.get("/api/health", (_req, res) => res.json({ ok: true, ai: aiHealth() }));
 
 // ---- Admin page: double tap the header, set a password, read player summaries.
 function adminClientIp(req: express.Request): string {

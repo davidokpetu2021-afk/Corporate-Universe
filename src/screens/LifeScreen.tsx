@@ -202,6 +202,9 @@ export default function LifeScreen() {
                 <span className="small muted">Court: {shortDate(adoption.adoption.courtAt)}</span>
               ) : null}
               {adoption.adoption.note ? <span className="small muted">{adoption.adoption.note}</span> : null}
+              <Link className="btn btn-sm" to="/world/hope-harbour-orphanage">
+                Open Hope Harbour on the map
+              </Link>
               <div className="col" style={{ gap: 2 }}>
                 {adoption.steps.map((step) => (
                   <div key={step.id} className="row between small">
@@ -229,13 +232,24 @@ export default function LifeScreen() {
                   {shortDate(past.started_at)}
                 </span>
               ))}
-              <button
-                className="btn btn-sm btn-accent"
-                disabled={busy !== null || !adoption.atOrphanage}
-                onClick={() => void startAdoption().then(say)}
-              >
-                {adoption.atOrphanage ? `Start an adoption · ${naira(adoption.totalFees)}` : "Go to Hope Harbour to start"}
-              </button>
+              {adoption.atOrphanage ? (
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => void startAdoption().then(say)}
+                >
+                  Start an adoption · {naira(adoption.totalFees)}
+                </button>
+              ) : (
+                <>
+                  <Link className="btn btn-sm btn-accent" to="/world/hope-harbour-orphanage">
+                    Go to Hope Harbour
+                  </Link>
+                  <span className="small muted">
+                    Hope Harbour is in Railway Quarters, Cullenia district. On the World map, search "Adoption home".
+                  </span>
+                </>
+              )}
               {adoption.past.length > 0 ? (
                 <button className="btn btn-sm" disabled={busy !== null} onClick={() => void clearAdoption().then(say)}>
                   Clear finished case

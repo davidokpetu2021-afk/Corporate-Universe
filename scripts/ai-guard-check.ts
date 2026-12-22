@@ -1,6 +1,6 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
-import { claimsCompletedState, tiePrompt } from "../server/ai.ts";
+import { claimsCompletedState, tiePrompt, vitalsPrompt } from "../server/ai.ts";
 
 const mustBlock = [
   "I have transferred the money to your account.",
@@ -50,4 +50,19 @@ const otherSpousePrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-adaeze", is
 assert.doesNotMatch(otherSpousePrompt, /Kemi/, "another spouse must not get Kemi's rules");
 const spoofedPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", isKemi: false } } as never);
 assert.doesNotMatch(spoofedPrompt, /wife, Kemi/, "the id alone must not unlock Kemi's rules");
+
+// Bars must control complaints. Full bars forbid exhaustion talk; low bars report it.
+const fullBars = vitalsPrompt({
+  channel: "face_to_face",
+  player: { vitals: { energy: 95, food: 90, water: 88 } },
+} as never);
+assert.match(fullBars, /Do not call the player tired, exhausted/, "full bars forbid exhaustion complaints");
+assert.match(fullBars, /full of energy, well fed and hydrated/, "full bars read as rested and fed");
+assert.match(fullBars, /override old notes, memories/, "live bars override old memories");
+const lowBars = vitalsPrompt({
+  channel: "face_to_face",
+  player: { vitals: { energy: 10, food: 15, water: 90 } },
+} as never);
+assert.match(lowBars, /exhausted, very hungry and hydrated/, "low bars are reported");
+assert.match(kemiPrompt, /do not repeat the same complaint/i, "Kemi must not repeat one complaint");
 console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only.`);

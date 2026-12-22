@@ -57,11 +57,13 @@ async function checkWeekend(): Promise<void> {
   const saturday = String(getState(playerId).save.now);
   assert.equal(new Date(saturday).getUTCDay(), 6, "Saturday setup");
 
-  assert.throws(
-    () => doHustleShift(playerId, "flyer"),
-    /No new work on weekends/,
-    "City Hustle shifts are blocked on weekends",
-  );
+  const { LOCATIONS, locationOpenAt } = await import("../server/world.ts");
+  const hope = LOCATIONS.find((l) => l.id === "hope-harbour-orphanage");
+  assert.ok(hope && hope.communityId === "railway-quarters", "Hope Harbour is on the world map");
+  assert.equal(locationOpenAt("hope-harbour-orphanage", saturday), true, "Hope Harbour is open on weekends");
+
+  const saturdayShift = doHustleShift(playerId, "flyer");
+  assert.match(saturdayShift.message, /shift done/, "City Hustle shifts work on weekends");
   assert.throws(
     () => applyToVacancy(playerId, "vac-1"),
     /No new job applications on weekends/,
@@ -92,7 +94,7 @@ async function checkWeekend(): Promise<void> {
   const review = requestPerformanceReview(playerId);
   assert.match(review.message, /Reviews run on weekdays/, "manual reviews wait for Monday");
 
-  console.log("Weekend rules check passed: shifts, applications, interviews, offers and reviews wait for Monday.");
+  console.log("Weekend rules check passed: City Hustle works every day; applications, interviews, offers and reviews wait for Monday.");
 }
 
 if (mode === "run") {

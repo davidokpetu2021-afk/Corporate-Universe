@@ -1699,7 +1699,7 @@ export const HUSTLE_JOBS: HustleJobDef[] = [
   {
     id: "delivery",
     name: "Delivery rider",
-    pay: 17000,
+    pay: 18000,
     minutes: 120,
     energy: 18,
     food: 10,
@@ -1731,7 +1731,7 @@ export const HUSTLE_JOBS: HustleJobDef[] = [
   {
     id: "security",
     name: "Security guard",
-    pay: 23000,
+    pay: 26000,
     minutes: 240,
     energy: 12,
     food: 8,
@@ -1926,6 +1926,7 @@ export function hustleOverview(playerId: string) {
         id: job.id,
         name: job.name,
         pay: job.pay,
+        payPerHour: Math.round(job.pay / (job.minutes / 60)),
         minutes: job.minutes,
         energy: job.energy,
         food: job.food,
@@ -7125,20 +7126,9 @@ export function dialogueContext(
     playerId,
     npc.id as string,
   );
-  // Kemi is the spouse: she notices late nights and absence, and is not always
-  // warm about them.
-  if (npcKey(npc) === "npc-kemi") {
-    const hour = new Date(now).getUTCHours();
-    const homeLoc = homeLocationFor(playerId);
-    const playerLoc = character.location_id;
-    if (hour >= 22 || hour <= 4) {
-      if (playerLoc !== homeLoc) {
-        memories.unshift({ summary: "It is late at night and the player is still not home. This is not the first time." });
-      } else {
-        memories.unshift({ summary: "The player came home late. Kemi is tired of waiting up." });
-      }
-    }
-  }
+  // Kemi reads the live moment, bars and records from the prompt below.
+  // Do not inject fixed late-night complaint memories: talk must match the
+  // real bars and the present place.
   const company = npc.company_id ? one("SELECT name FROM companies WHERE id = ?", npc.company_id) : undefined;
 
   // Every NPC gets their own current status, about text and present state.
@@ -7395,6 +7385,14 @@ const LATE_LINES = [
   "Network dropped. What did you need?",
 ];
 
+// In person there is no phone and no network. Apologize for the pause, not the signal.
+const LATE_LINES_IN_PERSON = [
+  "Sorry, I was held up for a moment. What did you need?",
+  "I was called away briefly. Go on.",
+  "Sorry, I did not catch that at first. What did you say?",
+  "My mind was elsewhere for a moment. What did you need?",
+];
+
 /**
  * Try every unanswered message again. The server calls this on a timer. When
  * the AI answers, the reply carries an apology for the wait now and then.
@@ -7453,7 +7451,8 @@ export async function retryPendingReplies(): Promise<number> {
       if (!result) continue;
       const waitedMinutes = Math.max(0, Math.round((Date.parse(now) - Date.parse(String(first.created_at))) / 60_000));
       const apology = unitSeed(`${npcId}-${String(first.created_at)}`) > 0.5;
-      const prefix = apology ? `${LATE_LINES[Math.floor(unitSeed(String(first.created_at) + npcId) * LATE_LINES.length)]} ` : "";
+      const lateLines = channel === "face_to_face" ? LATE_LINES_IN_PERSON : LATE_LINES;
+      const prefix = apology ? `${lateLines[Math.floor(unitSeed(String(first.created_at) + npcId) * lateLines.length)]} ` : "";
       run(
         `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
         randomUUID(),
@@ -7623,43 +7622,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     now,
   );
 
-  // Hard-coded: Kemi ends late conversations after a few messages.
-  const hourNow = new Date(now).getUTCHours();
-  const isLate = hourNow >= 22 || hourNow <= 4;
-  if (npcKey(npc) === "npc-kemi" && isLate) {
-    const threadCount = many(
-      "SELECT id FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ?",
-      playerId,
-      npcId,
-      channelKey,
-    ).length;
-    if (threadCount >= 6) {
-      const closingLines = ["It is late. We will talk tomorrow.", "I need to sleep now. Good night.", "Let us stop here for tonight."];
-      const line = closingLines[Math.floor(Math.random() * closingLines.length)];
-      run(
-        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
-        randomUUID(),
-        playerId,
-        npcId,
-        line,
-        now,
-        JSON.stringify({ provider: "scripted", kind: "closing", fallback: true }),
-        channelKey,
-        now,
-      );
-      return {
-        reply: line,
-        replyAt: now,
-        waiting: false,
-        availability: "asleep soon",
-        now,
-        fallback: true,
-        proposedAction: null,
-        state: getState(playerId),
-      };
-    }
-  }
-
+  // The late-night close is part of Kemi's AI prompt, not a fixed script.
   const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
 
   // Ask the AI. If it is off or busy the message stays unanswered. A background
@@ -8765,9 +8728,7 @@ export function doHustleShift(playerId: string, jobRaw: unknown): { message: str
   }
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
   const now = String(save.now);
-  if (isWeekendIso(now)) {
-    throw new GameError("No new work on weekends. City Hustle shifts start again on Monday. You can still finish work carried over from Friday.");
-  }
+  // City Hustle is not office work. Shifts run every day of the week.
   const startMinutes = new Date(now).getUTCHours() * 60 + new Date(now).getUTCMinutes();
   const endMinutes = startMinutes + job.minutes;
   if (startMinutes < 8 * 60 || endMinutes > 22 * 60) {

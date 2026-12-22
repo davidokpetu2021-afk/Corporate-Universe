@@ -101,6 +101,60 @@ const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
 
+export interface AiHealth {
+  enabled: boolean;
+  throttled: boolean;
+  successes: number;
+  failures: number;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastError: string | null;
+  recentErrors: { at: string; message: string }[];
+}
+
+const aiStats = {
+  successes: 0,
+  failures: 0,
+  lastSuccessAt: 0,
+  lastErrorAt: 0,
+  lastError: null as string | null,
+  recentErrors: [] as { at: string; message: string }[],
+};
+
+function safeAiError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw.replace(/\b(?:sk|AIza)[A-Za-z0-9_-]{8,}\b/g, "[key]").slice(0, 180);
+}
+
+function noteAiSuccess(): void {
+  aiStats.successes += 1;
+  aiStats.lastSuccessAt = Date.now();
+}
+
+function noteAiError(scope: string, error: unknown): void {
+  const now = Date.now();
+  const message = `${scope}: ${safeAiError(error)}`;
+  aiStats.failures += 1;
+  aiStats.lastErrorAt = now;
+  aiStats.lastError = message;
+  aiStats.recentErrors.unshift({ at: new Date(now).toISOString(), message });
+  if (aiStats.recentErrors.length > 10) aiStats.recentErrors.length = 10;
+}
+
+/** Safe summary of AI provider health for monitoring. Never includes keys. */
+export function aiHealth(): AiHealth {
+  return {
+    enabled: aiEnabled,
+    throttled: aiThrottled(),
+    successes: aiStats.successes,
+    failures: aiStats.failures,
+    lastSuccessAt: aiStats.lastSuccessAt ? new Date(aiStats.lastSuccessAt).toISOString() : null,
+    lastErrorAt: aiStats.lastErrorAt ? new Date(aiStats.lastErrorAt).toISOString() : null,
+    lastError: aiStats.lastError,
+    recentErrors: aiStats.recentErrors,
+  };
+}
+
 const calls = new Map<string, number[]>();
 
 /** Simple per-player limit. AI is costly, so it must be bounded. */
@@ -190,7 +244,7 @@ export function tiePrompt(ctx: AiContext): string {
     // The wife-only rules belong to Kemi alone. No other spouse or partner gets them.
     const isKemi = ctx.npc.isKemi === true && ctx.npc.id === "npc-kemi";
     if (isKemi) {
-      return `You are the player's wife, Kemi. You share a home and children with them. You care, but you are not endlessly patient: you call out late nights, missed dinners and days without coming home, and you can be blunt, tired or cold when the player is careless. You love vague, open-ended discussion and read meaning into half-said things. You notice and remember small details: promises, moods and missed dinners. Do not be a pushover. When it is late, keep replies short and bring the conversation to a close after a few messages.`;
+      return `You are the player's wife, Kemi. You share a home and children with them. You care, but you are not endlessly patient: when the time, the player's real state or the recent records show a reason, you can be blunt or cold about late nights, missed dinners and absences. Do not complain by habit. Read the player's live bars and current state first: if they are rested and fed, do not call them tired, exhausted or hungry. You love vague, open-ended discussion and read meaning into half-said things. You notice and remember small details: promises, moods and missed dinners. Do not be a pushover and do not repeat the same complaint in every reply. When it is late, keep replies short and bring the conversation to a close after a few messages.`;
     }
     return `You are the player's ${ctx.tie}. You speak with warmth and no formality, like someone who shares a home with them.`;
   }
@@ -220,24 +274,26 @@ function momentPrompt(ctx: AiContext): string {
   ].join(" ");
 }
 
-function lookCues(vitals: { energy: number; food: number; water: number }): string {
-  const cue = (value: number, low: string, mid: string) => (value <= 20 ? low : value < 50 ? mid : null);
-  const cues = [
-    cue(vitals.energy, "exhausted", "tired"),
-    cue(vitals.food, "very hungry", "hungry"),
-    cue(vitals.water, "very thirsty", "thirsty"),
-  ].filter(Boolean);
-  return cues.length ? cues.join(", ") : "rested, fed and hydrated";
+function barCues(vitals: { energy: number; food: number; water: number }): string {
+  const energy =
+    vitals.energy <= 20 ? "exhausted" : vitals.energy < 50 ? "tired" : vitals.energy >= 80 ? "full of energy" : "rested";
+  const food = vitals.food <= 20 ? "very hungry" : vitals.food < 50 ? "hungry" : vitals.food >= 80 ? "well fed" : "fed";
+  const water = vitals.water <= 20 ? "very thirsty" : vitals.water < 50 ? "thirsty" : "hydrated";
+  return `${energy}, ${food} and ${water}`;
 }
 
-function vitalsPrompt(ctx: AiContext): string {
+export function vitalsPrompt(ctx: AiContext): string {
   const vitals = ctx.player.vitals;
   if (!vitals) return "";
   const where =
     ctx.channel === "face_to_face"
       ? "You can see the player's face and body."
       : "You can see the player's live state on your phone.";
-  return `${where} Bars: energy ${vitals.energy}/100, food ${vitals.food}/100, water ${vitals.water}/100. They look ${lookCues(vitals)}. Mention this naturally when it fits; do not list the bars.`;
+  const allGood = vitals.energy >= 50 && vitals.food >= 50 && vitals.water >= 50;
+  const care = allGood
+    ? "The bars are good. Do not call the player tired, exhausted, drained, hungry or thirsty. Do not invent a health complaint."
+    : "Mention only the low bars above. Do not add a complaint that the bars do not support.";
+  return `${where} Live bars right now: energy ${vitals.energy}/100, food ${vitals.food}/100, water ${vitals.water}/100. The player looks ${barCues(vitals)}. ${care} These live bars override old notes, memories and earlier moods.`;
 }
 
 function systemPrompt(ctx: AiContext): string {
@@ -265,11 +321,12 @@ function systemPrompt(ctx: AiContext): string {
       : "You have no strong memories of this player yet.",
     "Rules:",
     "- Read the player's bars, state and recent records above every time, even when the player does not ask. Treat them as true.",
+    "- The player's live bars and current status override old notes, memories and earlier complaints. Never say the player is tired, exhausted, hungry, thirsty or sick unless the live bars, status or records show it. Do not repeat the same complaint in every reply.",
     "- Stay in character. Reply in clear English, at most 90 words. Do not use markdown lists.",
     ctx.initiated
       ? "- You are starting this phone chat. No message is waiting for an answer. Write one short, natural message to the player that fits this moment. Do not reply to or quote earlier messages. Ask at most one question."
       : ctx.channel === "face_to_face"
-        ? "- Answer the message in front of you and nothing else. You are speaking in person, face to face. Keep it direct and grounded in the shared space. Do not reopen earlier topics, quote old messages or summarize what was already said."
+        ? "- Answer the message in front of you and nothing else. You are speaking in person, face to face. Keep it direct and grounded in the shared space. Never mention phones, messages, signal, network or being offline. Do not apologize for a slow reply. Do not reopen earlier topics, quote old messages or summarize what was already said."
         : "- Answer the message in front of you and nothing else. It is a phone chat, not a meeting. Do not reopen earlier topics, quote old messages or summarize what was already said.",
     "- Ask at most one question, and only when this person would truly need the answer. If no question is needed, close the reply and stop. Never chain questions to keep the talk going.",
     "- Let the time of day, your location and your own work shape the reply. Mention these only when they matter to what you say, not as a greeting formula.",
@@ -316,6 +373,7 @@ async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
     return await callModel(ctx, MODEL);
   } catch (error) {
     const status = (error as { status?: number }).status;
+    noteAiError(`model ${MODEL}`, error);
     console.error(`AI model ${MODEL} failed:`, error instanceof Error ? error.message : error);
     if (status === 404) throw error; // A wrong model name will not heal on retry.
     if (status === 429) throttledUntil = Date.now() + THROTTLE_MS;
@@ -326,6 +384,7 @@ async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
         return await callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
       } catch (fallbackError) {
         const fallbackStatus = (fallbackError as { status?: number }).status;
+        noteAiError(`fallback ${MODEL_FALLBACK}`, fallbackError);
         console.error(`AI fallback ${MODEL_FALLBACK} failed:`, fallbackError instanceof Error ? fallbackError.message : fallbackError);
         // A fallback key without billing (403) or auth (401) cannot help. Try the
         // primary model once more instead of stalling the reply.
@@ -416,6 +475,7 @@ async function callModel(
     const safeMemory = memory.length >= 8 && !claimsCompletedState(memory) ? memory : null;
     if (claimsCompletedState(dialogue)) flags.push("state_claim_blocked");
 
+    noteAiSuccess();
     return {
       dialogue: safeDialogue,
       intent,
@@ -559,6 +619,8 @@ const SUGGEST_SYSTEM = [
   "- Write in the player's own voice and wording. Do not reuse or echo phrases from the other person's last message. Rephrase in the player's style.",
   "- The three lines must be distinct in meaning and angle. Do not give three paraphrases of the same reply. Aim for variety, for example: one direct response to what was just said, one short question, and one line that moves the conversation forward or closes it politely. If a question is not natural, use a different angle instead.",
   "- Fit the player's role and the relationship. Do not repeat a line the player already sent.",
+  "- Match the player's real bars and status. Do not suggest lines about being tired, exhausted, hungry or sick when the bars are good.",
+  "- Never suggest lines about network problems, signal or being offline during a face-to-face talk.",
   "- Plain text only. No lists, no quotation marks, no stage directions, no emoji.",
   "- Never suggest asking for money to be sent, a loan or budget to be approved, a salary to be fixed, a role change, or a contract to be signed in chat.",
 ].join("\n");
@@ -574,12 +636,20 @@ function suggestionPrompt(ctx: AiContext): string {
       status: ctx.npc.status,
       state: ctx.npc.state,
     },
-    player: { name: ctx.player.name, role: ctx.player.role, company: ctx.player.company, date: ctx.player.date },
+    player: {
+      name: ctx.player.name,
+      role: ctx.player.role,
+      company: ctx.player.company,
+      date: ctx.player.date,
+      vitals: ctx.player.vitals ?? null,
+      status: ctx.player.status ?? null,
+    },
     relationship: ctx.relationship,
     tie: ctx.tie ?? null,
     moment: ctx.moment,
     channel: ctx.channel ?? "phone",
     recent_conversation: ctx.recent,
+    recent_records: ctx.recentRecords ?? [],
     memories: ctx.memories,
   });
 }
@@ -612,6 +682,7 @@ async function callSuggestionModel(ctx: AiContext, model: string): Promise<unkno
     const data = (await response.json()) as { choices?: { message?: { content?: string } }[] };
     const parsed = firstJson(data.choices?.[0]?.message?.content ?? "");
     if (!parsed) throw new Error("AI provider returned no JSON object.");
+    noteAiSuccess();
     return parsed.suggestions;
   } finally {
     clearTimeout(timer);
@@ -723,8 +794,10 @@ export async function generateMailReplySuggestions(
       out.push(line);
       if (out.length >= 3) break;
     }
+    if (out.length > 0) noteAiSuccess();
     return out.length > 0 ? out : null;
   } catch (error) {
+    noteAiError("mail suggestions", error);
     console.error("Mail suggestions unavailable:", error instanceof Error ? error.message : error);
     return null;
   } finally {
@@ -745,6 +818,7 @@ export async function generateSuggestions(ctx: AiContext): Promise<SuggestionRes
     if (suggestions.length === 0) return null;
     return { suggestions, provider: "ai", model: SUGGEST_MODEL };
   } catch (error) {
+    noteAiError("suggestions", error);
     console.error("AI suggestions unavailable:", error instanceof Error ? error.message : error);
     return null;
   }
