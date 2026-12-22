@@ -6,6 +6,15 @@ import { LineIcon } from "./Icons";
 const DESIGN_WIDTH = 390;
 const DESIGN_HEIGHT = 844;
 
+function initialScale() {
+  if (typeof window === "undefined") return 1;
+  const next = Math.min(
+    window.innerWidth / DESIGN_WIDTH,
+    (window.innerHeight - 120) / DESIGN_HEIGHT,
+  );
+  return Math.max(0.2, Math.min(1.2, next));
+}
+
 export function PhoneFrame({
   children,
   onBack,
@@ -16,8 +25,7 @@ export function PhoneFrame({
   className?: string;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
-  const [measured, setMeasured] = useState(false);
+  const [scale, setScale] = useState(initialScale);
 
   useLayoutEffect(() => {
     const stage = stageRef.current;
@@ -28,37 +36,18 @@ export function PhoneFrame({
       if (!width || !height) return;
       const next = Math.min(width / DESIGN_WIDTH, height / DESIGN_HEIGHT);
       setScale(Math.max(0.2, Math.min(1.2, next)));
-      setMeasured(true);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(stage);
-    window.addEventListener("resize", measure);
-    window.addEventListener("orientationchange", measure);
-    // If the stage has no size yet, measure once more on the next frame.
-    // Keep the frame hidden until a real size is known so it never flashes
-    // at the wrong scale.
-    const raf = requestAnimationFrame(() => {
-      if (!stageRef.current) return;
-      if (stageRef.current.clientWidth === 0 || stageRef.current.clientHeight === 0) {
-        const next = Math.min(window.innerWidth / DESIGN_WIDTH, window.innerHeight / DESIGN_HEIGHT) * 0.9;
-        setScale(Math.max(0.2, Math.min(1.2, next)));
-      }
-      setMeasured(true);
-    });
-    return () => {
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-      window.removeEventListener("resize", measure);
-      window.removeEventListener("orientationchange", measure);
-    };
+    return () => observer.disconnect();
   }, []);
 
   return (
     <div className="phone-stage" ref={stageRef}>
       <div
         className="phone-scaler"
-        style={{ width: DESIGN_WIDTH * scale, height: DESIGN_HEIGHT * scale, visibility: measured ? "visible" : "hidden" }}
+        style={{ width: DESIGN_WIDTH * scale, height: DESIGN_HEIGHT * scale }}
       >
         <div
           className={`phone-frame ${className}`.trim()}
