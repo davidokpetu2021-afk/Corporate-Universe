@@ -45,7 +45,14 @@ The app uses one machine, one volume and SQLite. Do not scale this app to more t
    `GOOGLE_API_KEY`; the server then uses Google's OpenAI-compatible endpoint with model
    `gemini-3.5-flash-lite` unless you set `AI_MODEL`.
 
-   Optional: `AI_BASE_URL` for an OpenAI-compatible provider, and `AI_MAX_MESSAGES_PER_HOUR` (default 120).
+   Optional: `AI_BASE_URL` for an OpenAI-compatible provider, and `AI_MAX_MESSAGES_PER_HOUR` (default 60).
+
+   Fallback settings: `AI_FALLBACK_MODELS` (comma-separated list, tried in order),
+   `AI_FALLBACK_MODEL` (one model), `AI_FALLBACK_BASE_URL` and `AI_FALLBACK_API_KEY`.
+   On Gemini the server uses `gemini-3.5-flash-lite,gemini-3-flash-preview` as fallbacks
+   when the primary model is another Gemini model. A fallback key must have billing
+   enabled. A key that returns 401 or 403 is skipped for 10 minutes; the fallback
+   models then use the primary key.
 
    Check a live reply from a machine that has the key:
 

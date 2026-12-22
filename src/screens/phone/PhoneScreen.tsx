@@ -107,12 +107,10 @@ export default function PhoneScreen() {
     body.scrollLeft = 0;
   }, [appId, npcId, applicationId]);
 
-  // The only phone button is Back. It returns to the previous screen, or to
-  // the phone home screen when the app was opened from a direct link.
+  // The phone Back button controls only the phone. It always returns to the
+  // phone home screen instead of leaving the phone for another app page.
   const goBack = () => {
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) navigate(-1);
-    else navigate("/phone");
+    navigate("/phone");
   };
 
   useEffect(() => {

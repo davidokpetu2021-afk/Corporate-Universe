@@ -1,6 +1,6 @@
-// Player choice: save red and green feedback bars as notices.
+// Player choice: save page notices as notifications.
 const KEY = "cuniverse.noticeBars";
-// Player choice: bar notices also pop up on screen.
+// Player choice: notice pop-ups also show on screen.
 const POPUP_KEY = "cuniverse.noticePopups";
 
 /** Bars become notices by default. */

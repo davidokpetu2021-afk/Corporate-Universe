@@ -66,9 +66,9 @@ export default function NotificationsScreen() {
       <Card>
         <div className="row between" style={{ gap: 12 }}>
           <div className="col">
-            <span style={{ fontWeight: 650 }}>Save feedback bars</span>
+            <span style={{ fontWeight: 650 }}>Save page notices</span>
             <span className="small muted">
-              Red and green feedback bars come as notifications: an unread row here and a pop-up in the normal notification frame. They never go to Corporate Mail.
+              Page notices come as notifications: an unread row here and a pop-up in the normal notification frame. They never go to Corporate Mail.
             </span>
           </div>
           <button
@@ -85,9 +85,9 @@ export default function NotificationsScreen() {
       <Card>
         <div className="row between" style={{ gap: 12 }}>
           <div className="col">
-            <span style={{ fontWeight: 650 }}>Bar notice pop-ups</span>
+            <span style={{ fontWeight: 650 }}>Notice pop-ups</span>
             <span className="small muted">
-              Red and green feedback bars pop up on screen. When this is off, they stay in the bell list and on this page.
+              Page notices pop up on screen. When this is off, they stay in the bell list and on this page.
             </span>
           </div>
           <button
@@ -136,7 +136,7 @@ export default function NotificationsScreen() {
                     Mark read
                   </button>
                 ) : (
-                  <span className="pill good">read</span>
+                  <span className="pill">read</span>
                 )}
                 {n.action ? (
                   <button className="btn btn-sm btn-accent" onClick={() => openSource(n.id, n.action)}>

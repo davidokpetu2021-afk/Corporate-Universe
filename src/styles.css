@@ -613,18 +613,22 @@ p {
   font-size: 13px;
   border: 1px solid var(--line);
   background: var(--surface-2);
+  border-left: 3px solid var(--accent-2);
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text);
 }
 
-.banner.bad {
-  border-color: rgba(235, 87, 87, 0.4);
-  background: rgba(235, 87, 87, 0.08);
-  color: #ffb4b4;
+.banner-icon {
+  flex: none;
+  color: var(--accent-2);
+  margin-top: 1px;
 }
 
-.banner.good {
-  border-color: rgba(111, 207, 151, 0.35);
-  background: rgba(111, 207, 151, 0.08);
-  color: #b9f0cd;
+.banner-text {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 /* ---------- bottom nav ---------- */
@@ -849,8 +853,8 @@ p {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 8px 4px;
+  justify-content: flex-end;
+  padding: 8px 12px 8px 4px;
   border: none;
   background: transparent;
   flex-shrink: 0;
@@ -2751,21 +2755,25 @@ a:focus-visible,
 .banner {
   background: var(--surface-2);
   border: 1px solid var(--line);
+  border-left: 3px solid var(--accent-2);
   border-radius: var(--radius-sm);
   padding: 12px 14px;
   font-size: 13.5px;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text);
 }
 
-.banner.bad {
-  border-color: rgba(216, 107, 107, 0.45);
-  background: rgba(216, 107, 107, 0.1);
-  color: #f0b0b0;
+.banner-icon {
+  flex: none;
+  color: var(--accent-2);
+  margin-top: 1px;
 }
 
-.banner.good {
-  border-color: rgba(32, 164, 119, 0.45);
-  background: rgba(32, 164, 119, 0.1);
-  color: #a9e2cc;
+.banner-text {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .bar-track {
@@ -4459,4 +4467,89 @@ html {
   background: rgba(32, 164, 119, 0.18);
   border-color: rgba(32, 164, 119, 0.6);
   color: #a9e2cc;
+}
+
+/* Final: neutral notification bars and balanced app screens */
+.banner.bad,
+.banner.good {
+  border-color: var(--line);
+  border-left-color: var(--accent-2);
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.phone-body {
+  padding-bottom: 12px;
+}
+
+.phone-body > .col {
+  gap: 12px;
+}
+
+.page > * {
+  min-width: 0;
+}
+
+/* Trading app dynamics */
+.sparkline {
+  width: 100%;
+  height: 34px;
+  color: var(--accent-2);
+  margin-top: 6px;
+}
+
+.mix-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-3);
+}
+
+.mix-bar > div {
+  height: 100%;
+}
+
+.legend-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-block;
+}
+
+.trade-stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.trade-stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.trade-stat-label {
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.trade-stat-value {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text);
 }

@@ -3138,14 +3138,14 @@ export function buyMatchTicket(playerId: string, fixtureId: unknown) {
 }
 
 const MARKET_ASSETS = [
-  { ticker: "MER", name: "Meridian Capital", base: 420 },
-  { ticker: "HAL", name: "Halcyon Energy", base: 860 },
-  { ticker: "ORB", name: "Orbit Systems", base: 1240 },
-  { ticker: "ADN", name: "Adunni Foods", base: 310 },
-  { ticker: "VLT", name: "Vault Logistics", base: 540 },
-  { ticker: "KOT", name: "Kota Retail", base: 190 },
-  { ticker: "ZEN", name: "Zenith Cement", base: 720 },
-  { ticker: "LEK", name: "Lekota Index", base: 500 },
+  { ticker: "MER", name: "Meridian Capital", base: 420, sector: "Banking", hq: "Civic Quarter", employees: 1850, dividend: 3.6, shares: 42, ownership: [{ label: "Retail", pct: 34 }, { label: "Funds", pct: 38 }, { label: "Pension", pct: 18 }, { label: "Foreign", pct: 10 }] },
+  { ticker: "HAL", name: "Halcyon Energy", base: 860, sector: "Energy", hq: "Industrial Estate", employees: 4200, dividend: 4.1, shares: 31, ownership: [{ label: "Retail", pct: 22 }, { label: "Funds", pct: 46 }, { label: "Pension", pct: 24 }, { label: "Foreign", pct: 8 }] },
+  { ticker: "ORB", name: "Orbit Systems", base: 1240, sector: "Technology", hq: "Innovation Hub", employees: 980, dividend: 0.8, shares: 18, ownership: [{ label: "Retail", pct: 41 }, { label: "Funds", pct: 33 }, { label: "Pension", pct: 12 }, { label: "Foreign", pct: 14 }] },
+  { ticker: "ADN", name: "Adunni Foods", base: 310, sector: "Consumer", hq: "Market District", employees: 2600, dividend: 2.9, shares: 55, ownership: [{ label: "Retail", pct: 48 }, { label: "Funds", pct: 27 }, { label: "Pension", pct: 19 }, { label: "Foreign", pct: 6 }] },
+  { ticker: "VLT", name: "Vault Logistics", base: 540, sector: "Logistics", hq: "Industrial Estate", employees: 3100, dividend: 2.2, shares: 27, ownership: [{ label: "Retail", pct: 29 }, { label: "Funds", pct: 41 }, { label: "Pension", pct: 22 }, { label: "Foreign", pct: 8 }] },
+  { ticker: "KOT", name: "Kota Retail", base: 190, sector: "Retail", hq: "Old Town", employees: 1450, dividend: 1.7, shares: 63, ownership: [{ label: "Retail", pct: 52 }, { label: "Funds", pct: 24 }, { label: "Pension", pct: 16 }, { label: "Foreign", pct: 8 }] },
+  { ticker: "ZEN", name: "Zenith Cement", base: 720, sector: "Materials", hq: "Industrial Estate", employees: 5100, dividend: 3.3, shares: 36, ownership: [{ label: "Retail", pct: 19 }, { label: "Funds", pct: 49 }, { label: "Pension", pct: 25 }, { label: "Foreign", pct: 7 }] },
+  { ticker: "LEK", name: "Lekota Index", base: 500, sector: "Index", hq: "Citywide", employees: 0, dividend: 2.1, shares: 100, ownership: [{ label: "Retail", pct: 28 }, { label: "Funds", pct: 44 }, { label: "Pension", pct: 20 }, { label: "Foreign", pct: 8 }] },
 ];
 
 function priceOn(ticker: string, base: number, day: number): number {
@@ -3160,12 +3160,31 @@ export function marketPrices(now: string) {
     const price = priceOn(a.ticker, a.base, day);
     const previous = priceOn(a.ticker, a.base, day - 1);
     const change = price - previous;
+    const history = Array.from({ length: 7 }, (_, i) => priceOn(a.ticker, a.base, day - 6 + i));
+    const rangeSeed = hashSeed(`${a.ticker}-${day}-range`);
+    const spread = Math.max(1, Math.round(price * 0.015));
+    const dayHigh = price + (rangeSeed % spread);
+    const dayLow = price - ((rangeSeed >> 4) % spread);
+    const volumeSeed = hashSeed(`${a.ticker}-volume-${day}`);
+    const volume = 120_000 + (volumeSeed % 980_000);
     return {
       ticker: a.ticker,
       name: a.name,
       price,
       change,
       changePct: previous ? Math.round((change / previous) * 1000) / 10 : 0,
+      sector: a.sector,
+      hq: a.hq,
+      employees: a.employees,
+      dividendYield: a.dividend,
+      marketCap: price * a.shares * 1_000_000,
+      volume,
+      turnover: price * volume,
+      prevClose: previous,
+      dayHigh,
+      dayLow,
+      history,
+      ownership: a.ownership,
     };
   });
 }

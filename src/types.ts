@@ -422,6 +422,18 @@ export interface MarketQuote {
   price: number;
   change: number;
   changePct: number;
+  sector: string;
+  hq: string;
+  employees: number;
+  dividendYield: number;
+  marketCap: number;
+  volume: number;
+  turnover: number;
+  prevClose: number;
+  dayHigh: number;
+  dayLow: number;
+  history: number[];
+  ownership: { label: string; pct: number }[];
 }
 
 export interface Holding {

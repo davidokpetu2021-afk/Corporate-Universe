@@ -91,12 +91,21 @@ const MODEL = process.env.AI_MODEL?.trim() || (IS_GEMINI ? "gemini-3.5-flash-lit
 const FALLBACK_KEY_NAMES = ["AI_FALLBACK_API_KEY", "AI_FALLBACK_API_key", "AI_FALLBACK_APIKey", "Fallback_API_key", "Fallback_API_KEY"];
 const FALLBACK_KEY_NAME = FALLBACK_KEY_NAMES.find((name) => (process.env[name] ?? "").trim().length > 0) ?? null;
 const FALLBACK_KEY_RAW = FALLBACK_KEY_NAME ? (process.env[FALLBACK_KEY_NAME] ?? "").trim() : "";
-// A backup key may be configured even when no separate fallback model is named.
-// In that case reuse the primary model name so the backup key gets a chance.
-const FALLBACK_MODEL =
-  process.env.AI_FALLBACK_MODEL?.trim() || (FALLBACK_KEY_RAW && FALLBACK_KEY_RAW !== API_KEY ? MODEL : null);
 const FALLBACK_BASE_URL = (process.env.AI_FALLBACK_BASE_URL?.trim() || BASE_URL).replace(/\/+$/, "");
 const FALLBACK_KEY = FALLBACK_KEY_RAW || API_KEY;
+const GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview"];
+// Fallbacks are tried in order. Set AI_FALLBACK_MODELS to a comma-separated list,
+// or AI_FALLBACK_MODEL for one model. On Gemini, use the two backup models when
+// the primary is another model. A backup key alone reuses the primary model.
+const FALLBACK_MODELS: string[] = (() => {
+  const listed = process.env.AI_FALLBACK_MODELS?.trim();
+  if (listed) return listed.split(",").map((name) => name.trim()).filter(Boolean);
+  const single = process.env.AI_FALLBACK_MODEL?.trim();
+  if (single) return [single];
+  if (IS_GEMINI) return GEMINI_FALLBACK_MODELS.filter((name) => name !== MODEL);
+  return FALLBACK_KEY_RAW && FALLBACK_KEY_RAW !== API_KEY ? [MODEL] : [];
+})();
+const FALLBACK_MODEL = FALLBACK_MODELS[0] ?? null;
 const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
@@ -351,16 +360,31 @@ interface ProviderOutput {
   model: string;
 }
 
-// A model can be busy (503) or out of quota (429) in the served region. Retry the
-// same model once after a pause. An optional second model comes from the env.
+interface ModelTarget {
+  role: "primary" | "fallback";
+  model: string;
+  baseUrl: string;
+  apiKey: string;
+}
+
+// A model can be busy (503) or out of quota (429) in the served region. Try a
+// second model or key before giving up. A 429 cools only the model that failed,
+// so the fallback can still answer while the primary waits to recover.
 const MODEL_FALLBACK = FALLBACK_MODEL;
 const MODEL_FALLBACK_BASE = FALLBACK_BASE_URL;
 const MODEL_FALLBACK_KEY = FALLBACK_KEY;
 
-// When the provider says "too many requests", other calls should back off for a
-// while instead of burning the remaining quota.
+// Pause new calls only when every provider attempt says "too many requests".
+// The pending reply sweep tries again after this short pause.
 let throttledUntil = 0;
-const THROTTLE_MS = 2 * 60_000;
+const THROTTLE_MS = 20_000;
+// A primary 429 rests only the primary. The fallback still serves replies.
+let primaryCoolingUntil = 0;
+const PRIMARY_COOLDOWN_MS = 60_000;
+// A fallback key that returns 401 or 403 cannot help. Stop using it for a while
+// and try the fallback model with the primary key instead.
+let fallbackKeyBadUntil = 0;
+const FALLBACK_KEY_BAD_MS = 10 * 60_000;
 
 export function aiThrottled(): boolean {
   return Date.now() < throttledUntil;
@@ -368,35 +392,53 @@ export function aiThrottled(): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function fallbackTargets(): ModelTarget[] {
+  const separateKey = FALLBACK_KEY_RAW.length > 0 && FALLBACK_KEY_RAW !== API_KEY;
+  const useSeparateKey = separateKey && Date.now() >= fallbackKeyBadUntil;
+  const apiKey = useSeparateKey ? MODEL_FALLBACK_KEY : API_KEY;
+  return FALLBACK_MODELS.filter(
+    (model) => !(model === MODEL && apiKey === API_KEY && MODEL_FALLBACK_BASE === BASE_URL),
+  ).map((model) => ({ role: "fallback", model, baseUrl: MODEL_FALLBACK_BASE, apiKey }));
+}
+
 async function callProvider(ctx: AiContext): Promise<ProviderOutput> {
-  try {
-    return await callModel(ctx, MODEL);
-  } catch (error) {
-    const status = (error as { status?: number }).status;
-    noteAiError(`model ${MODEL}`, error);
-    console.error(`AI model ${MODEL} failed:`, error instanceof Error ? error.message : error);
-    if (status === 404) throw error; // A wrong model name will not heal on retry.
-    if (status === 429) throttledUntil = Date.now() + THROTTLE_MS;
-    await sleep(status === 429 ? 1500 : 500);
-    if (MODEL_FALLBACK && (MODEL_FALLBACK !== MODEL || MODEL_FALLBACK_KEY !== API_KEY)) {
-      console.error(`AI retrying with ${MODEL_FALLBACK} at ${MODEL_FALLBACK_BASE}`);
-      try {
-        return await callModel(ctx, MODEL_FALLBACK, MODEL_FALLBACK_BASE, MODEL_FALLBACK_KEY);
-      } catch (fallbackError) {
-        const fallbackStatus = (fallbackError as { status?: number }).status;
-        noteAiError(`fallback ${MODEL_FALLBACK}`, fallbackError);
-        console.error(`AI fallback ${MODEL_FALLBACK} failed:`, fallbackError instanceof Error ? fallbackError.message : fallbackError);
-        // A fallback key without billing (403) or auth (401) cannot help. Try the
-        // primary model once more instead of stalling the reply.
-        if (fallbackStatus === 403 || fallbackStatus === 401) {
-          await sleep(500);
-          return await callModel(ctx, MODEL);
-        }
-        throw fallbackError;
+  const primary: ModelTarget = { role: "primary", model: MODEL, baseUrl: BASE_URL, apiKey: API_KEY };
+  const fallbacks = fallbackTargets();
+  // If the primary recently returned 429, let the fallbacks go first.
+  const attempts: ModelTarget[] =
+    fallbacks.length > 0 && Date.now() < primaryCoolingUntil
+      ? [...fallbacks, primary]
+      : [primary, ...fallbacks, primary];
+
+  let lastError: unknown = null;
+  let saw429 = false;
+  for (let i = 0; i < attempts.length; i++) {
+    const target = attempts[i];
+    try {
+      const output = await callModel(ctx, target.model, target.baseUrl, target.apiKey);
+      if (target.role === "primary") primaryCoolingUntil = 0;
+      throttledUntil = 0;
+      return output;
+    } catch (error) {
+      lastError = error;
+      const status = (error as { status?: number }).status;
+      noteAiError(`${target.role === "primary" ? "model" : "fallback"} ${target.model}`, error);
+      console.error(`AI ${target.role} ${target.model} failed:`, error instanceof Error ? error.message : error);
+      if (status === 429) {
+        saw429 = true;
+        if (target.role === "primary") primaryCoolingUntil = Date.now() + PRIMARY_COOLDOWN_MS;
+      }
+      if (target.role === "fallback" && target.apiKey !== API_KEY && (status === 401 || status === 403)) {
+        fallbackKeyBadUntil = Date.now() + FALLBACK_KEY_BAD_MS;
+        console.error("AI fallback key was rejected. The fallback model will use the primary key.");
+      }
+      if (i < attempts.length - 1) {
+        await sleep(status === 429 ? 800 : status === 401 || status === 403 || status === 404 ? 100 : 300);
       }
     }
-    return callModel(ctx, MODEL);
   }
+  if (saw429) throttledUntil = Date.now() + THROTTLE_MS;
+  throw lastError ?? new Error("AI provider failed.");
 }
 
 async function callModel(

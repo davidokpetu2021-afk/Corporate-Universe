@@ -39,8 +39,11 @@ export function Banner({
     logNotice(plain, tone, `${location.pathname}${location.search}`);
   }, [plain, tone, logNotice, location.pathname, location.search]);
   return (
-    <div className={`banner ${tone} ${className}`.trim()} onClick={onClick} role={role}>
-      {children}
+    <div className={`banner notice ${className}`.trim()} onClick={onClick} role={role}>
+      <span className="banner-icon" aria-hidden>
+        <LineIcon name="mail" size={16} />
+      </span>
+      <span className="banner-text">{children}</span>
     </div>
   );
 }
