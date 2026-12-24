@@ -1,5 +1,6 @@
 // Permanent deletion of one player account and all data tied to it.
 // Used when the player starts a new game: the old game is erased for good.
+import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 
@@ -72,6 +73,18 @@ function deleteOwnedCompany(companyId: string): void {
     if (hasTable(table) && columns(table).includes("company_id")) deleteBy(table, "company_id = ?", companyId);
   }
   deleteBy("companies", "id = ?", companyId);
+}
+
+/** Replace a save's recovery code. The old code stops working at once. */
+export function rotatePlayerKey(rawPlayerKey: unknown): { playerKey: string } {
+  if (typeof rawPlayerKey !== "string" || rawPlayerKey.length < 8) {
+    throw new RuleError("Missing recovery code.", 401);
+  }
+  const player = row("SELECT id FROM players WHERE player_key = ?", rawPlayerKey);
+  if (!player) throw new RuleError("No save was found for that recovery code.", 404);
+  const nextKey = randomUUID();
+  db.prepare("UPDATE players SET player_key = ? WHERE id = ?").run(nextKey, String(player.id));
+  return { playerKey: nextKey };
 }
 
 /**

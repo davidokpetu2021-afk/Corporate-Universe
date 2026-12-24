@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Collapse, Meter, PageHead } from "../components/Bits";
-import { clock, gameDay, naira } from "../lib/format";
+import { clock, gameDay, naira, shortDate } from "../lib/format";
 import { nextStepFor } from "../lib/nextStep";
 import { api } from "../lib/api";
 import { WorkTasks } from "../components/Work";
@@ -23,6 +23,23 @@ export default function HomeScreen() {
   const homeLocation = state.housing?.home?.location_id ?? "ogene-villa";
   const nextStep = nextStepFor(state);
   const week = state.weekly;
+  const nextBill = state.bills
+    .filter((b) => b.status !== "paid" && b.due_at)
+    .sort((a, b) => Date.parse(String(a.due_at)) - Date.parse(String(b.due_at)))[0];
+  const billMs = nextBill ? Date.parse(String(nextBill.due_at)) - Date.parse(liveNow) : 0;
+  const billDays = Math.ceil(billMs / 86400_000);
+  const billLateDays = Math.floor(-billMs / 86400_000);
+  const billWhen = !nextBill
+    ? ""
+    : nextBill.overdue || billMs < 0
+      ? billLateDays >= 1
+        ? `Overdue by ${billLateDays} day${billLateDays === 1 ? "" : "s"}`
+        : "Overdue"
+      : billDays === 0
+        ? "Due today"
+        : billDays === 1
+          ? "Due tomorrow"
+          : `Due in ${billDays} days`;
   const foodValue = state.character.food ?? 100;
   const waterValue = state.character.hydration ?? 100;
   const lowNeed = energyValue <= 20 || foodValue <= 20 || waterValue <= 20;
@@ -179,6 +196,25 @@ export default function HomeScreen() {
           <span>{week.tasksDone}</span>
         </div>
       </Card>
+
+      {nextBill ? (
+        <Card>
+          <div className="row between">
+            <span className="section-label">Next bill</span>
+            <span className="small muted">{billWhen}</span>
+          </div>
+          <div className="row between small">
+            <span style={{ fontWeight: 650, overflowWrap: "anywhere" }}>{nextBill.title}</span>
+            <span className="mono">{naira(nextBill.amount)}</span>
+          </div>
+          <span className="small muted">
+            {nextBill.provider} · due {shortDate(nextBill.due_at)}
+          </span>
+          <Link className="btn btn-sm btn-block" to="/phone/bills">
+            Open Bills
+          </Link>
+        </Card>
+      ) : null}
 
       <div className="stat-grid">
         <div className="stat">

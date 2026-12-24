@@ -24,6 +24,7 @@ import {
   createCharacter,
   createPlayerPost,
   getState,
+  ledgerFor,
   hireCompanyStaff,
   registerBusiness,
   listProjectTemplates,
@@ -84,7 +85,8 @@ import {
   resetAdminPassword,
   setupAdminPassword,
 } from "./admin.ts";
-import { deletePlayerByKey } from "./account.ts";
+import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
+import { backupStatus, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { one, run } from "./domain.ts";
 import {
@@ -197,10 +199,24 @@ app.get("/api/admin/players", (req, res) => {
   res.json(adminPlayers());
 });
 
+app.get("/api/admin/storage", (req, res) => {
+  requireAdmin(req.headers.authorization);
+  res.json(backupStatus());
+});
+
+app.post("/api/admin/backup/restore", (req, res) => {
+  requireAdmin(req.headers.authorization);
+  res.json(restoreBackup(req.body?.name));
+});
+
 // Start a new game: the old save on this device is deleted for good.
 app.post("/api/player/delete", (req, res) => {
   const result = deletePlayerByKey(req.body?.playerKey);
   res.json(result);
+});
+
+app.post("/api/player/rotate", (req, res) => {
+  res.json(rotatePlayerKey(req.body?.playerKey));
 });
 
 app.get("/api/config", (_req, res) => {
@@ -250,6 +266,11 @@ app.get("/api/state", (req, res) => {
   const player = one("SELECT * FROM players WHERE player_key = ?", key);
   if (!player) return res.json({ player: null });
   res.json(getState(player.id as string));
+});
+
+app.get("/api/ledger", (req, res) => {
+  const player = requirePlayer(req.query.key);
+  res.json(ledgerFor(player.id as string));
 });
 
 app.post("/api/character", (req, res) => {

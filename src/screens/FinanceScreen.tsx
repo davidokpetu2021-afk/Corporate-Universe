@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Banner, Card, Collapse, Empty, PageHead } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
@@ -27,7 +28,14 @@ export default function FinanceScreen() {
 
   return (
     <div className="page">
-      <PageHead title="Finance" />
+      <PageHead
+        title="Finance"
+        right={
+          <Link className="btn btn-sm btn-ghost" to="/ledger">
+            Full ledger
+          </Link>
+        }
+      />
 
       <Collapse
         title="Net worth"

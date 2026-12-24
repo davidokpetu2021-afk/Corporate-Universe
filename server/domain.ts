@@ -4082,6 +4082,29 @@ function formatNotificationRow(row: Row) {
   };
 }
 
+// Full ledger for the Ledger screen: newest entries with a running balance
+// for each account. The state payload stays at the newest 40 rows.
+export function ledgerFor(playerId: string, limit = 500) {
+  const safeLimit = Math.max(1, Math.min(1000, Math.floor(Number(limit) || 500)));
+  const rows = many(
+    `SELECT t.id, t.account_id, t.amount, t.currency, t.type, t.description, t.reference, t.timestamp, t.status,
+            a.label AS account_label, a.kind AS account_kind,
+            SUM(t.amount) OVER (PARTITION BY t.account_id ORDER BY t.timestamp ASC, t.rowid ASC) AS balance_after
+     FROM transactions t JOIN ledger_accounts a ON a.id = t.account_id
+     WHERE t.player_id = ? AND t.status = 'posted'
+     ORDER BY t.timestamp DESC, t.rowid DESC LIMIT ?`,
+    playerId,
+    safeLimit,
+  );
+  return {
+    transactions: rows.map((row) => ({
+      ...row,
+      amount: Number(row.amount),
+      balance_after: Number(row.balance_after),
+    })),
+  };
+}
+
 export function getState(playerId: string) {
   tickPlayerTime(playerId);
   syncNpcSchedules();

@@ -1,4 +1,4 @@
-import type { GameConfig, GameState, MealOption } from "../types";
+import type { GameConfig, GameState, LedgerEntry, MealOption } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -118,9 +118,18 @@ export interface AdminPlayersResponse {
   players: AdminPlayerSummary[];
 }
 
+export interface AdminStorageResponse {
+  databaseBytes: number;
+  backupCount: number;
+  lastBackupAt: string | null;
+  backups: { name: string; bytes: number; createdAt: string }[];
+}
+
 export const api = {
   config: () => request<GameConfig>("/api/config"),
   deleteGame: () => request<{ ok: boolean }>("/api/player/delete", { playerKey: getPlayerKey() }),
+  rotateRecoveryCode: (playerKey: string) =>
+    request<{ playerKey: string }>("/api/player/rotate", { playerKey }),
   adminStatus: () => request<{ hasPassword: boolean; hasRecoveryCode: boolean }>("/api/admin/status"),
   adminSetup: (password: string) =>
     request<{ token: string; recoveryCode: string }>("/api/admin/setup", { password }),
@@ -133,8 +142,18 @@ export const api = {
   adminLogout: (token: string) => request<{ ok: boolean }>("/api/admin/logout", { token }),
   adminPlayers: (token: string) =>
     request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),
+  adminStorage: (token: string) =>
+    request<AdminStorageResponse>("/api/admin/storage", undefined, { Authorization: `Bearer ${token}` }),
+  adminRestoreBackup: (token: string, name: string) =>
+    request<{ ok: boolean; restored: string; safetyBackup: string | null }>(
+      "/api/admin/backup/restore",
+      { name },
+      { Authorization: `Bearer ${token}` },
+    ),
   loadState: () => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(getPlayerKey())}`),
   loadStateForKey: (key: string) => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(key)}`),
+  ledger: () =>
+    request<{ transactions: LedgerEntry[] }>(`/api/ledger?key=${encodeURIComponent(getPlayerKey())}`),
   createCharacter: (input: Record<string, unknown>) =>
     request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),

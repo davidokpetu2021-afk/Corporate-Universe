@@ -580,6 +580,12 @@ export interface Transaction {
   status: string;
 }
 
+export interface LedgerEntry extends Transaction {
+  account_label: string;
+  account_kind: string;
+  balance_after: number;
+}
+
 export interface CalendarEvent {
   id: string;
   type: string;

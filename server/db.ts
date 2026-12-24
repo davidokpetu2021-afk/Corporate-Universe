@@ -1,7 +1,8 @@
 // Relational persistence for THE CORPORATE UNIVERSE.
 // Uses the SQLite engine that ships with Node, so there is no native build step.
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { RuleError } from "./hooks.ts";
 import { dirname, resolve } from "node:path";
 
 const DB_PATH = resolve(process.env.DB_PATH ?? "server/data/corporate-universe.db");
@@ -983,16 +984,26 @@ const BACKUP_DIR = resolve(process.env.BACKUP_DIR ?? resolve(dirname(DB_PATH), "
 const rawBackupKeep = Number(process.env.BACKUP_KEEP ?? 14);
 const BACKUP_KEEP = Number.isFinite(rawBackupKeep) && rawBackupKeep >= 1 ? Math.floor(rawBackupKeep) : 14;
 const BACKUP_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const BACKUP_NAME = /^corporate-universe-\d{8}T\d{6}(-\d+)?\.db$/;
+
+export interface BackupFile {
+  name: string;
+  bytes: number;
+  createdAt: string;
+}
 
 export function backupDatabase(): string | null {
   try {
     mkdirSync(BACKUP_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+$/, "");
-    const target = resolve(BACKUP_DIR, `corporate-universe-${stamp}.db`);
-    if (existsSync(target)) return target;
+    let target = resolve(BACKUP_DIR, `corporate-universe-${stamp}.db`);
+    let suffix = 1;
+    while (existsSync(target)) {
+      target = resolve(BACKUP_DIR, `corporate-universe-${stamp}-${suffix++}.db`);
+    }
     db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
     const files = readdirSync(BACKUP_DIR)
-      .filter((name) => name.startsWith("corporate-universe-") && name.endsWith(".db"))
+      .filter((name) => BACKUP_NAME.test(name))
       .sort();
     while (files.length > BACKUP_KEEP) {
       const old = files.shift()!;
@@ -1007,6 +1018,102 @@ export function backupDatabase(): string | null {
     console.error("Database backup failed:", error);
     return null;
   }
+}
+
+export function listBackups(): BackupFile[] {
+  if (!existsSync(BACKUP_DIR)) return [];
+  const order = (name: string) => {
+    const match = /^corporate-universe-(\d{8}T\d{6})(?:-(\d+))?\.db$/.exec(name);
+    if (!match) return name;
+    return `${match[1]}-${String(Number(match[2] ?? 0)).padStart(6, "0")}`;
+  };
+  return readdirSync(BACKUP_DIR)
+    .filter((name) => BACKUP_NAME.test(name))
+    .map((name) => {
+      const info = statSync(resolve(BACKUP_DIR, name));
+      return { name, bytes: info.size, createdAt: info.mtime.toISOString() };
+    })
+    .sort((a, b) => order(b.name).localeCompare(order(a.name)));
+}
+
+export function backupStatus() {
+  const backups = listBackups();
+  let databaseBytes = 0;
+  for (const suffix of ["", "-wal", "-shm"]) {
+    try {
+      databaseBytes += statSync(DB_PATH + suffix).size;
+    } catch {
+      // The side files may not exist.
+    }
+  }
+  return {
+    databaseBytes,
+    backupCount: backups.length,
+    lastBackupAt: backups[0]?.createdAt ?? null,
+    backups,
+  };
+}
+
+/** Copy a backup snapshot back into the live database. Admin login stays as is. */
+export function restoreBackup(rawName: unknown): { ok: true; restored: string; safetyBackup: string | null } {
+  const name = typeof rawName === "string" ? rawName.trim() : "";
+  if (!BACKUP_NAME.test(name)) throw new RuleError("Choose a valid backup file.");
+  const source = resolve(BACKUP_DIR, name);
+  if (!existsSync(source)) throw new RuleError("That backup file was not found.", 404);
+  const safetyBackup = backupDatabase();
+  if (!safetyBackup) throw new RuleError("Could not save a safety backup. Restore cancelled.", 500);
+  const quote = (id: string) => `"${id.replace(/"/g, '""')}"`;
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec(`ATTACH DATABASE '${source.replace(/'/g, "''")}' AS restore_db`);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const mainTables = (
+      db.prepare("SELECT name FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]
+    ).map((r) => r.name);
+    const sourceTables = new Set(
+      (
+        db.prepare("SELECT name FROM restore_db.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as {
+          name: string;
+        }[]
+      ).map((r) => r.name),
+    );
+    const keep = new Set(["admin_settings", "admin_sessions"]);
+    for (const table of mainTables) {
+      if (keep.has(table) || !sourceTables.has(table)) continue;
+      const mainCols = (
+        db.prepare(`PRAGMA main.table_info(${quote(table)})`).all() as { name: string }[]
+      ).map((c) => c.name);
+      const sourceCols = new Set(
+        (db.prepare(`PRAGMA restore_db.table_info(${quote(table)})`).all() as { name: string }[]).map((c) => c.name),
+      );
+      const shared = mainCols.filter((col) => sourceCols.has(col));
+      db.exec(`DELETE FROM main.${quote(table)}`);
+      if (shared.length > 0) {
+        const cols = shared.map(quote).join(", ");
+        db.exec(`INSERT INTO main.${quote(table)} (${cols}) SELECT ${cols} FROM restore_db.${quote(table)}`);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // The original error is the useful one.
+    }
+    throw error;
+  } finally {
+    try {
+      db.exec("DETACH DATABASE restore_db");
+    } catch {
+      // The restore may have failed before the attach finished.
+    }
+    try {
+      db.exec("PRAGMA foreign_keys = ON");
+    } catch {
+      // Connection state is fine for the next query.
+    }
+  }
+  return { ok: true, restored: name, safetyBackup };
 }
 
 backupDatabase();

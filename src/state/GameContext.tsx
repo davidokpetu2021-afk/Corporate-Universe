@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, api, resetPlayerKey, setConnectionHandler, setPlayerKey } from "../lib/api";
+import { ApiError, api, getPlayerKey, resetPlayerKey, setConnectionHandler, setPlayerKey } from "../lib/api";
 import { barsToNoticesEnabled } from "../lib/noticePrefs";
 import type { GameConfig, GameState } from "../types";
 
@@ -122,6 +122,7 @@ interface GameContextValue {
   startAdoption: () => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
+  rotateRecoveryCode: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
 
@@ -1090,6 +1091,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const rotateRecoveryCode = useCallback(async () => {
+    setBusy("rotate");
+    setError(null);
+    try {
+      const result = await api.rotateRecoveryCode(getPlayerKey());
+      setPlayerKey(result.playerKey);
+      return null;
+    } catch (e) {
+      return e instanceof ApiError ? e.message : "Could not change the recovery code.";
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const startNewGame = useCallback(async () => {
     setBusy("new-game");
     setError(null);
@@ -1185,6 +1200,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startAdoption,
       clearAdoption,
       restoreSave,
+      rotateRecoveryCode,
       startNewGame,
     }),
     [
@@ -1264,6 +1280,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       startAdoption,
       clearAdoption,
       restoreSave,
+      rotateRecoveryCode,
       startNewGame,
     ],
   );

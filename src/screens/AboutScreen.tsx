@@ -7,6 +7,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
       "CUNIVERSE 2 is a corporate life and business simulation set in Lekota.",
       "You start with a character, a small wallet and the phone. Time moves at six times normal speed and stops while you read.",
       "Advance time, go to places, work, meet people, eat and sleep. Your choices move money, skills and relationships.",
+      "Press Alt+1 to Alt+5 to open the bottom tabs. The first Tab key reaches Skip to content.",
     ],
   },
   {
@@ -91,7 +92,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
   {
     title: "Your save",
     lines: [
-      "The save lives on the server and is tied to this device key.",
+      "The save lives on the server and is tied to this device key, called the recovery code in Profile. Keep the code safe or download a recovery file. The file holds the code only and opens the live save.",
       "Start a new game from the Profile tab. The old save and all its data are deleted forever from the server before the new game begins.",
       "AI chat uses a model and a fallback model. Without an API key the game uses scripted replies.",
     ],

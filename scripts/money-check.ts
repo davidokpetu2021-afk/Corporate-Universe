@@ -11,7 +11,8 @@ const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkMoney(): Promise<void> {
-  const { createCharacter, getState, tradeShares, payBill, settleSalary, run, GameError } = await import("../server/domain.ts");
+  const { createCharacter, getState, requirePlayer, ledgerFor, tradeShares, payBill, settleSalary, run, GameError } =
+    await import("../server/domain.ts");
   const key = `money-check-${Date.now()}-abcdef`;
   const playerId = createCharacter(key, {
     firstName: "Tola",
@@ -129,6 +130,23 @@ async function checkMoney(): Promise<void> {
   assert.ok(weeklyAfter.transactions.length <= 40, "state still sends the latest 40 transactions");
   const listedWeekly = weeklyAfter.transactions.filter((t) => String(t.reference).startsWith("weekly-check-")).length;
   assert.ok(listedWeekly > 0 && listedWeekly <= 40, "the 40-row state list holds only the newest entries");
+
+  // --- The ledger endpoint returns the full history with a running balance.
+  const ledger = ledgerFor(playerId, 500);
+  assert.ok(ledger.transactions.length > 40, "ledger returns more than the 40 state rows");
+  const current = getState(playerId);
+  const currentPersonal = current.accounts.find((a) => a.kind === "personal");
+  assert.ok(currentPersonal, "personal account exists");
+  const newestPersonal = ledger.transactions.find((t) => t.account_id === currentPersonal.id);
+  assert.ok(newestPersonal, "personal ledger has entries");
+  assert.equal(newestPersonal.balance_after, currentPersonal.balance, "running balance matches the account balance");
+
+  // --- Rotating the recovery code stops the old code and keeps the save.
+  const { rotatePlayerKey } = await import("../server/account.ts");
+  const rotated = rotatePlayerKey(key);
+  assert.notEqual(rotated.playerKey, key, "rotation gives a new recovery code");
+  assert.throws(() => requirePlayer(key), GameError, "the old recovery code stops working");
+  assert.equal(requirePlayer(rotated.playerKey).id, playerId, "the new recovery code opens the same save");
 }
 
 if (mode === "child") {

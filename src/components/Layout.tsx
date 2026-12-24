@@ -64,6 +64,22 @@ export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Alt+1 to Alt+5 open the five bottom tabs.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const codeMatch = /^(?:Digit|Numpad)([1-5])$/.exec(event.code);
+      const index = (codeMatch ? Number(codeMatch[1]) : Number(event.key)) - 1;
+      if (!Number.isInteger(index) || index < 0 || index >= NAV.length) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      event.preventDefault();
+      navigate(NAV[index].to);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
+
   // A new page starts at the top. The layout stays mounted so the phone frame
   // and other shared shells never jump on a route change.
   useEffect(() => {
@@ -87,6 +103,26 @@ export default function Layout() {
   const nearNotification = [...state.notifications]
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
     .slice(0, 12);
+  const todayKey = String(state.save.now).slice(0, 10);
+  const notificationGroups: { key: string; label: string; items: Notification[] }[] = [];
+  for (const n of nearNotification) {
+    const key = String(n.created_at).slice(0, 10);
+    let group = notificationGroups.find((g) => g.key === key);
+    if (!group) {
+      const label =
+        key === todayKey
+          ? "Today"
+          : new Date(n.created_at).toLocaleDateString("en-GB", {
+              weekday: "short",
+              day: "2-digit",
+              month: "short",
+              timeZone: "UTC",
+            });
+      group = { key, label, items: [] };
+      notificationGroups.push(group);
+    }
+    group.items.push(n);
+  }
 
   const openNotification = (n: Notification) => {
     setBellOpen(false);
@@ -98,6 +134,9 @@ export default function Layout() {
 
   return (
     <div className={`app-shell ${phoneRoute ? "phone-shell" : ""}`.trim()}>
+      <a className="skip-link" href="#main-content">
+        Skip to content
+      </a>
       <NotificationBanner />
       <header className="topbar" onPointerUp={onHeaderTap} onDoubleClick={() => navigate("/admin")}>
         <div className="brand">
@@ -145,17 +184,18 @@ export default function Layout() {
         </div>
       ) : null}
 
-      <main style={{ display: "flex", flexDirection: "column", flex: 1 }}>
+      <main id="main-content" tabIndex={-1} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
         <Outlet />
       </main>
 
       <nav className="bottom-nav">
         <div className="bottom-nav-inner">
-          {NAV.map((item) => (
+          {NAV.map((item, index) => (
             <NavLink
               key={item.to}
               to={item.to}
               end={item.end}
+              aria-keyshortcuts={`Alt+${index + 1}`}
               className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}
             >
               <span className="nav-icon" aria-hidden>
@@ -178,9 +218,9 @@ export default function Layout() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="row between">
+            <div className="sheet-head">
               <h3 className="card-title">Notifications</h3>
-              <div className="row" style={{ gap: 6 }}>
+              <div className="sheet-actions">
                 {unread > 0 ? (
                   <button className="btn btn-sm btn-ghost" onClick={() => void markRead()}>
                     Mark all read
@@ -197,36 +237,43 @@ export default function Layout() {
             {nearNotification.length === 0 ? (
               <Empty>Nothing yet. The city is quiet.</Empty>
             ) : (
-              <div className="list">
-                {nearNotification.map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className={`list-item notif-row notif-box ${n.read ? "read" : "unread"}`.trim()}
-                    onClick={() => openNotification(n)}
-                  >
-                    <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
-                    <div className="grow col">
-                      <div className="row between">
-                        <span className="sr-only">{n.read ? "" : "Unread. "}</span>
-                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
-                          {n.title}
-                        </span>
-                        {(n.repeat_count ?? 0) > 0 ? (
-                          <span className="pill" style={{ marginLeft: 6, flexShrink: 0 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
-                        ) : null}
-                        <span className="small muted" style={{ whiteSpace: "nowrap", flexShrink: 0, marginLeft: 8 }}>
-                          {relativeTime(n.created_at, state.save.now)}
-                        </span>
-                      </div>
-                      {n.body && n.body !== n.title ? (
-                        <span className="small muted notif-preview">{n.body}</span>
-                      ) : null}
-                      <span className="small" style={{ color: "var(--muted-2)" }}>
-                        {n.sender || appLabel(n.app)} · open ›
-                      </span>
+              <div className="col" style={{ gap: 10 }}>
+                {notificationGroups.map((group) => (
+                  <div key={group.key} className="col" style={{ gap: 6 }}>
+                    <span className="section-label">{group.label}</span>
+                    <div className="list">
+                      {group.items.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          className={`list-item notif-row notif-box ${n.read ? "read" : "unread"}`.trim()}
+                          onClick={() => openNotification(n)}
+                        >
+                          <span className={`notif-dot ${n.read ? "read" : ""}`} aria-hidden />
+                          <div className="grow col">
+                            <div className="row between">
+                              <span className="sr-only">{n.read ? "" : "Unread. "}</span>
+                              <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
+                                {n.title}
+                              </span>
+                              {(n.repeat_count ?? 0) > 0 ? (
+                                <span className="pill" style={{ marginLeft: 6, flexShrink: 0 }}>{`×${(n.repeat_count ?? 0) + 1}`}</span>
+                              ) : null}
+                              <span className="small muted" style={{ whiteSpace: "nowrap", flexShrink: 0, marginLeft: 8 }}>
+                                {relativeTime(n.created_at, state.save.now)}
+                              </span>
+                            </div>
+                            {n.body && n.body !== n.title ? (
+                              <span className="small muted notif-preview">{n.body}</span>
+                            ) : null}
+                            <span className="small" style={{ color: "var(--muted-2)" }}>
+                              {n.sender || appLabel(n.app)} · open ›
+                            </span>
+                          </div>
+                        </button>
+                      ))}
                     </div>
-                  </button>
+                  </div>
                 ))}
               </div>
             )}

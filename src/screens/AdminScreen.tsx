@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ApiError, api, getAdminToken, setAdminToken, type AdminPlayerSummary, type AdminPlayersResponse } from "../lib/api";
+import {
+  ApiError,
+  api,
+  getAdminToken,
+  setAdminToken,
+  type AdminPlayerSummary,
+  type AdminPlayersResponse,
+  type AdminStorageResponse,
+} from "../lib/api";
 import { naira, shortDate } from "../lib/format";
+import { Collapse } from "../components/Bits";
 
 function formatWhen(iso: string | null | undefined): string {
   if (!iso) return "Never";
@@ -12,6 +21,12 @@ function formatWhen(iso: string | null | undefined): string {
 
 function titleCase(value: string): string {
   return value.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function PlayerCard({ player }: { player: AdminPlayerSummary }) {
@@ -149,12 +164,19 @@ export default function AdminScreen() {
   const [recoveryInput, setRecoveryInput] = useState("");
   const [pendingRecovery, setPendingRecovery] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [storage, setStorage] = useState<AdminStorageResponse | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
+  const [storageNotice, setStorageNotice] = useState<string | null>(null);
 
   const loadPlayers = useCallback(async (token: string): Promise<boolean> => {
     try {
       const result = await api.adminPlayers(token);
       setData(result);
       setError(null);
+      api
+        .adminStorage(token)
+        .then((info) => setStorage(info))
+        .catch(() => setStorage(null));
       return true;
     } catch (err) {
       if (err instanceof ApiError && /sign|expired|required/i.test(err.message)) {
@@ -305,6 +327,29 @@ export default function AdminScreen() {
     setRefreshing(false);
   };
 
+  const restore = async (name: string) => {
+    const token = getAdminToken();
+    if (!token) return;
+    setRefreshing(true);
+    setError(null);
+    setStorageNotice(null);
+    try {
+      await api.adminRestoreBackup(token, name);
+      setConfirmRestore(null);
+      await loadPlayers(token);
+      setStorageNotice("Backup restored. Player data now matches that copy.");
+    } catch (err) {
+      if (err instanceof ApiError && /sign|expired|required/i.test(err.message)) {
+        setAdminToken("");
+        setData(null);
+        setHasPassword(true);
+      }
+      setError(err instanceof Error ? err.message : "Could not restore the backup.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const lock = async () => {
     const token = getAdminToken();
     try {
@@ -314,10 +359,12 @@ export default function AdminScreen() {
     }
     setAdminToken("");
     setData(null);
+    setStorage(null);
     setPassword("");
     setConfirm("");
     setQuery("");
     setError(null);
+    setStorageNotice(null);
   };
 
   const filtered = useMemo(() => {
@@ -488,6 +535,83 @@ export default function AdminScreen() {
               </div>
             </div>
             {error ? <div className="banner bad">{error}</div> : null}
+            {storage ? (
+              <div className="card col" style={{ gap: 8 }}>
+                <div className="row between">
+                  <span className="section-label">Database</span>
+                  <span className="small muted">
+                    {storage.backupCount} backup{storage.backupCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Database size</span>
+                  <span className="mono">{formatBytes(storage.databaseBytes)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Last backup</span>
+                  <span>{formatWhen(storage.lastBackupAt)}</span>
+                </div>
+                {storageNotice ? (
+                  <span className="small" style={{ color: "var(--good)" }}>
+                    {storageNotice}
+                  </span>
+                ) : null}
+                {storage.backups.length === 0 ? (
+                  <span className="small muted">No backup files yet.</span>
+                ) : (
+                  <Collapse title="Backup files" summary={`${storage.backups.length}`}>
+                    <div className="list">
+                      {storage.backups.map((backup) => (
+                        <div key={backup.name} className="list-item" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+                          <div className="row between small" style={{ flexWrap: "wrap", gap: 6 }}>
+                            <span className="mono" style={{ overflowWrap: "anywhere" }}>
+                              {backup.name.replace(/^corporate-universe-|\.db$/g, "")}
+                            </span>
+                            <span className="muted">
+                              {formatWhen(backup.createdAt)} · {formatBytes(backup.bytes)}
+                            </span>
+                          </div>
+                          {confirmRestore === backup.name ? (
+                            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                              <span className="small muted" style={{ flex: "1 1 100%" }}>
+                                Restore this copy? Current data is replaced. A backup of the current data is saved first.
+                              </span>
+                              <button
+                                className="btn btn-sm btn-ghost"
+                                type="button"
+                                onClick={() => setConfirmRestore(null)}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                className="btn btn-sm btn-danger"
+                                type="button"
+                                disabled={refreshing}
+                                onClick={() => void restore(backup.name)}
+                              >
+                                Confirm restore
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              className="btn btn-sm"
+                              type="button"
+                              disabled={refreshing}
+                              onClick={() => {
+                                setStorageNotice(null);
+                                setConfirmRestore(backup.name);
+                              }}
+                            >
+                              Restore
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </Collapse>
+                )}
+              </div>
+            ) : null}
             <input
               type="search"
               value={query}

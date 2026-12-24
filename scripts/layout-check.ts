@@ -31,6 +31,7 @@ const PAGES: { player: Player; path: string }[] = [
   { player: "employed", path: "/career" },
   { player: "employed", path: "/notifications" },
   { player: "employed", path: "/finance" },
+  { player: "employed", path: "/ledger" },
   { player: "employed", path: "/life" },
   { player: "employed", path: "/world" },
   { player: "employed", path: "/more" },

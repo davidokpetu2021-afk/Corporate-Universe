@@ -12,7 +12,7 @@ const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkFresh(): Promise<void> {
-  const { db, backupDatabase } = await import("../server/db.ts");
+  const { db, backupDatabase, backupStatus, listBackups, restoreBackup } = await import("../server/db.ts");
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
     (r) => r.name,
   );
@@ -31,6 +31,22 @@ async function checkFresh(): Promise<void> {
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM adoptions").get() as { n: number }).n, 1);
   const backup = backupDatabase();
   assert.ok(backup && existsSync(backup), "a database backup file is written");
+  const status = backupStatus();
+  assert.ok(status.backupCount >= 1, "backup status counts the backup files");
+  assert.ok(status.databaseBytes > 0, "backup status reports the database size");
+
+  db.prepare("DELETE FROM adoptions WHERE id = 'ad-1'").run();
+  assert.equal((db.prepare("SELECT COUNT(*) AS n FROM adoptions").get() as { n: number }).n, 0);
+  const name = backup!.split(/[\\/]/).pop()!;
+  const restored = restoreBackup(name);
+  assert.equal(restored.ok, true, "restore reports success");
+  assert.ok(existsSync(restored.safetyBackup ?? ""), "restore saves the current data first");
+  assert.equal(
+    (db.prepare("SELECT COUNT(*) AS n FROM adoptions").get() as { n: number }).n,
+    1,
+    "restore brings back the backed-up rows",
+  );
+  assert.ok(listBackups().length >= 1, "backup list is not empty");
 }
 
 async function checkOld(): Promise<void> {

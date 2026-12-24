@@ -15,6 +15,7 @@ const NotificationsScreen = lazy(() => import("./screens/NotificationsScreen"));
 const PeopleScreen = lazy(() => import("./screens/PeopleScreen"));
 const TalkScreen = lazy(() => import("./screens/TalkScreen"));
 const FinanceScreen = lazy(() => import("./screens/FinanceScreen"));
+const LedgerScreen = lazy(() => import("./screens/LedgerScreen"));
 const BusinessScreen = lazy(() => import("./screens/BusinessScreen"));
 const ProfileScreen = lazy(() => import("./screens/ProfileScreen"));
 const LifeScreen = lazy(() => import("./screens/LifeScreen"));
@@ -83,6 +84,7 @@ function Root() {
           <Route path="people" element={<PeopleScreen />} />
           <Route path="people/talk/:npcId" element={<TalkScreen />} />
           <Route path="finance" element={<FinanceScreen />} />
+          <Route path="ledger" element={<LedgerScreen />} />
           <Route path="business" element={<BusinessScreen />} />
           <Route path="profile" element={<ProfileScreen />} />
           <Route path="more/about" element={<AboutScreen />} />
