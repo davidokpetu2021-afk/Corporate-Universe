@@ -1,34 +1,36 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
 import { APP_FOLDERS, appById, PHONE_APPS, type AppFolder } from "./appMeta";
-import {
-  ApplicationDetail,
-  BankApp,
-  BillsApp,
-  BusinessApp,
-  CalendarApp,
-  BoardPortalApp,
-  ContactsApp,
-  DealRoomApp,
-  FoodApp,
-  GymApp,
-  HospitalApp,
-  HousingApp,
-  HustleApp,
-  LinkedWorkApp,
-  MailApp,
-  MessageThread,
-  MessagesApp,
-  NewsWireApp,
-  PoliceApp,
-  PropertyApp,
-  SportsApp,
-  TradeApp,
-  TrainingApp,
-  WeatherApp,
-  UniConnectApp,
-} from "./apps";
+const ApplicationDetail = lazy(() => import("./apps/ApplicationDetail").then((mod) => ({ default: mod.ApplicationDetail })));
+const BankApp = lazy(() => import("./apps/BankApp").then((mod) => ({ default: mod.BankApp })));
+const BillsApp = lazy(() => import("./apps/BillsApp").then((mod) => ({ default: mod.BillsApp })));
+const BusinessApp = lazy(() => import("./apps/BusinessApp").then((mod) => ({ default: mod.BusinessApp })));
+const CalendarApp = lazy(() => import("./apps/CalendarApp").then((mod) => ({ default: mod.CalendarApp })));
+const BoardPortalApp = lazy(() => import("./Boardroom").then((mod) => ({ default: mod.BoardroomApp })));
+const ContactsApp = lazy(() => import("./apps/ContactsApp").then((mod) => ({ default: mod.ContactsApp })));
+const DealRoomApp = lazy(() => import("./apps/DealRoomApp").then((mod) => ({ default: mod.DealRoomApp })));
+const FoodApp = lazy(() => import("./apps/FoodApp").then((mod) => ({ default: mod.FoodApp })));
+const GymApp = lazy(() => import("./apps/GymApp").then((mod) => ({ default: mod.GymApp })));
+const HospitalApp = lazy(() => import("./apps/HospitalApp").then((mod) => ({ default: mod.HospitalApp })));
+const HousingApp = lazy(() => import("./apps/HousingApp").then((mod) => ({ default: mod.HousingApp })));
+const HustleApp = lazy(() => import("./apps/HustleApp").then((mod) => ({ default: mod.HustleApp })));
+const LinkedWorkApp = lazy(() => import("./apps/LinkedWorkApp").then((mod) => ({ default: mod.LinkedWorkApp })));
+const MailApp = lazy(() => import("./Mail").then((mod) => ({ default: mod.MailApp })));
+const MessageThread = lazy(() => import("./apps/MessageThread").then((mod) => ({ default: mod.MessageThread })));
+const MessagesApp = lazy(() => import("./apps/MessagesApp").then((mod) => ({ default: mod.MessagesApp })));
+const NewsWireApp = lazy(() => import("./apps/NewsWireApp").then((mod) => ({ default: mod.NewsWireApp })));
+const PoliceApp = lazy(() => import("./apps/PoliceApp").then((mod) => ({ default: mod.PoliceApp })));
+const PropertyApp = lazy(() => import("./apps/PropertyApp").then((mod) => ({ default: mod.PropertyApp })));
+const SportsApp = lazy(() => import("./apps/SportsApp").then((mod) => ({ default: mod.SportsApp })));
+const TradeApp = lazy(() => import("./apps/TradeApp").then((mod) => ({ default: mod.TradeApp })));
+const TrainingApp = lazy(() => import("./apps/TrainingApp").then((mod) => ({ default: mod.TrainingApp })));
+const WeatherApp = lazy(() => import("./apps/WeatherApp").then((mod) => ({ default: mod.WeatherApp })));
+const UniConnectApp = lazy(() => import("./apps/UniConnectApp").then((mod) => ({ default: mod.UniConnectApp })));
+
+function LazyApp({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<div className="center-load"><div className="spinner" /></div>}>{children}</Suspense>;
+}
 import { clock, isMailNotification, naira, shortDate } from "../../lib/format";
 import { PhoneFrame } from "../../components/PhoneFrame";
 import { Banner } from "../../components/Bits";
@@ -258,11 +260,11 @@ export default function PhoneScreen() {
                 </span>
               </div>
               {npcId && appId === "messages" ? (
-                <MessageThread />
+                <LazyApp><MessageThread /></LazyApp>
               ) : applicationId && app.id === "linkedwork" ? (
-                <ApplicationDetail />
+                <LazyApp><ApplicationDetail /></LazyApp>
               ) : (
-                <AppBody appId={app.id} />
+                <LazyApp><AppBody appId={app.id} /></LazyApp>
               )}
             </>
           )}

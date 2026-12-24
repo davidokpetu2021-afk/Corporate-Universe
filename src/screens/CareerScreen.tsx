@@ -140,14 +140,14 @@ export default function CareerScreen() {
       >
         {employment ? (
           <>
-            <div className="row between">
-              <div className="col">
+            <div className="row between" style={{ gap: 6, flexWrap: "wrap" }}>
+              <div className="col" style={{ minWidth: 0, flex: "1 1 auto" }}>
                 <span style={{ fontWeight: 700, fontSize: 16 }}>{employment.role}</span>
                 <span className="small muted">
                   {employment.department} · {employment.company_name}
                 </span>
               </div>
-              <span className="pill accent">{employment.status}</span>
+              <span className="pill accent" style={{ flexShrink: 0 }}>{employment.status}</span>
             </div>
             <div className="row between small">
               <span className="muted">Salary</span>

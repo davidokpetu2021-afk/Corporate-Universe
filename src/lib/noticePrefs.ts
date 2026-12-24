@@ -1,40 +1,18 @@
-// Player choice: save page notices as notifications.
-const KEY = "cuniverse.noticeBars";
-// Player choice: notice pop-ups also show on screen.
-const POPUP_KEY = "cuniverse.noticePopups";
-
-/** Bars become notices by default. */
+// Page notices always become notifications and pop up at the top.
 export function barsToNoticesEnabled(): boolean {
-  try {
-    return localStorage.getItem(KEY) !== "off";
-  } catch {
-    return true;
-  }
+  return true;
 }
 
-export function setBarsToNotices(enabled: boolean): void {
-  try {
-    localStorage.setItem(KEY, enabled ? "on" : "off");
-  } catch {
-    // The choice applies for this visit only if storage is blocked.
-  }
+export function setBarsToNotices(_enabled: boolean): void {
+  // Page notices stay on by design.
 }
 
-/** Bar notices pop up by default. */
 export function noticePopupsEnabled(): boolean {
-  try {
-    return localStorage.getItem(POPUP_KEY) !== "off";
-  } catch {
-    return true;
-  }
+  return true;
 }
 
-export function setNoticePopups(enabled: boolean): void {
-  try {
-    localStorage.setItem(POPUP_KEY, enabled ? "on" : "off");
-  } catch {
-    // The choice applies for this visit only if storage is blocked.
-  }
+export function setNoticePopups(_enabled: boolean): void {
+  // The five-second pop-up stays on by design.
   try {
     window.dispatchEvent(new Event("notice-prefs"));
   } catch {

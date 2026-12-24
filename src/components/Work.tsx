@@ -160,9 +160,9 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
           <div className="col" style={{ gap: 12 }}>
             {open.map((task) => (
               <div key={task.id} className="col" style={{ gap: 6 }}>
-                <div className="row between">
-                  <span style={{ fontWeight: 650, fontSize: 13.5 }}>{task.title}</span>
-                  <div className="row" style={{ gap: 6 }}>
+                <div className="row between" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 650, fontSize: 13.5, minWidth: 0, flex: "1 1 auto" }}>{task.title}</span>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                     <span className={`pill ${task.priority === "urgent" ? "bad" : task.priority === "high" ? "accent" : ""}`}>
                       {task.priority}
                     </span>

@@ -123,6 +123,11 @@ export default function Layout() {
             <div className="row between">
               <h3 className="card-title">Notifications</h3>
               <div className="row" style={{ gap: 6 }}>
+                {unread > 0 ? (
+                  <button className="btn btn-sm btn-ghost" onClick={() => void markRead()}>
+                    Mark all read
+                  </button>
+                ) : null}
                 <Link className="btn btn-sm btn-ghost" to="/notifications" onClick={() => setBellOpen(false)}>
                   View all
                 </Link>
@@ -146,7 +151,7 @@ export default function Layout() {
                     <div className="grow col">
                       <div className="row between">
                         <span className="sr-only">{n.read ? "" : "Unread. "}</span>
-                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        <span style={{ fontWeight: n.read ? 500 : 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
                           {n.title}
                         </span>
                         {(n.repeat_count ?? 0) > 0 ? (

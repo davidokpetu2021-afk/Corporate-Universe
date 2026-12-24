@@ -4,7 +4,7 @@ import { useGame } from "../state/GameContext";
 import { noticePopupsEnabled } from "../lib/noticePrefs";
 import type { Notification } from "../types";
 
-const BANNER_MS = 6000;
+const BANNER_MS = 5000;
 
 /**
  * Native-phone style banner for important events.

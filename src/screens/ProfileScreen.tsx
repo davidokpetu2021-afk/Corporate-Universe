@@ -6,7 +6,21 @@ import { ATTRIBUTES } from "../types";
 
 export default function ProfileScreen() {
   const state = useGameState();
-  const { startNewGame, config } = useGame();
+  const { startNewGame, config, lastSyncedAt } = useGame();
+
+  const exportSave = () => {
+    try {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `cuniverse-save-day-${state.save.day}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Ignore download failures.
+    }
+  };
   const [confirm, setConfirm] = useState(false);
   const c = state.character;
   const background = config?.backgrounds.find((b) => b.id === c.background);
@@ -112,6 +126,15 @@ export default function ProfileScreen() {
           <span>{state.save.version}</span>
         </div>
         <div className="row between small">
+          <span className="muted">Last synced</span>
+          <span>{new Date(lastSyncedAt).toLocaleTimeString()}</span>
+        </div>
+        <div className="row" style={{ gap: 8, marginTop: 8 }}>
+          <button type="button" className="btn btn-sm btn-ghost grow" onClick={exportSave}>
+            Export save
+          </button>
+        </div>
+        <div className="row between small">
           <span className="muted">Object</span>
           <span className="mono small">{state.player.id.slice(0, 8)}…</span>
         </div>
@@ -125,8 +148,8 @@ export default function ProfileScreen() {
           ["Relationships and scripted messages", "done"],
           ["AI conversations with memory", "done"],
           ["Applications, interviews, offers", "done"],
-          ["Work tasks and performance reviews", "in progress"],
-          ["Markets, deals, boardroom", "in progress"],
+          ["Work tasks and performance reviews", "done"],
+          ["Markets, deals, boardroom", "done"],
         ].map(([label, status]) => (
           <div key={label} className="row between small">
             <span className="muted">{label}</span>

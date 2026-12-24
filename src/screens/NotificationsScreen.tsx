@@ -3,12 +3,6 @@ import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
 import { Card, Empty, PageHead } from "../components/Bits";
 import { appLabel, relativeTime } from "../lib/format";
-import {
-  barsToNoticesEnabled,
-  noticePopupsEnabled,
-  setBarsToNotices,
-  setNoticePopups,
-} from "../lib/noticePrefs";
 import type { Notification } from "../types";
 
 export default function NotificationsScreen() {
@@ -16,29 +10,14 @@ export default function NotificationsScreen() {
   const { markRead, busy } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<string>("all");
-  const [saveBars, setSaveBars] = useState(() => barsToNoticesEnabled());
-  const [popups, setPopups] = useState(() => noticePopupsEnabled());
 
   const all = state.notifications;
   const lifeEvents = state.lifeEvents ?? [];
   const apps: string[] = [];
   for (const n of all) if (!apps.includes(n.app)) apps.push(n.app);
-  // Fall back to All when the chosen filter has no rows left.
   const active = filter === "all" || filter === "life" || apps.includes(filter) ? filter : "all";
   const list: Notification[] =
     active === "life" ? lifeEvents : active === "all" ? all : all.filter((n) => n.app === active);
-
-  const toggleBars = () => {
-    const next = !saveBars;
-    setSaveBars(next);
-    setBarsToNotices(next);
-  };
-
-  const togglePopups = () => {
-    const next = !popups;
-    setPopups(next);
-    setNoticePopups(next);
-  };
 
   const openSource = (id: string, action?: string | null) => {
     void markRead(id);
@@ -48,6 +27,19 @@ export default function NotificationsScreen() {
   return (
     <div className="page">
       <PageHead title="Notifications" />
+
+      {all.some((n) => !n.read) ? (
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            disabled={busy !== null}
+            onClick={() => void markRead()}
+          >
+            Mark all read
+          </button>
+        </div>
+      ) : null}
 
       <div className="chip-row">
         <button className={`chip ${active === "all" ? "selected" : ""}`} onClick={() => setFilter("all")}>
@@ -63,44 +55,6 @@ export default function NotificationsScreen() {
         ))}
       </div>
 
-      <Card>
-        <div className="row between" style={{ gap: 12 }}>
-          <div className="col">
-            <span style={{ fontWeight: 650 }}>Save page notices</span>
-            <span className="small muted">
-              Page notices come as notifications: an unread row here and a pop-up in the normal notification frame. They never go to Corporate Mail.
-            </span>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-sm ${saveBars ? "selected" : ""}`}
-            aria-pressed={saveBars}
-            onClick={toggleBars}
-          >
-            {saveBars ? "On" : "Off"}
-          </button>
-        </div>
-      </Card>
-
-      <Card>
-        <div className="row between" style={{ gap: 12 }}>
-          <div className="col">
-            <span style={{ fontWeight: 650 }}>Notice pop-ups</span>
-            <span className="small muted">
-              Page notices pop up on screen. When this is off, they stay in the bell list and on this page.
-            </span>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-sm ${popups ? "selected" : ""}`}
-            aria-pressed={popups}
-            onClick={togglePopups}
-          >
-            {popups ? "On" : "Off"}
-          </button>
-        </div>
-      </Card>
-
       {list.length === 0 ? (
         <Empty>
           {active === "life"
@@ -114,7 +68,7 @@ export default function NotificationsScreen() {
           {list.map((n) => (
             <Card key={n.id}>
               <div className="row between">
-                <span style={{ fontWeight: 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                <span style={{ fontWeight: 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
                   {n.title}
                 </span>
                 {(n.repeat_count ?? 0) > 0 ? (

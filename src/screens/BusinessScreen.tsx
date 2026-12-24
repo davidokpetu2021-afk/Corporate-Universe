@@ -164,6 +164,7 @@ export default function BusinessScreen() {
                 ) : null}
                 <button
                   className="btn btn-accent btn-block"
+                  style={{ whiteSpace: "normal" }}
                   disabled={busy !== null || name.trim().length < 3}
                   onClick={() =>
                     void run("register", () =>

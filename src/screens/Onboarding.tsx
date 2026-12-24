@@ -134,6 +134,11 @@ export default function Onboarding() {
       <div className="col" style={{ gap: 8 }}>
         <span className="brand-mark">THE CORPORATE UNIVERSE</span>
         <h1 className="page-title">{STEPS[step]}</h1>
+        {step === 0 ? (
+          <p className="small muted">
+            Build a life in Lekota. Choose a background, set your strengths, then work, learn, invest, and grow.
+          </p>
+        ) : null}
         <div className="steps">
           {STEPS.map((s, i) => (
             <div key={s} className={`step-dot ${i <= step ? "active" : ""}`} />

@@ -13,6 +13,7 @@ interface GameContextValue {
   config: GameConfig | null;
   state: GameState | null;
   liveNow: string;
+  lastSyncedAt: number;
   loading: boolean;
   typingNpcs: Record<string, boolean>;
   hiddenMessageIds: Set<string>;
@@ -137,16 +138,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [hiddenMessageIds, setHiddenMessageIds] = useState<Set<string>>(new Set());
   const [liveNow, setLiveNow] = useState<string>(() => new Date().toISOString());
 
-  useEffect(() => {
-    const on = () => setOffline(false);
-    const off = () => setOffline(true);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
 
   // Stamp the real time whenever the saved game state changes so the on-screen
   // clock can keep ticking at the one game rate between server updates.
@@ -185,6 +176,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       setError(e instanceof ApiError ? e.message : "Could not load the save.");
     }
   }, []);
+
+  // Reconnect handling: react to network changes.
+  useEffect(() => {
+    const on = () => {
+      setOffline(false);
+      void refresh();
+    };
+    const off = () => setOffline(true);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, [refresh]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1078,6 +1084,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       config,
       state,
       liveNow,
+      lastSyncedAt: syncedAt,
       loading,
       typingNpcs,
       hiddenMessageIds,
@@ -1156,6 +1163,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       config,
       state,
       liveNow,
+      syncedAt,
       loading,
       typingNpcs,
       hiddenMessageIds,

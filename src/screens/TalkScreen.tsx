@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
 import { Avatar, Banner, Card, Empty, Meter } from "../components/Bits";
-import { parseMeta, SuggestionChips } from "../screens/phone/apps";
+import { parseMeta, SuggestionChips } from "./phone/apps/shared";
 
 export default function TalkScreen() {
   const { npcId } = useParams();

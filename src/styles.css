@@ -455,11 +455,15 @@ p {
 
 .muted {
   color: var(--muted);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .small {
   font-size: 12.5px;
   line-height: 1.42;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .mono {
@@ -2457,6 +2461,13 @@ input[type="number"] {
 .card > *,
 .row > * {
   min-width: 0;
+}
+
+/* Short labels in flex rows keep their width; long text wraps instead of jamming. */
+.row > .muted {
+  flex-shrink: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .topbar {
@@ -4553,3 +4564,43 @@ html {
   font-weight: 650;
   color: var(--text);
 }
+
+/* ---------- accessibility ---------- */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+input:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Loading skeletons */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease infinite;
+  border-radius: var(--radius-sm);
+}
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.skeleton-line { height: 12px; margin: 6px 0; }
+.skeleton-card { height: 80px; margin: 8px 0; }
+
+/* Dark mode toggle (light theme) */
+[data-theme="light"] {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #eef0f4;
+  --surface-3: #e2e6ee;
+  --line: #d3d8e2;
+  --text: #1a1d24;
+  --muted: #5a6272;
+  --muted-2: #7a8292;
+}
+
+/* Small-screen guards: keep pills from being squished in flex rows. */
+.pill { flex-shrink: 0; }

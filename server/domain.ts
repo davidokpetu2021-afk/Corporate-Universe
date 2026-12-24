@@ -1125,6 +1125,8 @@ export function notify(
   extra?: NotificationExtra,
 ) {
   const id = randomUUID();
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const stamp = save?.now ? String(save.now) : nowIso();
   run(
     `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
      VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
@@ -1134,12 +1136,12 @@ export function notify(
     title,
     body,
     eventId,
-    nowIso(),
+    stamp,
     extra?.sender ?? defaultNotificationSender(app),
     extra?.attachment ? JSON.stringify(extra.attachment) : null,
     extra?.action ?? defaultNotificationAction(app),
     extra?.priority ?? "normal",
-    nowIso(),
+    stamp,
   );
   return id;
 }
@@ -1163,11 +1165,14 @@ export function recordNotice(playerId: string, textRaw: unknown, toneRaw: unknow
     playerId,
     text,
   );
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const gameNow = save?.now ? String(save.now) : nowIso();
+  const gameNowMs = Date.parse(gameNow);
   const action = decideNoticeAction(
     latest ? { created_at: String(latest.created_at) } : undefined,
-    Date.now(),
+    Number.isFinite(gameNowMs) ? gameNowMs : Date.now(),
   );
-  const stamp = nowIso();
+  const stamp = gameNow;
   if (action === "insert") {
     run(
       `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
@@ -2299,6 +2304,8 @@ export function recordEvent(
   source = "simulation",
 ): string {
   const id = randomUUID();
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const stamp = save?.now ? String(save.now) : nowIso();
   run(
     `INSERT INTO game_events (id, player_id, type, payload, source, visibility, created_at)
      VALUES (?, ?, ?, ?, ?, 'player', ?)`,
@@ -2307,7 +2314,7 @@ export function recordEvent(
     type,
     JSON.stringify(payload),
     source,
-    nowIso(),
+    stamp,
   );
   return id;
 }
@@ -3016,28 +3023,104 @@ const WEATHER_KINDS = [
   { label: "Harmattan haze", icon: "🌫️", rain: 10 },
 ];
 
+// Nigeria's climate: a dry season (roughly November to March, with harmattan
+// haze in December-February) and a rainy season (roughly April to October,
+// peaking June-September). Rain chances and temperatures follow that calendar.
+function nigeriaSeason(month: number): "dry" | "transition" | "rainy" | "peak" {
+  if (month === 11 || month <= 1) return "dry"; // Dec-Feb harmattan
+  if (month === 2 || month === 9 || month === 10) return "transition"; // Mar, Oct-Nov
+  if (month >= 5 && month <= 8) return "peak"; // Jun-Sep
+  return "rainy"; // Apr, May
+}
+
+function seasonRainRange(season: ReturnType<typeof nigeriaSeason>): [number, number] {
+  switch (season) {
+    case "dry":
+      return [3, 18];
+    case "transition":
+      return [15, 45];
+    case "rainy":
+      return [35, 70];
+    case "peak":
+      return [55, 90];
+  }
+}
+
+function seasonTempBase(season: ReturnType<typeof nigeriaSeason>): number {
+  switch (season) {
+    case "dry":
+      return 30;
+    case "transition":
+      return 29;
+    case "rainy":
+      return 26;
+    case "peak":
+      return 25;
+  }
+}
+
+function seasonHumidityBase(season: ReturnType<typeof nigeriaSeason>): number {
+  switch (season) {
+    case "dry":
+      return 32;
+    case "transition":
+      return 48;
+    case "rainy":
+      return 68;
+    case "peak":
+      return 78;
+  }
+}
+
 export function weatherFor(now: string) {
   const days: { date: string; label: string; icon: string; high: number; low: number; rain: number }[] = [];
   for (let i = 0; i < 5; i++) {
-    const date = new Date(Date.parse(now) + i * 86400_000).toISOString().slice(0, 10);
-    const seed = hashSeed(`lekota-${date}`);
-    const kind = WEATHER_KINDS[seed % WEATHER_KINDS.length];
-    const high = 27 + (seed % 8);
+    const date = new Date(Date.parse(now) + i * 86400_000);
+    const dateStr = date.toISOString().slice(0, 10);
+    const month = date.getUTCMonth();
+    const season = nigeriaSeason(month);
+    const seed = hashSeed(`lekota-${dateStr}`);
+    const [rainMin, rainMax] = seasonRainRange(season);
+    const rain = rainMin + (seed % (rainMax - rainMin + 1));
+    const high = seasonTempBase(season) + (seed % 6);
+    const harmattan = season === "dry" && (month === 11 || month === 0 || month === 1);
+    let label = "Sunny";
+    let icon = "☀️";
+    if (rain >= 70) {
+      label = "Heavy rain";
+      icon = "🌧️";
+    } else if (rain >= 40) {
+      label = "Light rain";
+      icon = "🌦️";
+    } else if (rain >= 20) {
+      label = "Cloudy";
+      icon = "⛅";
+    } else if (harmattan) {
+      label = "Harmattan haze";
+      icon = "🌫️";
+    }
     days.push({
-      date,
-      label: kind.label,
-      icon: kind.icon,
+      date: dateStr,
+      label,
+      icon,
       high,
-      low: high - 8 - (seed % 3),
-      rain: kind.rain,
+      low: high - 7 - (seed % 4),
+      rain,
     });
   }
   const today = days[0];
+  const todayMonth = new Date(Date.parse(now)).getUTCMonth();
+  const todaySeason = nigeriaSeason(todayMonth);
   return {
     city: "Lekota",
-    current: { ...today, humidity: 52 + (hashSeed(now.slice(0, 10)) % 35) },
+    current: { ...today, humidity: seasonHumidityBase(todaySeason) + (hashSeed(now.slice(0, 10)) % 12) },
     forecast: days.slice(1),
-    advisory: today.rain >= 70 ? "Carry an umbrella. Roads will flood in the low areas." : today.high >= 33 ? "Hot day. Drink water and avoid the open sun at noon." : "Fair weather for travel across the city.",
+    advisory:
+      today.rain >= 70
+        ? "Carry an umbrella. Roads will flood in the low areas."
+        : today.high >= 34
+          ? "Hot day. Drink water and avoid the open sun at noon."
+          : "Fair weather for travel across the city.",
   };
 }
 

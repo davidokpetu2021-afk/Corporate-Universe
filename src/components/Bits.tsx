@@ -15,9 +15,6 @@ export function Banner({
   tone,
   children,
   text,
-  className = "",
-  onClick,
-  role,
 }: {
   tone: "good" | "bad";
   children: ReactNode;
@@ -38,14 +35,9 @@ export function Banner({
     lastLogged.current = key;
     logNotice(plain, tone, `${location.pathname}${location.search}`);
   }, [plain, tone, logNotice, location.pathname, location.search]);
-  return (
-    <div className={`banner notice ${className}`.trim()} onClick={onClick} role={role}>
-      <span className="banner-icon" aria-hidden>
-        <LineIcon name="mail" size={16} />
-      </span>
-      <span className="banner-text">{children}</span>
-    </div>
-  );
+  // Notices stay in the notification centre and pop up at the top. They do not
+  // stay on the source page.
+  return null;
 }
 
 /** A card that folds away to one bar. Tap the bar to show the content. */
@@ -102,9 +94,9 @@ export function Card({
 
 export function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="row between">
-      <span className="section-label">{children}</span>
-      {action}
+    <div className="row between" style={{ gap: 6, flexWrap: "wrap" }}>
+      <span className="section-label" style={{ minWidth: 0, flex: "1 1 auto" }}>{children}</span>
+      {action ? <span style={{ flexShrink: 0 }}>{action}</span> : null}
     </div>
   );
 }
