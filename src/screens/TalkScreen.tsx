@@ -230,6 +230,7 @@ export default function TalkScreen() {
 
       <div className="composer">
         <input
+          aria-label="Message"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={() => setSuggestOpen(true)}

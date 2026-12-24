@@ -107,18 +107,19 @@ export default function FinanceScreen() {
           <Empty>You need two accounts to move money.</Empty>
         ) : (
           <div className="col" style={{ gap: 8 }}>
-            <select className="input" value={fromId} onChange={(e) => setFromId(e.target.value)}>
+            <select className="input" aria-label="From account" value={fromId} onChange={(e) => setFromId(e.target.value)}>
               {state.accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.label}</option>
               ))}
             </select>
-            <select className="input" value={toId} onChange={(e) => setToId(e.target.value)}>
+            <select className="input" aria-label="To account" value={toId} onChange={(e) => setToId(e.target.value)}>
               {state.accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.label}</option>
               ))}
             </select>
             <input
               className="input"
+              aria-label="Amount to transfer"
               type="number"
               placeholder="Amount"
               value={amount}

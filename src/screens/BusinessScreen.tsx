@@ -99,6 +99,7 @@ export default function BusinessScreen() {
               <div className="col" style={{ gap: 8 }}>
                 <select
                   className="input"
+                  aria-label="Business category"
                   value={category?.id ?? ""}
                   onChange={(e) => {
                     setCategoryId(e.target.value);
@@ -111,23 +112,24 @@ export default function BusinessScreen() {
                 </select>
                 <input
                   className="input"
+                  aria-label="Business name"
                   placeholder="Business name"
                   value={name}
                   maxLength={40}
                   onChange={(e) => setName(e.target.value)}
                 />
-                <select className="input" value={structure} onChange={(e) => setStructure(e.target.value)}>
+                <select className="input" aria-label="Business structure" value={structure} onChange={(e) => setStructure(e.target.value)}>
                   {(setup?.structures ?? []).map((s) => (
                     <option key={s.id} value={s.id}>{s.label}</option>
                   ))}
                 </select>
-                <select className="input" value={ownership} onChange={(e) => setOwnership(e.target.value)}>
+                <select className="input" aria-label="Ownership" value={ownership} onChange={(e) => setOwnership(e.target.value)}>
                   <option value="sole">Sole owner</option>
                   <option value="partnership">Partnership</option>
                   <option value="limited">Limited company with shares</option>
                 </select>
-                <label className="small muted">Registered address</label>
-                <select className="input" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+                <span className="small muted">Registered address</span>
+                <select className="input" aria-label="Registered address" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
                   {addresses.map((a) => (
                     <option key={a.id} value={a.id}>{a.name}</option>
                   ))}
@@ -135,6 +137,7 @@ export default function BusinessScreen() {
                 {config?.locations ? (
                   <select
                     className="input"
+                    aria-label="Operating location"
                     value={operatingLocationId}
                     onChange={(e) => setOperatingLocationId(e.target.value)}
                   >
@@ -147,6 +150,7 @@ export default function BusinessScreen() {
                 ) : null}
                 <input
                   className="input"
+                  aria-label="Opening capital"
                   type="number"
                   placeholder={`Opening capital (min ${naira(category?.minCapital ?? 0)})`}
                   value={capital}
@@ -382,6 +386,7 @@ export default function BusinessScreen() {
               <div className="col" style={{ gap: 8, marginTop: 8 }}>
                 <input
                   className="input"
+                  aria-label="Amount to move to the business account"
                   type="number"
                   placeholder="Amount"
                   value={fundAmount}
@@ -450,13 +455,14 @@ export default function BusinessScreen() {
                   </div>
                   <input
                     className="input"
+                    aria-label="Equipment name"
                     placeholder="Equipment name (optional)"
                     value={equipmentName}
                     maxLength={40}
                     onChange={(e) => setEquipmentName(e.target.value)}
                   />
-                  <label className="small muted">Staff</label>
-                  <select className="input" value={department || state.departments[0]?.name || ""} onChange={(e) => setDepartment(e.target.value)}>
+                  <span className="small muted">Staff</span>
+                  <select className="input" aria-label="Staff department" value={department || state.departments[0]?.name || ""} onChange={(e) => setDepartment(e.target.value)}>
                     {state.departments.map((d) => (
                       <option key={d.id} value={d.name}>
                         {d.name} · {d.headcount} staff
@@ -498,10 +504,11 @@ export default function BusinessScreen() {
                       The board approved {owned.hiring_approved} hire{owned.hiring_approved === 1 ? "" : "s"}. Hiring uses that approval.
                     </span>
                   ) : null}
-                  <label className="small muted">Business loan</label>
+                  <span className="small muted">Business loan</span>
                   <div className="row" style={{ gap: 6 }}>
                     <input
                       className="input"
+                      aria-label="Business loan amount"
                       type="number"
                       value={loanAmount}
                       onChange={(e) => setLoanAmount(e.target.value)}

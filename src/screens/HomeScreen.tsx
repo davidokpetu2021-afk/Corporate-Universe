@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { clock, gameDay, naira } from "../lib/format";
+import { nextStepFor } from "../lib/nextStep";
+import { weeklySummary } from "../lib/weekly";
 import { WorkTasks } from "../components/Work";
 
 const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
@@ -18,6 +20,8 @@ export default function HomeScreen() {
   const hour = new Date(liveNow).getUTCHours();
   const firstName = state.character.preferred_name || state.character.first_name;
   const homeLocation = state.housing?.home?.location_id ?? "ogene-villa";
+  const nextStep = nextStepFor(state);
+  const week = weeklySummary(state, liveNow);
 
   return (
     <div className="page">
@@ -49,6 +53,43 @@ export default function HomeScreen() {
           <Link className="btn grow" to="/life">
             Life
           </Link>
+        </div>
+      </Card>
+
+      <Card>
+        <span className="section-label">Next step</span>
+        <p style={{ margin: 0, fontWeight: 650, fontSize: 15.5, overflowWrap: "anywhere" }}>{nextStep.title}</p>
+        <p className="small muted" style={{ margin: 0, overflowWrap: "anywhere" }}>{nextStep.detail}</p>
+        {nextStep.to && nextStep.cta ? (
+          <Link className="btn btn-accent btn-block" to={nextStep.to}>
+            {nextStep.cta}
+          </Link>
+        ) : null}
+      </Card>
+
+      <Card>
+        <div className="row between">
+          <span className="section-label">This week</span>
+          <span className="small muted">Last {week.windowDays} days</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Money in</span>
+          <span className="mono">{naira(week.moneyIn)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Money out</span>
+          <span className="mono">{naira(week.moneyOut)}</span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Net</span>
+          <span className="mono">
+            {week.net < 0 ? "-" : "+"}
+            {naira(Math.abs(week.net))}
+          </span>
+        </div>
+        <div className="row between small">
+          <span className="muted">Tasks done</span>
+          <span>{week.tasksDone}</span>
         </div>
       </Card>
 

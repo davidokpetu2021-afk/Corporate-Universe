@@ -114,18 +114,19 @@ export function BankApp() {
       <Card className="accent">
         <span className="section-label">Transfer between accounts</span>
         <div className="col" style={{ gap: 8 }}>
-          <select className="input" value={fromId} onChange={(e) => setFromId(e.target.value)}>
+          <select className="input" aria-label="From account" value={fromId} onChange={(e) => setFromId(e.target.value)}>
             {state.accounts.map((a) => (
               <option key={a.id} value={a.id}>{a.label}</option>
             ))}
           </select>
-          <select className="input" value={toId} onChange={(e) => setToId(e.target.value)}>
+          <select className="input" aria-label="To account" value={toId} onChange={(e) => setToId(e.target.value)}>
             {state.accounts.map((a) => (
               <option key={a.id} value={a.id}>{a.label}</option>
             ))}
           </select>
           <input
             className="input"
+            aria-label="Amount to transfer"
             type="number"
             placeholder="Amount"
             value={amount}
@@ -142,6 +143,7 @@ export function BankApp() {
         <div className="col" style={{ gap: 8 }}>
           <input
             className="input"
+            aria-label="Recipient account number"
             inputMode="numeric"
             placeholder="Account number (10 digits)"
             value={sendTo}
@@ -149,6 +151,7 @@ export function BankApp() {
           />
           <input
             className="input"
+            aria-label="Amount to send"
             type="number"
             placeholder="Amount"
             value={sendAmount}
@@ -169,6 +172,7 @@ export function BankApp() {
         <div className="row" style={{ gap: 8 }}>
           <input
             className="input grow"
+            aria-label="Loan amount"
             type="number"
             placeholder="Loan amount"
             value={loanAmount}

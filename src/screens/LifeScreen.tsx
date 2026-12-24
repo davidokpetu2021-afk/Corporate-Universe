@@ -129,12 +129,14 @@ export default function LifeScreen() {
               <div className="row" style={{ gap: 8 }}>
                 <input
                   className="input grow"
+                  aria-label="Child's first name"
                   placeholder="First name"
                   value={firstName}
                   onChange={(e) => setFirstName(e.target.value)}
                 />
                 <input
                   className="input"
+                  aria-label="Child's surname"
                   style={{ width: 110 }}
                   placeholder="Surname"
                   value={surname}

@@ -213,9 +213,9 @@ function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
         ))}
         {meeting.status !== "held" ? (
           <div className="col" style={{ gap: 6, marginTop: 8 }}>
-            <input className="input" placeholder="Document name" value={docName} maxLength={100} onChange={(e) => setDocName(e.target.value)} />
-            <input className="input" placeholder="Short summary (optional)" value={docSummary} maxLength={300} onChange={(e) => setDocSummary(e.target.value)} />
-            <input className="input" placeholder="Review note (needed to flag)" value={reviewNote} maxLength={300} onChange={(e) => setReviewNote(e.target.value)} />
+            <input className="input" aria-label="Document name" placeholder="Document name" value={docName} maxLength={100} onChange={(e) => setDocName(e.target.value)} />
+            <input className="input" aria-label="Document summary" placeholder="Short summary (optional)" value={docSummary} maxLength={300} onChange={(e) => setDocSummary(e.target.value)} />
+            <input className="input" aria-label="Review note" placeholder="Review note (needed to flag)" value={reviewNote} maxLength={300} onChange={(e) => setReviewNote(e.target.value)} />
             <button
               className="btn btn-sm btn-block"
               disabled={busy !== null || docName.trim().length < 3}
@@ -244,14 +244,15 @@ function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
         <Card>
           <span className="section-label">File a proposal</span>
           <div className="col" style={{ gap: 6 }}>
-            <select className="input" value={proposalType} onChange={(e) => setProposalType(e.target.value)}>
+            <select className="input" aria-label="Proposal type" value={proposalType} onChange={(e) => setProposalType(e.target.value)}>
               {PROPOSAL_TYPES.map((p) => (
                 <option key={p.id} value={p.id}>{p.label}</option>
               ))}
             </select>
-            <input className="input" placeholder="Proposal title" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+            <input className="input" aria-label="Proposal title" placeholder="Proposal title" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
             <input
               className="input"
+              aria-label="Amount in naira"
               type="number"
               placeholder="Amount in naira (0 if not a money proposal)"
               value={amount}
@@ -259,20 +260,21 @@ function MeetingDetail({ meeting }: { meeting: BoardMeeting }) {
             />
             <input
               className="input"
+              aria-label="Percentage"
               type="number"
               placeholder="Percentage (salary changes only)"
               value={percent}
               onChange={(e) => setPercent(e.target.value)}
             />
             {state.departments.length > 0 ? (
-              <select className="input" value={target} onChange={(e) => setTarget(e.target.value)}>
+              <select className="input" aria-label="Department" value={target} onChange={(e) => setTarget(e.target.value)}>
                 <option value="">No department</option>
                 {state.departments.map((d) => (
                   <option key={d.id} value={d.name}>{d.name}</option>
                 ))}
               </select>
             ) : null}
-            <input className="input" placeholder="Short note (optional)" value={detail} maxLength={200} onChange={(e) => setDetail(e.target.value)} />
+            <input className="input" aria-label="Short note" placeholder="Short note (optional)" value={detail} maxLength={200} onChange={(e) => setDetail(e.target.value)} />
             <button
               className="btn btn-accent btn-block"
               disabled={busy !== null || title.trim().length < 3}
@@ -444,18 +446,19 @@ export function BoardroomApp() {
             <Card>
               <span className="section-label">Schedule a meeting</span>
               <div className="col" style={{ gap: 6 }}>
-                <input className="input" placeholder="Meeting title" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
-                <select className="input" value={meetingType} onChange={(e) => setMeetingType(e.target.value)}>
+                <input className="input" aria-label="Meeting title" placeholder="Meeting title" value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
+                <select className="input" aria-label="Meeting type" value={meetingType} onChange={(e) => setMeetingType(e.target.value)}>
                   {board.meetingTypes.map((t) => (
                     <option key={t.id} value={t.id}>{t.label}</option>
                   ))}
                 </select>
                 <div className="row" style={{ gap: 6 }}>
-                  <input className="input" type="number" placeholder="Starts in hours" value={inHours} onChange={(e) => setInHours(e.target.value)} />
-                  <input className="input" type="number" placeholder="Minutes" value={duration} onChange={(e) => setDuration(e.target.value)} />
+                  <input className="input" aria-label="Starts in hours" type="number" placeholder="Starts in hours" value={inHours} onChange={(e) => setInHours(e.target.value)} />
+                  <input className="input" aria-label="Duration in minutes" type="number" placeholder="Minutes" value={duration} onChange={(e) => setDuration(e.target.value)} />
                 </div>
                 <textarea
                   className="input"
+                  aria-label="Agenda"
                   rows={4}
                   placeholder={"One agenda line per row\nApprove the equipment budget\nReview the expansion plan"}
                   value={agenda}
@@ -469,6 +472,7 @@ export function BoardroomApp() {
                         <span>{d.name} · {d.role}</span>
                         <input
                           type="checkbox"
+                          aria-label={`Invite ${d.name}`}
                           checked={invited[d.person_id] ?? true}
                           onChange={(e) => setInvited((prev) => ({ ...prev, [d.person_id]: e.target.checked }))}
                         />

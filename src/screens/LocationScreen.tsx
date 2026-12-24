@@ -540,6 +540,7 @@ export default function LocationScreen() {
           <div className="row" style={{ gap: 8, marginTop: 8, flexWrap: "wrap" }}>
             <select
               className="input"
+              aria-label="HR topic"
               style={{ flex: 1, minWidth: 140 }}
               value={hrTopic}
               onChange={(e) => setHrTopic(e.target.value)}

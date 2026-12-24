@@ -2,9 +2,9 @@ import { Suspense, lazy, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 
-import AdminScreen from "./screens/AdminScreen";
 import { GameProvider, useGame } from "./state/GameContext";
 
+const AdminScreen = lazy(() => import("./screens/AdminScreen"));
 const Onboarding = lazy(() => import("./screens/Onboarding"));
 const HomeScreen = lazy(() => import("./screens/HomeScreen"));
 const WorldScreen = lazy(() => import("./screens/WorldScreen"));
@@ -33,7 +33,13 @@ function Root() {
   const { state, loading, config, error } = useGame();
   const location = useLocation();
 
-  if (location.pathname === "/admin") return <AdminScreen />;
+  if (location.pathname === "/admin") {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <AdminScreen />
+      </Suspense>
+    );
+  }
 
   if (loading) {
     return (

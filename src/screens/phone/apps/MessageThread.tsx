@@ -175,6 +175,7 @@ export function MessageThread() {
           <LineIcon name="paperclip" size={18} />
         </button>
         <input
+          aria-label="Message"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={() => setSuggestOpen(true)}

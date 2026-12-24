@@ -17,7 +17,20 @@ export function resetPlayerKey(): string {
   return key;
 }
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  /** True when the browser could not reach the server at all. */
+  network: boolean;
+  constructor(message: string, network = false) {
+    super(message);
+    this.network = network;
+  }
+}
+
+// One listener for the connection state, set by the game provider.
+let connectionHandler: ((online: boolean) => void) | null = null;
+export function setConnectionHandler(fn: ((online: boolean) => void) | null): void {
+  connectionHandler = fn;
+}
 
 async function request<T>(path: string, body?: unknown, extraHeaders?: Record<string, string>): Promise<T> {
   let response: Response;
@@ -30,8 +43,10 @@ async function request<T>(path: string, body?: unknown, extraHeaders?: Record<st
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError("No connection to the game server. Your last state is still on screen.");
+    connectionHandler?.(false);
+    throw new ApiError("No connection to the game server. Your last state is still on screen.", true);
   }
+  connectionHandler?.(true);
   const text = await response.text();
   const data = text ? JSON.parse(text) : {};
   if (!response.ok) throw new ApiError(data.error ?? "Request failed.");

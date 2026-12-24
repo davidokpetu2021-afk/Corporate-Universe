@@ -16,7 +16,7 @@ const NAV = [
 ];
 
 export default function Layout() {
-  const { state, liveNow, error, clearError, markRead } = useGame();
+  const { state, liveNow, error, offline, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
   const lastTapRef = useRef(0);
   const location = useLocation();
@@ -74,6 +74,14 @@ export default function Layout() {
           {unread > 0 ? <span className="pill info" style={{ marginLeft: 2 }}>{unread}</span> : null}
         </button>
       </header>
+
+      {offline ? (
+        <div className="shell-banner">
+          <div className="shell-status" role="status" aria-live="polite">
+            Reconnecting… Your last state is still on screen.
+          </div>
+        </div>
+      ) : null}
 
       {error ? (
         <div className="shell-banner">

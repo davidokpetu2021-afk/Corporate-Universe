@@ -186,6 +186,29 @@ p {
   padding: 0 16px;
 }
 
+.shell-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.shell-status::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted-2);
+}
+
 .phone-shell .shell-banner {
   position: fixed;
   top: 70px;
@@ -281,23 +304,35 @@ p {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   width: 100%;
   padding: 13px 14px;
   text-align: left;
 }
 
 .collapse-title {
+  flex: 1 1 45%;
   font-size: 13.5px;
   font-weight: 650;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .collapse-side {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.collapse-side .small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .collapse-arrow {

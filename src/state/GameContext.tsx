@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, api, resetPlayerKey } from "../lib/api";
+import { ApiError, api, resetPlayerKey, setConnectionHandler } from "../lib/api";
 import { barsToNoticesEnabled } from "../lib/noticePrefs";
 import type { GameConfig, GameState } from "../types";
 
@@ -175,6 +175,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not load the save.");
     }
+  }, []);
+
+  // Every failed fetch marks the game offline; any successful fetch clears it.
+  useEffect(() => {
+    setConnectionHandler((online) => setOffline(!online));
+    return () => setConnectionHandler(null);
   }, []);
 
   // Reconnect handling: react to network changes.
