@@ -2,7 +2,7 @@
 // Run with: npx tsx scripts/db-check.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -12,7 +12,7 @@ const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkFresh(): Promise<void> {
-  const { db } = await import("../server/db.ts");
+  const { db, backupDatabase } = await import("../server/db.ts");
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
     (r) => r.name,
   );
@@ -29,6 +29,8 @@ async function checkFresh(): Promise<void> {
     "INSERT INTO adoptions (id, player_id, stage, started_at, stage_at) VALUES ('ad-1', 'p-1', 'waiting', '2026-01-01', '2026-01-01')",
   ).run();
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM adoptions").get() as { n: number }).n, 1);
+  const backup = backupDatabase();
+  assert.ok(backup && existsSync(backup), "a database backup file is written");
 }
 
 async function checkOld(): Promise<void> {

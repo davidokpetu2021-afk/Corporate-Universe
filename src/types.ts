@@ -1275,6 +1275,14 @@ export interface BoardroomInfo {
   reason: string | null;
 }
 
+export interface WeeklySummary {
+  moneyIn: number;
+  moneyOut: number;
+  net: number;
+  tasksDone: number;
+  windowDays: number;
+}
+
 export interface GameState {
   business?: BusinessInfo;
   boardroom?: BoardroomInfo;
@@ -1310,6 +1318,7 @@ export interface GameState {
   netWorth: NetWorth;
   shareholdings: Shareholding[];
   bills: Bill[];
+  weekly: WeeklySummary;
   weather: WeatherInfo;
   sports: SportsInfo;
   market: MarketQuote[];

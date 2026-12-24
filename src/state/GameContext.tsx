@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ApiError, api, resetPlayerKey, setConnectionHandler } from "../lib/api";
+import { ApiError, api, resetPlayerKey, setConnectionHandler, setPlayerKey } from "../lib/api";
 import { barsToNoticesEnabled } from "../lib/noticePrefs";
 import type { GameConfig, GameState } from "../types";
 
@@ -121,6 +121,7 @@ interface GameContextValue {
   registerBirth: (visitId: string) => Promise<string | null>;
   startAdoption: () => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
+  restoreSave: (code: string) => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
 
@@ -1069,6 +1070,26 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
   const buyInsurance = useCallback(() => act("insurance", () => api.buyInsurance()), [act]);
 
+  // Open a save on this device from its recovery code. The old device key
+  // stays on the server, so the code can open the same save again later.
+  const restoreSave = useCallback(async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (code.length < 8) return "Enter the full recovery code.";
+    setBusy("restore");
+    setError(null);
+    try {
+      const result = await api.loadStateForKey(code);
+      if (!("player" in result) || !result.player) return "No save was found for that code.";
+      setPlayerKey(code);
+      setState(result as GameState);
+      return null;
+    } catch (e) {
+      return e instanceof ApiError ? e.message : "Could not open that save.";
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const startNewGame = useCallback(async () => {
     setBusy("new-game");
     setError(null);
@@ -1163,6 +1184,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      restoreSave,
       startNewGame,
     }),
     [
@@ -1241,6 +1263,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      restoreSave,
       startNewGame,
     ],
   );

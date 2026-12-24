@@ -1,7 +1,7 @@
 // Relational persistence for THE CORPORATE UNIVERSE.
 // Uses the SQLite engine that ships with Node, so there is no native build step.
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const DB_PATH = resolve(process.env.DB_PATH ?? "server/data/corporate-universe.db");
@@ -975,6 +975,42 @@ db.exec(`
   UPDATE notifications SET app = 'gym' WHERE app = 'mail' AND sender = 'Gym desk';
   UPDATE notifications SET app = 'housing' WHERE app = 'mail' AND sender IN ('Estate office', 'Property registry', 'Landlord');
 `);
+
+// ---- Automatic database backups -------------------------------------------
+// One SQLite file holds every player. Copy a consistent snapshot on start and
+// every 12 hours, and keep the newest 14 files (about one week of copies).
+const BACKUP_DIR = resolve(process.env.BACKUP_DIR ?? resolve(dirname(DB_PATH), "backups"));
+const rawBackupKeep = Number(process.env.BACKUP_KEEP ?? 14);
+const BACKUP_KEEP = Number.isFinite(rawBackupKeep) && rawBackupKeep >= 1 ? Math.floor(rawBackupKeep) : 14;
+const BACKUP_INTERVAL_MS = 12 * 60 * 60 * 1000;
+
+export function backupDatabase(): string | null {
+  try {
+    mkdirSync(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\..+$/, "");
+    const target = resolve(BACKUP_DIR, `corporate-universe-${stamp}.db`);
+    if (existsSync(target)) return target;
+    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    const files = readdirSync(BACKUP_DIR)
+      .filter((name) => name.startsWith("corporate-universe-") && name.endsWith(".db"))
+      .sort();
+    while (files.length > BACKUP_KEEP) {
+      const old = files.shift()!;
+      try {
+        unlinkSync(resolve(BACKUP_DIR, old));
+      } catch {
+        // A locked old copy can be removed on the next pass.
+      }
+    }
+    return target;
+  } catch (error) {
+    console.error("Database backup failed:", error);
+    return null;
+  }
+}
+
+backupDatabase();
+setInterval(backupDatabase, BACKUP_INTERVAL_MS).unref();
 
 export function resetPlayerData(playerId: string) {
   const tables = [

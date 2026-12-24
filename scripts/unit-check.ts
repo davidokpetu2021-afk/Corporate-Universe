@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { addDays, formatAccount, formatPhone, npcRank, phoneForNpc, accountNumberFor } from "../server/domain.ts";
 import { nextStepFor } from "../src/lib/nextStep.ts";
-import { weeklySummary } from "../src/lib/weekly.ts";
+import { weeklyFromRows } from "../server/weekly.ts";
 import type { GameState } from "../src/types.ts";
 
 assert.equal(npcRank("Chief Executive Officer"), 10);
@@ -69,27 +69,27 @@ const tx = (daysAgo: number, amount: number, type: string, status = "posted") =>
   type,
   status,
 });
-const week = weeklySummary(
-  {
-    save: { now },
-    transactions: [
-      tx(1, 1000, "salary"),
-      tx(2, -250, "bill_electricity"),
-      tx(3, -5000, "transfer"),
-      tx(8, 9999, "salary"),
-      tx(1, -70, "share_purchase", "pending"),
-    ],
-    workTasks: [
-      { status: "done", completed_at: new Date(Date.parse(now) - 2 * 86400_000).toISOString() },
-      { status: "done", completed_at: new Date(Date.parse(now) - 9 * 86400_000).toISOString() },
-      { status: "open", completed_at: null },
-    ],
-  } as unknown as Parameters<typeof weeklySummary>[0],
+
+// The server weekly totals apply the rules to any number of rows.
+const serverWeek = weeklyFromRows(
+  [
+    { timestamp: tx(1, 1000, "salary").timestamp, amount: 1000, type: "salary", status: "posted" },
+    { timestamp: tx(2, -250, "bill_electricity").timestamp, amount: -250, type: "bill_electricity", status: "posted" },
+    { timestamp: tx(3, -5000, "transfer").timestamp, amount: -5000, type: "transfer", status: "posted" },
+    { timestamp: tx(8, 9999, "salary").timestamp, amount: 9999, type: "salary", status: "posted" },
+    { timestamp: tx(1, -70, "share_purchase").timestamp, amount: -70, type: "share_purchase", status: "pending" },
+  ],
+  [
+    new Date(Date.parse(now) - 2 * 86400_000).toISOString(),
+    new Date(Date.parse(now) - 9 * 86400_000).toISOString(),
+    null,
+  ],
   now,
 );
-assert.equal(week.moneyIn, 1000);
-assert.equal(week.moneyOut, 250);
-assert.equal(week.net, 750);
-assert.equal(week.tasksDone, 1);
+assert.equal(serverWeek.moneyIn, 1000);
+assert.equal(serverWeek.moneyOut, 250);
+assert.equal(serverWeek.net, 750);
+assert.equal(serverWeek.tasksDone, 1);
+assert.equal(serverWeek.windowDays, 7);
 
 console.log("Unit check passed.");

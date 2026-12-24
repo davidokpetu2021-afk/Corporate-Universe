@@ -2,11 +2,12 @@ import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { fullDate } from "../lib/format";
+import { getPlayerKey } from "../lib/api";
 import { ATTRIBUTES } from "../types";
 
 export default function ProfileScreen() {
   const state = useGameState();
-  const { startNewGame, config, lastSyncedAt } = useGame();
+  const { startNewGame, restoreSave, config, lastSyncedAt, busy } = useGame();
 
   const exportSave = () => {
     try {
@@ -22,6 +23,24 @@ export default function ProfileScreen() {
     }
   };
   const [confirm, setConfirm] = useState(false);
+  const [recoveryInput, setRecoveryInput] = useState("");
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const [copyMessage, setCopyMessage] = useState<string | null>(null);
+  const recoveryCode = getPlayerKey();
+  const copyRecovery = async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCode);
+      setCopyMessage("Recovery code copied.");
+    } catch {
+      setCopyMessage("Select the code and copy it.");
+    }
+  };
+  const useRecovery = async () => {
+    setRecoveryMessage(null);
+    const problem = await restoreSave(recoveryInput);
+    if (problem) setRecoveryMessage(problem);
+    else setRecoveryInput("");
+  };
   const c = state.character;
   const background = config?.backgrounds.find((b) => b.id === c.background);
   const personality = config?.personalities.find((p) => p.id === c.personality);
@@ -133,6 +152,45 @@ export default function ProfileScreen() {
           <button type="button" className="btn btn-sm btn-ghost grow" onClick={exportSave}>
             Export save
           </button>
+        </div>
+        <div className="col" style={{ gap: 6, marginTop: 8 }}>
+          <span className="small muted">Recovery code for this save</span>
+          <code className="small mono" style={{ overflowWrap: "anywhere", userSelect: "all" }}>
+            {recoveryCode}
+          </code>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => void copyRecovery()}>
+            Copy recovery code
+          </button>
+          {copyMessage ? <span className="small muted">{copyMessage}</span> : null}
+        </div>
+        <div className="col" style={{ gap: 6, marginTop: 8 }}>
+          <label className="field-label" htmlFor="recovery-code">
+            Open a save with a recovery code
+          </label>
+          <input
+            id="recovery-code"
+            className="input"
+            value={recoveryInput}
+            onChange={(e) => {
+              setRecoveryInput(e.target.value);
+              setRecoveryMessage(null);
+            }}
+            placeholder="Paste recovery code"
+            autoComplete="off"
+          />
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={busy !== null || recoveryInput.trim().length < 8}
+            onClick={() => void useRecovery()}
+          >
+            Open save
+          </button>
+          {recoveryMessage ? (
+            <span className="small" style={{ color: "var(--bad)" }}>
+              {recoveryMessage}
+            </span>
+          ) : null}
         </div>
         <div className="row between small">
           <span className="muted">Object</span>

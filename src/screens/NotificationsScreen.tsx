@@ -10,14 +10,24 @@ export default function NotificationsScreen() {
   const { markRead, busy } = useGame();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<string>("all");
+  const [readFilter, setReadFilter] = useState<"all" | "unread" | "read">("all");
+  const [query, setQuery] = useState("");
 
   const all = state.notifications;
   const lifeEvents = state.lifeEvents ?? [];
+  const unreadCount = all.filter((n) => !n.read).length;
   const apps: string[] = [];
   for (const n of all) if (!apps.includes(n.app)) apps.push(n.app);
   const active = filter === "all" || filter === "life" || apps.includes(filter) ? filter : "all";
-  const list: Notification[] =
+  const baseList: Notification[] =
     active === "life" ? lifeEvents : active === "all" ? all : all.filter((n) => n.app === active);
+  const needle = query.trim().toLowerCase();
+  const list = baseList.filter((n) => {
+    if (readFilter === "unread" && n.read) return false;
+    if (readFilter === "read" && !n.read) return false;
+    if (!needle) return true;
+    return [n.title, n.body, n.sender].some((part) => String(part ?? "").toLowerCase().includes(needle));
+  });
 
   const openSource = (id: string, action?: string | null) => {
     void markRead(id);
@@ -41,6 +51,33 @@ export default function NotificationsScreen() {
         </div>
       ) : null}
 
+      <div className="field">
+        <label className="field-label" htmlFor="notification-search">
+          Search notifications
+        </label>
+        <input
+          id="notification-search"
+          className="input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Title, text or sender"
+          type="search"
+        />
+      </div>
+
+      <div className="chip-row">
+        {(["all", "unread", "read"] as const).map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`chip ${readFilter === id ? "selected" : ""}`}
+            onClick={() => setReadFilter(id)}
+          >
+            {id === "all" ? "All read states" : id === "unread" ? `Unread${unreadCount > 0 ? ` · ${unreadCount}` : ""}` : "Read"}
+          </button>
+        ))}
+      </div>
+
       <div className="chip-row">
         <button className={`chip ${active === "all" ? "selected" : ""}`} onClick={() => setFilter("all")}>
           All
@@ -57,11 +94,13 @@ export default function NotificationsScreen() {
 
       {list.length === 0 ? (
         <Empty>
-          {active === "life"
-            ? "No life events from your relations yet."
-            : active === "all"
-              ? "No notifications yet."
-              : `No ${appLabel(active)} notifications yet.`}
+          {needle || readFilter !== "all"
+            ? "No notifications match these filters."
+            : active === "life"
+              ? "No life events from your relations yet."
+              : active === "all"
+                ? "No notifications yet."
+                : `No ${appLabel(active)} notifications yet.`}
         </Empty>
       ) : (
         <div className="list">

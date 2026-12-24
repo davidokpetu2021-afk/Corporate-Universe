@@ -19,6 +19,48 @@ export default function Layout() {
   const { state, liveNow, error, offline, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
   const lastTapRef = useRef(0);
+  const sheetRef = useRef<HTMLDivElement>(null);
+
+  // The bell sheet works by keyboard: focus moves inside, Tab stays inside,
+  // Escape closes it and focus returns to the bell button.
+  useEffect(() => {
+    if (!bellOpen) return;
+    const sheet = sheetRef.current;
+    const previous = document.activeElement as HTMLElement | null;
+    sheet?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setBellOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !sheet) return;
+      const items = Array.from(
+        sheet.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null);
+      if (items.length === 0) {
+        event.preventDefault();
+        sheet.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.();
+    };
+  }, [bellOpen]);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -127,7 +169,15 @@ export default function Layout() {
 
       {bellOpen ? (
         <div className="sheet-backdrop" onClick={() => setBellOpen(false)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="sheet"
+            ref={sheetRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications"
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="row between">
               <h3 className="card-title">Notifications</h3>
               <div className="row" style={{ gap: 6 }}>

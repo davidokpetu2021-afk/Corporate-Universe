@@ -9,6 +9,7 @@ export function PropertyApp() {
   const { config, buyProperty, sellProperty, upgradeProperty, busy } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"car" | "restaurant" | "school" | "shop" | "transport">("car");
+  const [confirmSell, setConfirmSell] = useState<string | null>(null);
   const properties = config?.properties ?? [];
   const owned = state.assets.filter((a) => a.status === "owned");
   const monthlyNet = owned.reduce((sum, a) => sum + a.monthly_income - a.monthly_upkeep, 0);
@@ -31,6 +32,7 @@ export function PropertyApp() {
 
   const sell = async (assetId: string) => {
     if (busy) return;
+    setConfirmSell(null);
     setNotice(null);
     const message = await sellProperty(assetId);
     if (message) setNotice(message);
@@ -92,22 +94,36 @@ export function PropertyApp() {
                   <span className="small muted">You own your home. Rent has stopped. Renting and buying homes is in the Housing app.</span>
                 ) : null}
                 {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
-                <div className="row" style={{ gap: 8, marginTop: 6 }}>
-                  <button
-                    className="btn btn-sm btn-ghost grow"
-                    disabled={busy !== null || level >= 3}
-                    onClick={() => void upgrade(a.id)}
-                  >
-                    {level >= 3 ? "Top level" : `Upgrade · ${naira(upgradeCost)}`}
-                  </button>
-                  <button
-                    className="btn btn-sm grow"
-                    disabled={busy !== null}
-                    onClick={() => void sell(a.id)}
-                  >
-                    Sell · {naira(Math.round(a.value * 0.85))}
-                  </button>
-                </div>
+                {confirmSell === a.id ? (
+                  <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                    <span className="small muted" style={{ flex: "1 1 100%" }}>
+                      Sell {a.name} for {naira(Math.round(a.value * 0.85))}? This cannot be undone.
+                    </span>
+                    <button className="btn btn-sm btn-ghost grow" onClick={() => setConfirmSell(null)}>
+                      Cancel
+                    </button>
+                    <button className="btn btn-sm btn-danger grow" disabled={busy !== null} onClick={() => void sell(a.id)}>
+                      Confirm sell
+                    </button>
+                  </div>
+                ) : (
+                  <div className="row" style={{ gap: 8, marginTop: 6 }}>
+                    <button
+                      className="btn btn-sm btn-ghost grow"
+                      disabled={busy !== null || level >= 3}
+                      onClick={() => void upgrade(a.id)}
+                    >
+                      {level >= 3 ? "Top level" : `Upgrade · ${naira(upgradeCost)}`}
+                    </button>
+                    <button
+                      className="btn btn-sm grow"
+                      disabled={busy !== null}
+                      onClick={() => setConfirmSell(a.id)}
+                    >
+                      Sell · {naira(Math.round(a.value * 0.85))}
+                    </button>
+                  </div>
+                )}
               </Card>
             );
           })}

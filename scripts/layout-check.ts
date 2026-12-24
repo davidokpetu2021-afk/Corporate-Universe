@@ -1,7 +1,7 @@
-// Small-screen layout check: loads the main screens at 320 px in a headless browser
-// and fails if visible text is clipped or a page scrolls sideways.
-// Needs Playwright and its Chromium. Without a browser, the check skips with a note
-// (set LAYOUT_CHECK_REQUIRED=1 to make a missing browser a failure instead).
+// Small-screen layout check: loads the main screens in a headless browser and
+// fails if visible text is clipped or a page scrolls sideways.
+// The check runs at phone, tablet and desktop widths. A missing browser is a
+// failure, so the scan always runs.
 // Run with: npx tsx scripts/layout-check.ts (after npm run build)
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -10,8 +10,11 @@ import { join } from "node:path";
 
 const PORT = 3600 + Math.floor(Math.random() * 300);
 const BASE = `http://127.0.0.1:${PORT}`;
-const VIEWPORT = { width: 320, height: 800 };
-const REQUIRED = process.env.LAYOUT_CHECK_REQUIRED === "1";
+const VIEWPORTS = [
+  { width: 320, height: 800 },
+  { width: 768, height: 1024 },
+  { width: 1280, height: 900 },
+];
 
 if (!existsSync("dist/index.html")) {
   throw new Error("dist/index.html is missing. Run npm run build first.");
@@ -43,24 +46,19 @@ const PAGES: { player: Player; path: string }[] = [
   { player: "founder", path: "/phone/boardportal" },
 ];
 
-function skip(reason: string): never {
-  if (REQUIRED) throw new Error(`Layout check needs a browser: ${reason}`);
-  console.log(`Layout check skipped: ${reason}`);
-  process.exit(0);
-}
-
 let chromium: typeof import("playwright").chromium;
 try {
   ({ chromium } = await import("playwright"));
 } catch {
-  skip("Playwright is not installed. Run: npm i -D playwright");
+  throw new Error("Layout check needs Playwright. Run: npm i -D playwright");
 }
 
 let browser: import("playwright").Browser;
 try {
   browser = await chromium.launch();
-} catch {
-  skip("Chromium is not installed. Run: npx playwright install chromium");
+} catch (error) {
+  const detail = error instanceof Error ? error.message : String(error);
+  throw new Error(`Layout check needs Chromium. Run: npx playwright install chromium. ${detail}`);
 }
 
 async function waitForHealth(): Promise<void> {
@@ -117,7 +115,7 @@ try {
 
   const contexts = {} as Record<Player, import("playwright").BrowserContext>;
   for (const player of ["employed", "founder"] as Player[]) {
-    const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    const context = await browser.newContext({ viewport: VIEWPORTS[0], deviceScaleFactor: 1 });
     await context.addInitScript((key) => {
       try {
         localStorage.setItem("corporate-universe.player-key", key);
@@ -128,91 +126,94 @@ try {
     contexts[player] = context;
   }
 
-  for (const entry of PAGES) {
-    const page = await contexts[entry.player].newPage();
-    await page.goto(`${BASE}${entry.path}`, { waitUntil: "networkidle", timeout: 30_000 });
-    await page.waitForTimeout(450);
+  for (const viewport of VIEWPORTS) {
+    for (const entry of PAGES) {
+      const page = await contexts[entry.player].newPage();
+      await page.setViewportSize(viewport);
+      await page.goto(`${BASE}${entry.path}`, { waitUntil: "networkidle", timeout: 30_000 });
+      await page.waitForTimeout(450);
 
-    const issues = await page.evaluate(() => {
-      const vw = window.innerWidth;
-      const found: { what: string; detail: string }[] = [];
-      const root = document.documentElement;
-      if (root.scrollWidth > vw + 1) {
-        found.push({ what: "page", detail: `page scrolls sideways: ${root.scrollWidth}px > ${vw}px` });
-      }
-      // .truncate and .mail-preview use a planned ellipsis; screen readers still get the full text.
-      const skipSelector = ".sr-only, .truncate, .mail-preview, [aria-hidden='true'], script, style, noscript";
-      const seen = new Set<string>();
-      for (const el of Array.from(document.querySelectorAll("body *"))) {
-        if (el.closest(skipSelector)) continue;
-        let textNode: Text | null = null;
-        for (const node of Array.from(el.childNodes)) {
-          if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim().length > 1) {
-            textNode = node as Text;
-            break;
+      const issues = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const found: { what: string; detail: string }[] = [];
+        const root = document.documentElement;
+        if (root.scrollWidth > vw + 1) {
+          found.push({ what: "page", detail: `page scrolls sideways: ${root.scrollWidth}px > ${vw}px` });
+        }
+        // .truncate and .mail-preview use a planned ellipsis; screen readers still get the full text.
+        const skipSelector = ".sr-only, .truncate, .mail-preview, [aria-hidden='true'], script, style, noscript";
+        const seen = new Set<string>();
+        for (const el of Array.from(document.querySelectorAll("body *"))) {
+          if (el.closest(skipSelector)) continue;
+          let textNode: Text | null = null;
+          for (const node of Array.from(el.childNodes)) {
+            if (node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim().length > 1) {
+              textNode = node as Text;
+              break;
+            }
           }
-        }
-        if (!textNode) continue;
-        const cs = getComputedStyle(el);
-        if (cs.display === "none" || cs.visibility === "hidden") continue;
-        const r = el.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
+          if (!textNode) continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden") continue;
+          const r = el.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
 
-        // Text inside a horizontal scroller is allowed to extend past the edge.
-        let intentionalScroll = false;
-        for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
-          const ps = getComputedStyle(parent);
-          if ((ps.overflowX === "auto" || ps.overflowX === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
-            intentionalScroll = true;
-            break;
+          // Text inside a horizontal scroller is allowed to extend past the edge.
+          let intentionalScroll = false;
+          for (let parent = el.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+            const ps = getComputedStyle(parent);
+            if ((ps.overflowX === "auto" || ps.overflowX === "scroll") && parent.scrollWidth > parent.clientWidth + 1) {
+              intentionalScroll = true;
+              break;
+            }
           }
+          if (intentionalScroll) continue;
+
+          const clippedX = el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible";
+          const clipsY = cs.overflowY !== "visible" && cs.overflowY !== "auto" && cs.overflowY !== "scroll";
+          const clippedY = clipsY && el.scrollHeight > el.clientHeight + 1;
+          const outside = r.right > vw + 1 || r.left < -1;
+
+          // One or two letters per line means something squeezed the text column.
+          const ownText = (textNode.textContent ?? "").replace(/\s+/g, " ").trim();
+          let squeezed = false;
+          if (ownText.length >= 4 && cs.writingMode.startsWith("horizontal")) {
+            const range = document.createRange();
+            range.selectNodeContents(textNode);
+            const lineBoxes = Array.from(range.getClientRects()).filter((box) => box.width > 0);
+            squeezed = lineBoxes.length >= 4 && ownText.length / lineBoxes.length <= 2.2;
+          }
+          if (!clippedX && !clippedY && !outside && !squeezed) continue;
+
+          const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+          const className = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).join(".") : "";
+          const key = `${el.tagName}|${className}|${text}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const marks = [
+            clippedX ? "clipped-x" : "",
+            clippedY ? "clipped-y" : "",
+            outside ? "outside-viewport" : "",
+            squeezed ? "squeezed" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          found.push({
+            what: `${el.tagName.toLowerCase()}${className ? `.${className}` : ""}`,
+            detail: `${marks} (scroll ${el.scrollWidth}/${el.clientWidth}, right ${Math.round(r.right)}/${vw}) "${text}"`,
+          });
         }
-        if (intentionalScroll) continue;
+        return found;
+      });
 
-        const clippedX = el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible";
-        const clipsY = cs.overflowY !== "visible" && cs.overflowY !== "auto" && cs.overflowY !== "scroll";
-        const clippedY = clipsY && el.scrollHeight > el.clientHeight + 1;
-        const outside = r.right > vw + 1 || r.left < -1;
-
-        // One or two letters per line means something squeezed the text column.
-        const ownText = (textNode.textContent ?? "").replace(/\s+/g, " ").trim();
-        let squeezed = false;
-        if (ownText.length >= 4 && cs.writingMode.startsWith("horizontal")) {
-          const range = document.createRange();
-          range.selectNodeContents(textNode);
-          const lineBoxes = Array.from(range.getClientRects()).filter((box) => box.width > 0);
-          squeezed = lineBoxes.length >= 4 && ownText.length / lineBoxes.length <= 2.2;
-        }
-        if (!clippedX && !clippedY && !outside && !squeezed) continue;
-
-        const text = (el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
-        const className = typeof el.className === "string" ? el.className.trim().split(/\s+/).filter(Boolean).join(".") : "";
-        const key = `${el.tagName}|${className}|${text}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const marks = [
-          clippedX ? "clipped-x" : "",
-          clippedY ? "clipped-y" : "",
-          outside ? "outside-viewport" : "",
-          squeezed ? "squeezed" : "",
-        ]
-          .filter(Boolean)
-          .join(" ");
-        found.push({
-          what: `${el.tagName.toLowerCase()}${className ? `.${className}` : ""}`,
-          detail: `${marks} (scroll ${el.scrollWidth}/${el.clientWidth}, right ${Math.round(r.right)}/${vw}) "${text}"`,
-        });
+      if (issues.length > 0) {
+        failed += issues.length;
+        console.error(`FAIL ${entry.player} ${entry.path} at ${viewport.width}px`);
+        for (const issue of issues.slice(0, 8)) console.error(`  ${issue.what}: ${issue.detail}`);
+        if (issues.length > 8) console.error(`  ...and ${issues.length - 8} more`);
       }
-      return found;
-    });
-
-    if (issues.length > 0) {
-      failed += issues.length;
-      console.error(`FAIL ${entry.player} ${entry.path}`);
-      for (const issue of issues.slice(0, 8)) console.error(`  ${issue.what}: ${issue.detail}`);
-      if (issues.length > 8) console.error(`  ...and ${issues.length - 8} more`);
+      await page.close();
     }
-    await page.close();
   }
 
   for (const context of Object.values(contexts)) await context.close();
@@ -223,7 +224,11 @@ try {
 }
 
 if (failed > 0) {
-  console.error(`Layout check failed: ${failed} clipped item(s) at ${VIEWPORT.width}px.`);
+  console.error(
+    `Layout check failed: ${failed} layout item(s) across ${PAGES.length} screens at ${VIEWPORTS.map((v) => v.width).join(", ")} px.`,
+  );
   process.exit(1);
 }
-console.log(`Layout check passed on ${PAGES.length} screens at ${VIEWPORT.width}px.`);
+console.log(
+  `Layout check passed on ${PAGES.length} screens at ${VIEWPORTS.map((v) => v.width).join(", ")} px.`,
+);

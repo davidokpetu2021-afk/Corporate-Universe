@@ -1,16 +1,17 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Avatar, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { clock, gameDay, naira } from "../lib/format";
 import { nextStepFor } from "../lib/nextStep";
-import { weeklySummary } from "../lib/weekly";
+import { api } from "../lib/api";
 import { WorkTasks } from "../components/Work";
 
 const greeting = (hour: number) => (hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening");
 
 export default function HomeScreen() {
   const state = useGameState();
-  const { liveNow, config } = useGame();
+  const { liveNow, config, sleep, refresh, busy } = useGame();
   const energyValue = state.character.energy ?? 100;
   const energyLabel =
     [...(config?.energyStates ?? [])].sort((a, b) => b.min - a.min).find((s) => energyValue >= s.min)?.label ?? "Energy";
@@ -21,7 +22,55 @@ export default function HomeScreen() {
   const firstName = state.character.preferred_name || state.character.first_name;
   const homeLocation = state.housing?.home?.location_id ?? "ogene-villa";
   const nextStep = nextStepFor(state);
-  const week = weeklySummary(state, liveNow);
+  const week = state.weekly;
+  const foodValue = state.character.food ?? 100;
+  const waterValue = state.character.hydration ?? 100;
+  const lowNeed = energyValue <= 20 || foodValue <= 20 || waterValue <= 20;
+  const atHome = state.character.location_id === homeLocation;
+  const [careBusy, setCareBusy] = useState<string | null>(null);
+  const [careNote, setCareNote] = useState<string | null>(null);
+
+  const eatNow = async () => {
+    if (careBusy) return;
+    setCareBusy("eat");
+    setCareNote(null);
+    try {
+      let mealId = "";
+      let delivery = false;
+      try {
+        const menu = await api.meals();
+        const meal = menu.meals.find((m) => m.available);
+        if (meal) mealId = meal.id;
+      } catch {
+        // Not at a place that serves food; use delivery below.
+      }
+      if (!mealId) {
+        const menu = await api.deliveryMeals();
+        const meal = menu.meals.find((m) => m.available) ?? menu.meals[0];
+        if (meal) {
+          mealId = meal.id;
+          delivery = true;
+        }
+      }
+      if (!mealId) throw new Error("No meal is available now.");
+      const result = await api.orderMeal(mealId, delivery);
+      setCareNote(result.message);
+      await refresh();
+    } catch (e) {
+      setCareNote(e instanceof Error ? e.message : "The meal did not go through.");
+    } finally {
+      setCareBusy(null);
+    }
+  };
+
+  const sleepNow = async () => {
+    if (careBusy) return;
+    setCareBusy("sleep");
+    setCareNote(null);
+    const message = await sleep(5);
+    if (message) setCareNote(message);
+    setCareBusy(null);
+  };
 
   return (
     <div className="page">
@@ -41,8 +90,8 @@ export default function HomeScreen() {
           value={energyValue}
           tone={energyValue <= 19 ? "bad" : undefined}
         />
-        <Meter label="Food" value={state.character.food ?? 100} tone="food" />
-        <Meter label="Water" value={state.character.hydration ?? 100} />
+        <Meter label="Food" value={foodValue} tone="food" />
+        <Meter label="Water" value={waterValue} />
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-accent grow" to="/phone">
             Phone
@@ -66,6 +115,44 @@ export default function HomeScreen() {
           </Link>
         ) : null}
       </Card>
+
+      {lowNeed ? (
+        <Card>
+          <span className="section-label">Quick care</span>
+          <span className="small muted">
+            {atHome ? "Eat or sleep at home now." : "Order food now, or go home to sleep."}
+          </span>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn btn-accent grow"
+              disabled={busy !== null || careBusy !== null}
+              onClick={() => void eatNow()}
+            >
+              {careBusy === "eat" ? "Eating…" : atHome ? "Eat at home" : "Order food"}
+            </button>
+            {atHome ? (
+              <button
+                type="button"
+                className="btn grow"
+                disabled={busy !== null || careBusy !== null}
+                onClick={() => void sleepNow()}
+              >
+                {careBusy === "sleep" ? "Sleeping…" : "Sleep 5h"}
+              </button>
+            ) : (
+              <Link className="btn grow" to={`/world/${homeLocation}`}>
+                Go home to sleep
+              </Link>
+            )}
+          </div>
+          {careNote ? (
+            <span className="small muted" style={{ overflowWrap: "anywhere" }}>
+              {careNote}
+            </span>
+          ) : null}
+        </Card>
+      ) : null}
 
       <Card>
         <div className="row between">

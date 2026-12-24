@@ -17,6 +17,10 @@ export function resetPlayerKey(): string {
   return key;
 }
 
+export function setPlayerKey(key: string): void {
+  localStorage.setItem(KEY_STORAGE, key);
+}
+
 export class ApiError extends Error {
   /** True when the browser could not reach the server at all. */
   network: boolean;
@@ -130,6 +134,7 @@ export const api = {
   adminPlayers: (token: string) =>
     request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),
   loadState: () => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(getPlayerKey())}`),
+  loadStateForKey: (key: string) => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(key)}`),
   createCharacter: (input: Record<string, unknown>) =>
     request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),

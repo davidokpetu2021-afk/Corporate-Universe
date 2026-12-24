@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useGame } from "../state/GameContext";
-import { Banner } from "../components/Bits";
+import { Banner, Collapse } from "../components/Bits";
 import type { AttributeKey } from "../types";
 import { ATTRIBUTES } from "../types";
 
@@ -19,7 +19,7 @@ const ATTIRE = ["Business formal", "Smart casual", "Corporate minimal", "Creativ
 const STEPS = ["Identity", "Background", "Drive", "Path", "Attributes", "Review"];
 
 export default function Onboarding() {
-  const { config, createCharacter, error, busy, offline } = useGame();
+  const { config, createCharacter, restoreSave, error, busy, offline } = useGame();
   const [step, setStep] = useState(0);
   const [firstName, setFirstName] = useState("");
   const [surname, setSurname] = useState("");
@@ -43,6 +43,8 @@ export default function Onboarding() {
     professionalism: 0,
   });
   const [localError, setLocalError] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState("");
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   // Hooks must run in the same order on every render, so this stays above the early return.
   const spent = useMemo(() => Object.values(allocation).reduce((a, b) => a + b, 0), [allocation]);
@@ -134,6 +136,41 @@ export default function Onboarding() {
       <div className="col" style={{ gap: 8 }}>
         <span className="brand-mark">THE CORPORATE UNIVERSE</span>
         <h1 className="page-title">{STEPS[step]}</h1>
+        <Collapse title="Restore a saved game" summary="Recovery code">
+          <div className="col" style={{ gap: 8 }}>
+            <label className="field-label" htmlFor="onboard-recovery">
+              Recovery code
+            </label>
+            <input
+              id="onboard-recovery"
+              className="input"
+              value={recovery}
+              onChange={(e) => {
+                setRecovery(e.target.value);
+                setRecoveryError(null);
+              }}
+              placeholder="Paste your recovery code"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy !== null || recovery.trim().length < 8}
+              onClick={async () => {
+                setRecoveryError(null);
+                const problem = await restoreSave(recovery);
+                if (problem) setRecoveryError(problem);
+              }}
+            >
+              Open save
+            </button>
+            {recoveryError ? (
+              <span className="small" style={{ color: "var(--bad)" }}>
+                {recoveryError}
+              </span>
+            ) : null}
+          </div>
+        </Collapse>
         {step === 0 ? (
           <p className="small muted">
             Build a life in Lekota. Choose a background, set your strengths, then work, learn, invest, and grow.

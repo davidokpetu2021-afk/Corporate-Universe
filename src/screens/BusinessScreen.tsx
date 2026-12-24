@@ -56,6 +56,8 @@ export default function BusinessScreen() {
   const [loanAmount, setLoanAmount] = useState("500000");
   const [department, setDepartment] = useState("");
   const [tab, setTab] = useState<"overview" | "growth">("overview");
+  const [confirmDismiss, setConfirmDismiss] = useState(false);
+  const [confirmSell, setConfirmSell] = useState(false);
 
   const category = categories.find((c) => c.id === (categoryId || categories[0]?.id)) ?? categories[0];
   const addresses = useMemo(
@@ -477,13 +479,29 @@ export default function BusinessScreen() {
                     >
                       Hire
                     </button>
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy !== null}
-                      onClick={() => void run("dismiss", () => businessAction("dismiss", { department: department || state.departments[0]?.name }))}
-                    >
-                      Dismiss
-                    </button>
+                    {confirmDismiss ? (
+                      <>
+                        <button className="btn btn-sm btn-ghost" onClick={() => setConfirmDismiss(false)}>
+                          Cancel
+                        </button>
+                        <button
+                          className="btn btn-sm btn-danger"
+                          disabled={busy !== null}
+                          onClick={() => {
+                            setConfirmDismiss(false);
+                            void run("dismiss", () =>
+                              businessAction("dismiss", { department: department || state.departments[0]?.name }),
+                            );
+                          }}
+                        >
+                          Confirm dismiss
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn btn-sm" disabled={busy !== null} onClick={() => setConfirmDismiss(true)}>
+                        Dismiss
+                      </button>
+                    )}
                     <button
                       className="btn btn-sm"
                       disabled={busy !== null}
@@ -551,13 +569,31 @@ export default function BusinessScreen() {
                       Pay a dividend
                     </button>
                   </div>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    disabled={busy !== null}
-                    onClick={() => void run("sell", () => businessAction("sell-business"))}
-                  >
-                    Sell the business
-                  </button>
+                  {confirmSell ? (
+                    <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setConfirmSell(false)}>
+                        Cancel
+                      </button>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setConfirmSell(false);
+                          void run("sell", () => businessAction("sell-business"));
+                        }}
+                      >
+                        Confirm sale
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      className="btn btn-sm btn-danger"
+                      disabled={busy !== null}
+                      onClick={() => setConfirmSell(true)}
+                    >
+                      Sell the business
+                    </button>
+                  )}
                   <span className="small muted">
                     Sale pays the valuation after debts and closes the company record. The action cannot be undone.
                   </span>

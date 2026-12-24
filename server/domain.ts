@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
+import { weeklySummaryFor } from "./weekly.ts";
 import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import {
@@ -4416,6 +4417,7 @@ export function getState(playerId: string) {
     };
   });
   const bills = listBills(playerId, nowText);
+  const weekly = weeklySummaryFor(playerId, nowText);
   const weather = weatherFor(nowText);
   const sports = sportWorld(nowText);
   const market = marketPrices(nowText);
@@ -4484,6 +4486,7 @@ export function getState(playerId: string) {
     netWorth,
     shareholdings,
     bills,
+    weekly,
     weather,
     sports,
     market,

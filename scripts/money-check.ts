@@ -11,7 +11,7 @@ const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkMoney(): Promise<void> {
-  const { createCharacter, getState, tradeShares, payBill, settleSalary, GameError } = await import("../server/domain.ts");
+  const { createCharacter, getState, tradeShares, payBill, settleSalary, run, GameError } = await import("../server/domain.ts");
   const key = `money-check-${Date.now()}-abcdef`;
   const playerId = createCharacter(key, {
     firstName: "Tola",
@@ -96,6 +96,39 @@ async function checkMoney(): Promise<void> {
     afterSalary.transactions.some((t) => t.type === "salary" && Number(t.amount) === salary),
     "salary transaction is recorded",
   );
+
+  // --- Weekly totals come from the server and count past the 40-row state limit.
+  assert.ok(afterSalary.weekly, "state carries server weekly totals");
+  assert.equal(afterSalary.weekly.windowDays, 7, "weekly window is 7 days");
+  const weeklyBefore = afterSalary.weekly.moneyIn;
+  const personal = afterSalary.accounts.find((a) => a.kind === "personal");
+  assert.ok(personal, "player has a personal account");
+  const baseNow = Date.parse(String(afterSalary.save.now));
+  for (let i = 0; i < 45; i++) {
+    run(
+      "INSERT INTO transactions (id, player_id, account_id, amount, currency, type, description, reference, timestamp, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `weekly-check-${playerId.slice(0, 8)}-${i}`,
+      playerId,
+      personal.id,
+      10,
+      "NGN",
+      "salary",
+      "Weekly check",
+      `weekly-check-${i}`,
+      new Date(baseNow - 60_000 - i * 1000).toISOString(),
+      "posted",
+    );
+  }
+  const weeklyAfter = getState(playerId);
+  assert.ok(weeklyAfter.weekly, "state still carries server weekly totals");
+  assert.equal(
+    weeklyAfter.weekly.moneyIn - weeklyBefore,
+    450,
+    "weekly totals count all 45 extra entries above the 40-row state limit",
+  );
+  assert.ok(weeklyAfter.transactions.length <= 40, "state still sends the latest 40 transactions");
+  const listedWeekly = weeklyAfter.transactions.filter((t) => String(t.reference).startsWith("weekly-check-")).length;
+  assert.ok(listedWeekly > 0 && listedWeekly <= 40, "the 40-row state list holds only the newest entries");
 }
 
 if (mode === "child") {
