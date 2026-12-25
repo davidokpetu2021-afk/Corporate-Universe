@@ -2,15 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
 import { Avatar, Banner, Card, Empty, Meter } from "../components/Bits";
-import { parseMeta, SuggestionChips } from "./phone/apps/shared";
+import type { NpcAction } from "../types";
+import { ActionPanel, threadEntries } from "./phone/apps/shared";
 
 export default function TalkScreen() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds } = useGame();
+  const { sendMessage, executeAction, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
-  const [suggestOpen, setSuggestOpen] = useState(false);
   const [numberLine, setNumberLine] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -20,45 +20,22 @@ export default function TalkScreen() {
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "face_to_face",
   );
   const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "face_to_face")]);
+  const actions = (state.npcActions ?? []).filter(
+    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "face_to_face",
+  );
   const thread = useMemo(
-    () =>
-      state.messages
-        .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face" && !hiddenMessageIds.has(m.id))
-        .sort((a, b) => {
-          const t = Date.parse(a.created_at) - Date.parse(b.created_at);
-          if (t !== 0) return t;
-          // Keep the player's message above the reply when timestamps match.
-          if (a.sender === b.sender) return 0;
-          return a.sender === "player" ? -1 : 1;
-        }),
-    [state.messages, npcId, hiddenMessageIds],
+    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "face_to_face", hiddenMessageIds),
+    [state.messages, state.actionReceipts, npcId, hiddenMessageIds],
   );
 
   // When the player also sends phone messages to this person, mark each
   // in-person bubble so the two chats stay easy to tell apart.
   const showChannel =
-    thread.length > 0 &&
-    state.messages.some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone");
+    (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone") &&
+    (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face");
 
   const placeName = (id: string) => config?.locations.find((l) => l.id === id)?.name ?? id;
-
-  const presets =
-    npcId === "npc-hr-officer-chika"
-      ? [
-          "I would like to discuss my salary.",
-          "I want to apply for annual leave.",
-          "Can I get a day off next week?",
-          "My workload feels too heavy right now.",
-          "What is the status of my leave request?",
-        ]
-      : ["Hello. Do you have a moment?", "I wanted to ask you something.", "How is your day going?", "I will let you get back to work."];
   const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
-
-  useEffect(() => {
-    if (!suggestOpen) return;
-    const id = setTimeout(() => setSuggestOpen(false), 20000);
-    return () => clearTimeout(id);
-  }, [suggestOpen]);
 
   // Show the newest line when the talk screen opens or a reply lands.
   useEffect(() => {
@@ -79,16 +56,21 @@ export default function TalkScreen() {
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || busy || !together || rel.online === false) return;
+    if (!text || busy !== null || !together || rel.online === false) return;
     setDraft("");
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
   };
 
-  const sendLine = async (text: string) => {
-    if (busy || !together || rel.online === false) return;
-    await sendMessage(rel.npc_id, text, "face_to_face");
+  const act = async (action: NpcAction) => {
+    if (busy !== null || !together) return;
+    const result = await executeAction(action.id);
+    if (!result) return;
     scrollDown();
+    // If the action took the pair apart, the face-to-face talk is over.
+    if (result.ok && result.together === false) {
+      navigate(result.locationId ? `/world/${result.locationId}` : "/people");
+    }
   };
 
   return (
@@ -166,17 +148,19 @@ export default function TalkScreen() {
 
       <div className="chat">
         {thread.length === 0 ? <Empty>No conversation yet. Speak to them in person.</Empty> : null}
-        {thread.map((m) => {
-          const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
+        {thread.map((entry) => {
+          if (entry.kind === "receipt") {
+            return (
+              <div key={`receipt-${entry.r.id}`} className="receipt-line" role="note">
+                {entry.r.receipt}
+              </div>
+            );
+          }
+          const m = entry.m;
           return (
             <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
               {showChannel ? <span className="channel-tag">In person</span> : null}
               {m.body}
-              {meta?.proposedAction ? (
-                <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
-                  Suggested next step: {meta.proposedAction.label}
-                </span>
-              ) : null}
             </div>
           );
         })}
@@ -214,42 +198,43 @@ export default function TalkScreen() {
         </div>
       ) : null}
 
-      {suggestOpen ? (
-        <SuggestionChips
-          key={thread.length}
-          npcId={rel.npc_id}
-          channel="face_to_face"
-          presets={presets}
-          disabled={busy !== null || !together}
-          onPick={(line) => {
-            setSuggestOpen(false);
-            void sendLine(line);
-          }}
-        />
-      ) : null}
+      <ActionPanel actions={together ? actions : []} disabled={busy !== null || !together} onAct={(action) => void act(action)} />
 
-      <div className="composer">
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
         <input
           aria-label="Message"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => setSuggestOpen(true)}
           placeholder={
             !together ? "You are not with them…" : rel.online === false ? "They are asleep…" : "Speak…"
           }
           maxLength={500}
+          enterKeyHint="send"
+          autoComplete="off"
+          autoCorrect="off"
           onKeyDown={(e) => {
-            if (e.key === "Enter") void send();
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
           }}
         />
         <button
           className="btn btn-accent btn-sm"
-          onClick={send}
-          disabled={busy !== null || draft.trim().length === 0 || rel.online === false || !together}
+          type="submit"
+          disabled={busy !== null}
+          aria-disabled={busy !== null || draft.trim().length === 0 || rel.online === false || !together}
+          onMouseDown={(e) => e.preventDefault()}
         >
           {busy === "message" ? "…" : "Send"}
         </button>
-      </div>
+      </form>
     </div>
   );
 }

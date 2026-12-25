@@ -33,7 +33,7 @@ import {
   requirePlayer,
   respondToOffer,
   sendMessage,
-  suggestReplies,
+  executeNpcAction,
   startCompanyProject,
   listTrainingPrograms,
   submitInterview,
@@ -722,11 +722,10 @@ app.post("/api/messages", asyncRoute(async (req, res) => {
   res.json({ ...result, state: getState(player.id as string) });
 }));
 
-app.post("/api/suggestions", asyncRoute(async (req, res) => {
+app.post("/api/npc-actions/execute", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const result = await suggestReplies(player.id as string, req.body?.npcId, req.body?.channel, Boolean(req.body?.refresh));
-  res.json(result);
-}));
+  res.json(executeNpcAction(player.id as string, req.body?.actionId));
+});
 
 app.post("/api/applications", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);

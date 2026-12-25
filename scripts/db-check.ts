@@ -20,6 +20,9 @@ async function checkFresh(): Promise<void> {
   );
   assert.ok(tables.includes("adoptions"), "fresh database has the adoptions table");
   assert.ok(tables.includes("notifications"), "fresh database has the notifications table");
+  for (const table of ["npc_actions", "agreements", "npc_transfers", "npc_overrides"]) {
+    assert.ok(tables.includes(table), `fresh database has the ${table} table`);
+  }
   const adoptionCols = (db.prepare("PRAGMA table_info(adoptions)").all() as { name: string }[]).map((c) => c.name);
   assert.ok(adoptionCols.includes("dismissed"), "fresh adoptions table has dismissed");
   const noticeCols = (db.prepare("PRAGMA table_info(notifications)").all() as { name: string }[]).map((c) => c.name);

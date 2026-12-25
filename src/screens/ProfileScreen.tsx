@@ -162,10 +162,6 @@ export default function ProfileScreen() {
           <span className="muted">Fallback model</span>
           <span className="mono">{config?.aiModels?.fallback ?? "none"}</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Suggested lines</span>
-          <span className="mono">{config?.aiModels?.suggestion ?? "—"}</span>
-        </div>
       </Collapse>
 
       <Collapse title="Save" summary={`Day ${state.save.day}`}>

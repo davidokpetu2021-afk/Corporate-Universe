@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, api, getPlayerKey, resetPlayerKey, setConnectionHandler, setPlayerKey } from "../lib/api";
 import { barsToNoticesEnabled } from "../lib/noticePrefs";
-import type { GameConfig, GameState } from "../types";
+import type { ActionOutcome, GameConfig, GameState } from "../types";
 
 // Typing dots belong to one channel and one person. A phone reply never lights
 // up the in-person talk screen, and the other way round.
@@ -38,6 +38,7 @@ interface GameContextValue {
   trade: (ticker: string, side: "buy" | "sell", quantity: number) => Promise<string | null>;
   buyTicket: (fixtureId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
+  executeAction: (actionId: string) => Promise<ActionOutcome | null>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
@@ -487,6 +488,22 @@ export function GameProvider({ children }: { children: ReactNode }) {
     },
     [state],
   );
+
+  const executeAction = useCallback(async (actionId: string) => {
+    setBusy("action");
+    setError(null);
+    try {
+      const result = await api.executeAction(actionId);
+      setState(result.state);
+      if (!result.ok) setError(result.message);
+      return result;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
 
   const askForNumber = useCallback(async (npcId: string) => {
     setBusy("number");
@@ -1151,6 +1168,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       trade,
       buyTicket,
       sendMessage,
+      executeAction,
       askForNumber,
       addContact,
       applyToJob,
@@ -1231,6 +1249,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       trade,
       buyTicket,
       sendMessage,
+      executeAction,
       askForNumber,
       addContact,
       applyToJob,

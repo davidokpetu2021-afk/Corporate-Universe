@@ -1,7 +1,33 @@
-import { useCallback, useEffect, useState } from "react";
-import { useGame } from "../../../state/GameContext";
-import { api } from "../../../lib/api";
-import type { MessageMeta } from "../../../types";
+import type { ActionReceipt, Message, MessageMeta, NpcAction } from "../../../types";
+
+export type ThreadEntry =
+  | { kind: "message"; at: string; m: Message }
+  | { kind: "receipt"; at: string; r: ActionReceipt };
+
+/** Chat bubbles and action receipts for one thread, in time order. */
+export function threadEntries(
+  messages: Message[],
+  receipts: ActionReceipt[],
+  npcId: string | undefined,
+  channel: "phone" | "face_to_face",
+  hiddenMessageIds: Set<string>,
+): ThreadEntry[] {
+  const msgs: ThreadEntry[] = messages
+    .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === channel && !hiddenMessageIds.has(m.id))
+    .map((m) => ({ kind: "message", at: m.created_at, m }));
+  const rows: ThreadEntry[] = receipts
+    .filter((r) => r.npc_id === npcId && (r.channel ?? "phone") === channel)
+    .map((r) => ({ kind: "receipt", at: r.created_at, r }));
+  return [...msgs, ...rows].sort((a, b) => {
+    const t = Date.parse(a.at) - Date.parse(b.at);
+    if (t !== 0) return t;
+    if (a.kind !== b.kind) return a.kind === "message" ? -1 : 1;
+    if (a.kind === "message" && b.kind === "message" && a.m.sender !== b.m.sender) {
+      return a.m.sender === "player" ? -1 : 1;
+    }
+    return 0;
+  });
+}
 
 export function parseMeta(raw: string | null): MessageMeta | null {
   if (!raw) return null;
@@ -12,65 +38,43 @@ export function parseMeta(raw: string | null): MessageMeta | null {
   }
 }
 
-export function SuggestionChips({
-  npcId,
-  channel,
-  presets,
+/**
+ * Contextual action buttons offered by the NPC. One tap is approval: the
+ * server executes the agreed action at once and records a receipt.
+ */
+export function ActionPanel({
+  actions,
   disabled,
-  onPick,
+  onAct,
 }: {
-  npcId: string;
-  channel: "phone" | "face_to_face";
-  presets: string[];
+  actions: NpcAction[];
   disabled: boolean;
-  onPick: (line: string) => void;
+  onAct: (action: NpcAction) => void;
 }) {
-  const { config } = useGame();
-  const [lines, setLines] = useState<string[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-
-  // A new contact or channel starts again from the plain presets.
-  useEffect(() => {
-    setLines([]);
-    setLoaded(false);
-  }, [npcId, channel]);
-
-  const load = useCallback(async () => {
-    if (!config?.aiAvailable) return;
-    setLoading(true);
-    try {
-      const result = await api.suggestions(npcId, channel, true);
-      setLines(result.suggestions);
-      setLoaded(true);
-    } catch {
-      setLines([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [npcId, channel, config?.aiAvailable]);
-
-  const shown = loaded && lines.length > 0 ? lines : presets.slice(0, 3);
-
+  if (actions.length === 0) return null;
   return (
-    <div className="suggest">
-      <div className="row between">
-        <span className="section-label">{loaded && lines.length > 0 ? "Suggested lines" : "Try one of these"}</span>
-        <button
-          className="btn btn-sm btn-ghost"
-          disabled={disabled || loading || !config?.aiAvailable}
-          onClick={() => void load()}
-        >
-          {loading ? "…" : "New"}
-        </button>
-      </div>
-      <div className="chips">
-        {shown.map((line) => (
-          <button key={line} className="chip" disabled={disabled} onClick={() => onPick(line)}>
-            {line}
+    <div className="action-panel">
+      {actions.map((action) => {
+        const p = action.params ?? {};
+        const cost = Number(p.total_cost ?? 0);
+        const notes: string[] = [];
+        if (cost > 0) notes.push(`₦${Math.round(cost).toLocaleString("en-NG")}`);
+        if (p.actor === "both" && p.location_name) notes.push(p.location_name);
+        if (p.condition) notes.push(String(p.condition));
+        if (p.requires_trust) notes.push(`Needs trust ${p.requires_trust}+`);
+        return (
+          <button
+            key={action.id}
+            type="button"
+            className="action-btn"
+            disabled={disabled}
+            onClick={() => onAct(action)}
+          >
+            <span className="action-label">{action.label}</span>
+            {notes.length > 0 ? <span className="action-meta">{notes.join(" · ")}</span> : null}
           </button>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 }

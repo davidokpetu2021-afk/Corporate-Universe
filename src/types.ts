@@ -306,7 +306,7 @@ export interface GameConfig {
   locationHours?: Record<string, LocationHoursDef>;
   publicHolidays?: string[];
   aiAvailable?: boolean;
-  aiModels?: { primary: string; fallback: string | null; suggestion: string };
+  aiModels?: { primary: string; fallback: string | null };
 }
 
 export interface Player {
@@ -697,7 +697,56 @@ export interface MessageMeta {
   intent?: string;
   fallback?: boolean;
   uncertainty?: string;
-  proposedAction?: { type: string; label: string } | null;
+  kind?: string;
+  proposedAction?: { type: string; label: string; id?: string; agreementId?: string } | null;
+}
+
+export interface NpcAction {
+  id: string;
+  npc_id: string;
+  channel: "phone" | "face_to_face";
+  kind: string;
+  label: string;
+  params: {
+    actor?: "player" | "both";
+    location_id?: string;
+    location_name?: string;
+    duration_minutes?: number | null;
+    item?: string | null;
+    quantity?: number;
+    unit_price?: number | null;
+    purchase_cost?: number;
+    transfer_amount?: number;
+    fare?: number;
+    total_cost?: number;
+    condition?: string | null;
+    requires_trust?: number | null;
+  };
+  created_at: string;
+}
+
+export interface ActionReceipt {
+  id: string;
+  npc_id: string;
+  channel: string;
+  label: string;
+  receipt: string;
+  created_at: string;
+}
+
+export interface ActionOutcome {
+  ok: boolean;
+  status: "done" | "duplicate" | "insufficient" | "refused" | "unavailable";
+  message: string;
+  receipt: string | null;
+  duplicate?: boolean;
+  moved?: boolean;
+  together?: boolean | null;
+  locationId?: string;
+  cost?: number;
+  shortfall?: number;
+  balance?: number;
+  state: GameState;
 }
 
 export interface Message {
@@ -1320,6 +1369,8 @@ export interface GameState {
   applications: Application[];
   messages: Message[];
   pendingReplies: PendingReply[];
+  npcActions?: NpcAction[];
+  actionReceipts?: ActionReceipt[];
   workTasks: WorkTask[];
   reviews: PerformanceReview[];
   departments: CompanyDepartment[];

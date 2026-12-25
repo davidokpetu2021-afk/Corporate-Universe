@@ -1082,44 +1082,6 @@ p {
   text-overflow: ellipsis;
 }
 
-/* ---------- suggested lines ---------- */
-
-.suggest {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chip {
-  font-family: inherit;
-  font-size: 12.5px;
-  line-height: 1.3;
-  text-align: left;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 7px 11px;
-  min-height: 32px;
-  max-width: 100%;
-}
-
-.chip:active {
-  transform: scale(0.98);
-}
-
-.chip:disabled {
-  opacity: 0.5;
-}
-
 /* ---------- onboarding ---------- */
 
 .onboard {
@@ -1604,19 +1566,6 @@ p {
 .wa-send:disabled {
   opacity: 0.5;
   cursor: not-allowed;
-}
-
-/* Keep suggested lines readable on the dark chat background */
-.wa-thread .suggest {
-  background: #111b21;
-  padding: 6px 10px;
-  border-top: 1px solid #1f2c34;
-}
-
-.wa-thread .chip {
-  background: #2a3942;
-  border-color: #3b4a54;
-  color: #e9edef;
 }
 
 /* City map: a printed city plan, with blocks, avenues and the lagoon. */
@@ -3312,18 +3261,6 @@ a:focus-visible,
   background: #84b1e2;
 }
 
-.wa-thread .suggest {
-  background: var(--surface);
-  border-top: 1px solid var(--line);
-  padding: 8px 10px;
-}
-
-.wa-thread .chip {
-  background: var(--surface-2);
-  border-color: var(--line);
-  color: var(--text);
-}
-
 .wa-contact {
   background: var(--surface-2);
   border-color: var(--line);
@@ -4697,4 +4634,72 @@ input:focus:not(:focus-visible) {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* ---------- suggested actions and receipts ---------- */
+.action-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 4px;
+  flex-shrink: 0;
+}
+
+.action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #101923;
+  background: var(--accent-2);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.action-btn .action-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(16, 25, 35, 0.78);
+}
+
+.receipt-line {
+  align-self: center;
+  max-width: 92%;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px 10px;
+}
+
+/* Keep the message box from losing width to the buttons beside it. */
+.composer input,
+.wa-composer input {
+  min-width: 0;
+}
+
+.composer button,
+.wa-composer button {
+  touch-action: manipulation;
+}
+
+.wa-send[aria-disabled="true"],
+.btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }

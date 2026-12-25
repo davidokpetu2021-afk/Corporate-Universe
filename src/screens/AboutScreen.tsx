@@ -71,7 +71,8 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     lines: [
       "People have trust, respect, loyalty, affection, fear, rivalry and influence. These numbers change with your words and actions.",
       "Ask for a number before you can message someone. A stranger, an acquaintance, a familiar person and a close contact answer you in different ways.",
-      "AI suggested lines are short replies. Tap one to send it, or write your own.",
+      "When you and a person agree on a next step, a button appears. Tap it to do the action at once. The game charges the real price and logs a receipt.",
+      "People notice money you send them and know what it was for. Small words move trust a little. Promises kept, broken, gifts, threats and betrayals move it more.",
     ],
   },
   {

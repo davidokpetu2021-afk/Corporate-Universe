@@ -1,4 +1,4 @@
-import type { GameConfig, GameState, LedgerEntry, MealOption, MonthlySpending } from "../types";
+import type { ActionOutcome, GameConfig, GameState, LedgerEntry, MealOption, MonthlySpending } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -206,13 +206,8 @@ export const api = {
       "/api/contacts/add",
       { playerKey: getPlayerKey(), number },
     ),
-  suggestions: (npcId: string, channel: "phone" | "face_to_face" = "phone", refresh = false) =>
-    request<{ suggestions: string[]; provider: "ai" | "scripted" }>("/api/suggestions", {
-      playerKey: getPlayerKey(),
-      npcId,
-      channel,
-      refresh,
-    }),
+  executeAction: (actionId: string) =>
+    request<ActionOutcome>("/api/npc-actions/execute", { playerKey: getPlayerKey(), actionId }),
   applyToJob: (vacancyId: string) =>
     request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),
   submitInterview: (applicationId: string, answers: string[]) =>

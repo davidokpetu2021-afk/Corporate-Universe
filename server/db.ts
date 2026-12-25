@@ -789,6 +789,66 @@ CREATE TABLE IF NOT EXISTS hustle_licenses (
   score INTEGER NOT NULL DEFAULT 0,
   UNIQUE (player_id, job_id)
 );
+
+-- Suggested actions an NPC offers in a conversation. The player's click is approval.
+CREATE TABLE IF NOT EXISTS npc_actions (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  message_id TEXT,
+  channel TEXT NOT NULL DEFAULT 'phone',
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'proposed',
+  agreement_id TEXT,
+  created_at TEXT NOT NULL,
+  executed_at TEXT,
+  receipt TEXT,
+  result TEXT
+);
+
+-- Hidden agreement ledger: promises, debts, appointments and deals with status.
+CREATE TABLE IF NOT EXISTS agreements (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  action_id TEXT,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'agreement',
+  amount REAL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  due_at TEXT,
+  detail TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Money the player sent to an NPC, with the purpose and agreed amount.
+CREATE TABLE IF NOT EXISTS npc_transfers (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  amount REAL NOT NULL,
+  purpose TEXT,
+  agreed_amount REAL,
+  coverage TEXT NOT NULL DEFAULT 'none',
+  agreement_id TEXT,
+  channel TEXT NOT NULL DEFAULT 'phone',
+  acknowledged INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- Places an NPC agreed to be for this player, for a limited game time.
+CREATE TABLE IF NOT EXISTS npc_overrides (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  activity TEXT NOT NULL DEFAULT '',
+  until TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (player_id, npc_id)
+);
 `);
 
 // ---------------------------------------------------------------------------

@@ -4,49 +4,38 @@ import { typingKeyFor, useGame, useGameState } from "../../../state/GameContext"
 import { Avatar, Banner, Empty } from "../../../components/Bits";
 import { clock } from "../../../lib/format";
 import { LineIcon } from "../../../components/Icons";
-import { parseMeta, SuggestionChips } from "./shared";
+import type { NpcAction } from "../../../types";
+import { ActionPanel, threadEntries } from "./shared";
 
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
+  const { sendMessage, executeAction, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
   const [draft, setDraft] = useState("");
-  const [suggestOpen, setSuggestOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
-  const presets = [
-    "Hello, how are you?",
-    "Can I ask you something?",
-    "Do you work here?",
-    "Are you from around here?",
-    "Excuse me, please.",
-    "Goodbye.",
-  ];
   const thread = useMemo(
-    () => state.messages
-      .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone" && !hiddenMessageIds.has(m.id))
-      .sort((a, b) => {
-        const t = Date.parse(a.created_at) - Date.parse(b.created_at);
-        if (t !== 0) return t;
-        if (a.sender === b.sender) return 0;
-        return a.sender === "player" ? -1 : 1;
-      }),
-    [state.messages, npcId, hiddenMessageIds],
+    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "phone", hiddenMessageIds),
+    [state.messages, state.actionReceipts, npcId, hiddenMessageIds],
   );
 
   // When the player also talks to this person face to face, mark each phone
   // bubble so the two chats stay easy to tell apart.
   const showChannel =
-    thread.length > 0 &&
-    state.messages.some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face");
+    (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "phone") &&
+    (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face");
   const pending = (state.pendingReplies ?? []).find(
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "phone",
   );
+  const actions = (state.npcActions ?? []).filter(
+    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "phone",
+  );
   const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "phone")]);
+  const lastMessage = [...thread].reverse().find((entry) => entry.kind === "message");
   const waitingOnNpc = Boolean(pending)
     || typing
-    || Boolean(thread.length > 0 && thread[thread.length - 1].sender === "player");
+    || Boolean(lastMessage && lastMessage.kind === "message" && lastMessage.m.sender === "player");
 
   // An unanswered message is retried on the server. Poll while the player waits
   // so the reply appears on its own when the line comes back.
@@ -74,16 +63,15 @@ export function MessageThread() {
 
   const send = async () => {
     const text = draft.trim();
-    if (!text || busy) return;
+    if (!text || busy !== null) return;
     setDraft("");
-    setSuggestOpen(false);
     await sendMessage(rel.npc_id, text);
     scrollDown();
   };
 
-  const sendLine = async (text: string) => {
-    if (busy) return;
-    await sendMessage(rel.npc_id, text);
+  const act = async (action: NpcAction) => {
+    if (busy !== null) return;
+    await executeAction(action.id);
     scrollDown();
   };
 
@@ -109,23 +97,25 @@ export function MessageThread() {
 
       <div className="wa-messages chat">
         {thread.length === 0 ? <Empty>No messages yet. Say something useful.</Empty> : null}
-        {thread.map((m) => {
-          const meta = m.sender === "npc" ? parseMeta(m.meta) : null;
+        {thread.map((entry) => {
+          if (entry.kind === "receipt") {
+            return (
+              <div key={`receipt-${entry.r.id}`} className="receipt-line" role="note">
+                {entry.r.receipt}
+              </div>
+            );
+          }
+          const m = entry.m;
           return (
             <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"} wa-bubble`}>
               {showChannel ? <span className="channel-tag">Phone</span> : null}
               {m.body}
-              {meta?.proposedAction ? (
-                <span className="small" style={{ display: "block", marginTop: 6, color: "var(--accent)" }}>
-                  Suggested next step: {meta.proposedAction.label}
-                </span>
-              ) : null}
               <span className="wa-time">
                 {clock(m.created_at)}
                 {m.sender === "player" ? (() => {
                   const msgTime = Date.parse(m.created_at);
-                  const seen = thread.some(
-                    (x) => x.sender === "npc" && Date.parse(x.created_at) > msgTime,
+                  const seen = state.messages.some(
+                    (x) => x.sender === "npc" && x.npc_id === npcId && Date.parse(x.created_at) > msgTime,
                   );
                   if (seen) return <span className="wa-ticks blue">✓✓</span>;
                   if (!rel.online) return <span className="wa-ticks grey">✓</span>;
@@ -156,46 +146,52 @@ export function MessageThread() {
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
 
-      {suggestOpen ? (
-        <SuggestionChips
-          key={thread.length}
-          npcId={rel.npc_id}
-          channel="phone"
-          presets={presets}
-          disabled={busy !== null}
-          onPick={(line) => {
-            setSuggestOpen(false);
-            void sendLine(line);
-          }}
-        />
-      ) : null}
+      <ActionPanel actions={actions} disabled={busy !== null} onAct={(action) => void act(action)} />
 
-      <div className="wa-composer composer">
-        <button className="wa-attach" aria-label="Attach" type="button">
+      <form
+        className="wa-composer composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <button
+          className="wa-attach"
+          aria-label="Attach"
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+        >
           <LineIcon name="paperclip" size={18} />
         </button>
         <input
           aria-label="Message"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => setSuggestOpen(true)}
           placeholder="Message…"
           maxLength={500}
+          enterKeyHint="send"
+          autoComplete="off"
+          autoCorrect="off"
           onKeyDown={(e) => {
-            if (e.key === "Enter") void send();
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
           }}
         />
         <button
           className="wa-send"
-          onClick={send}
-          disabled={busy !== null || draft.trim().length === 0}
+          type="submit"
+          disabled={busy !== null}
+          aria-disabled={busy !== null || draft.trim().length === 0}
           aria-label="Send"
+          onMouseDown={(e) => e.preventDefault()}
         >
           {busy === "message" ? "…" : (
             <LineIcon name={draft.trim().length === 0 ? "mic" : "send"} size={18} />
           )}
         </button>
-      </div>
+      </form>
     </div>
   );
 }
