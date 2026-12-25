@@ -6,13 +6,26 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ledgerCsv } from "../src/lib/ledgerCsv.ts";
+import type { LedgerEntry } from "../src/types.ts";
 
 const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkMoney(): Promise<void> {
-  const { createCharacter, getState, requirePlayer, ledgerFor, tradeShares, payBill, settleSalary, run, GameError } =
-    await import("../server/domain.ts");
+  const {
+    createCharacter,
+    getState,
+    requirePlayer,
+    ledgerFor,
+    markNotificationsRead,
+    monthlySpendingFor,
+    tradeShares,
+    payBill,
+    settleSalary,
+    run,
+    GameError,
+  } = await import("../server/domain.ts");
   const key = `money-check-${Date.now()}-abcdef`;
   const playerId = createCharacter(key, {
     firstName: "Tola",
@@ -140,6 +153,86 @@ async function checkMoney(): Promise<void> {
   const newestPersonal = ledger.transactions.find((t) => t.account_id === currentPersonal.id);
   assert.ok(newestPersonal, "personal ledger has entries");
   assert.equal(newestPersonal.balance_after, currentPersonal.balance, "running balance matches the account balance");
+  assert.equal(monthlySpendingFor(playerId).length, 6, "spending covers six months");
+
+  // --- CSV export keeps commas and quotes inside one cell.
+  const csv = ledgerCsv([
+    {
+      id: "csv-1",
+      account_id: "a1",
+      amount: -1500,
+      currency: "NGN",
+      type: "food",
+      description: 'Lunch, "special" plate',
+      reference: "ref-1",
+      timestamp: "2026-01-20T10:00:00.000Z",
+      status: "posted",
+      account_label: "Wallet",
+      account_kind: "personal",
+      balance_after: 8500,
+    } satisfies LedgerEntry,
+  ]);
+  const csvLines = csv.trim().split("\r\n");
+  assert.equal(csvLines.length, 2, "CSV has a header and one row per entry");
+  assert.ok(csvLines[0].startsWith("Date,Account,Type,Description"), "CSV starts with a clear header");
+  assert.ok(csvLines[1].includes('"Lunch, ""special"" plate"'), "CSV escapes commas and quotes");
+
+  // --- Monthly spending counts outflows by month and skips own-account moves.
+  const spendBase = new Date(String(current.save.now));
+  const currentMonth = spendBase.toISOString().slice(0, 7);
+  const previousMonth = new Date(Date.UTC(spendBase.getUTCFullYear(), spendBase.getUTCMonth() - 1, 15))
+    .toISOString()
+    .slice(0, 7);
+  const beforeSpending = monthlySpendingFor(playerId);
+  const addSpend = (tag: string, amount: number, type: string, timestamp: string) =>
+    run(
+      "INSERT INTO transactions (id, player_id, account_id, amount, currency, type, description, reference, timestamp, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      `spend-check-${playerId.slice(0, 8)}-${tag}`,
+      playerId,
+      currentPersonal.id,
+      amount,
+      "NGN",
+      type,
+      "Spending check",
+      `spend-${tag}`,
+      timestamp,
+      "posted",
+    );
+  addSpend("food", -250, "food", spendBase.toISOString());
+  addSpend("transfer", -500, "transfer_out", spendBase.toISOString());
+  addSpend("rent", -1000, "rent", new Date(`${previousMonth}-15T10:00:00.000Z`).toISOString());
+  const afterSpending = monthlySpendingFor(playerId);
+  const spentDelta = (month: string) =>
+    (afterSpending.find((entry) => entry.month === month)?.spent ?? 0) -
+    (beforeSpending.find((entry) => entry.month === month)?.spent ?? 0);
+  assert.equal(spentDelta(currentMonth), 250, "monthly spending counts outflows but not own-account transfers");
+  assert.equal(spentDelta(previousMonth), 1000, "monthly spending groups outflows by month");
+
+  // --- Mark read works for one app or for every notice.
+  const insertNotice = (appName: string) =>
+    run(
+      "INSERT INTO notifications (id, player_id, app, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      `read-check-${playerId.slice(0, 8)}-${appName}`,
+      playerId,
+      appName,
+      "Check notice",
+      "Check body",
+      new Date().toISOString(),
+    );
+  insertNotice("bank");
+  insertNotice("gym");
+  markNotificationsRead(playerId, { app: "bank" });
+  const { db } = await import("../server/db.ts");
+  const noticeRows = db
+    .prepare("SELECT app, read FROM notifications WHERE player_id = ? AND id LIKE 'read-check-%'")
+    .all(playerId) as { app: string; read: number }[];
+  assert.equal(noticeRows.find((row) => row.app === "bank")?.read, 1, "mark read for one app marks that app only");
+  assert.equal(noticeRows.find((row) => row.app === "gym")?.read, 0, "other apps stay unread");
+  markNotificationsRead(playerId, {});
+  const allRead = db
+    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE player_id = ? AND read = 0")
+    .get(playerId) as { n: number };
+  assert.equal(allRead.n, 0, "mark all read clears every notice");
 
   // --- Rotating the recovery code stops the old code and keeps the save.
   const { rotatePlayerKey } = await import("../server/account.ts");

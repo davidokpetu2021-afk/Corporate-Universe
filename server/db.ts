@@ -984,6 +984,8 @@ const BACKUP_DIR = resolve(process.env.BACKUP_DIR ?? resolve(dirname(DB_PATH), "
 const rawBackupKeep = Number(process.env.BACKUP_KEEP ?? 14);
 const BACKUP_KEEP = Number.isFinite(rawBackupKeep) && rawBackupKeep >= 1 ? Math.floor(rawBackupKeep) : 14;
 const BACKUP_INTERVAL_MS = 12 * 60 * 60 * 1000;
+/** The admin page warns when the newest backup is older than two days. */
+const BACKUP_STALE_MS = 2 * 24 * 60 * 60 * 1000;
 const BACKUP_NAME = /^corporate-universe-\d{8}T\d{6}(-\d+)?\.db$/;
 
 export interface BackupFile {
@@ -1036,6 +1038,13 @@ export function listBackups(): BackupFile[] {
     .sort((a, b) => order(b.name).localeCompare(order(a.name)));
 }
 
+/** True when there is no backup or the newest one is older than two days. */
+export function backupStale(lastBackupAt: string | null, now = Date.now()): boolean {
+  if (!lastBackupAt) return true;
+  const time = Date.parse(lastBackupAt);
+  return !Number.isFinite(time) || now - time > BACKUP_STALE_MS;
+}
+
 export function backupStatus() {
   const backups = listBackups();
   let databaseBytes = 0;
@@ -1046,12 +1055,48 @@ export function backupStatus() {
       // The side files may not exist.
     }
   }
+  const lastBackupAt = backups[0]?.createdAt ?? null;
   return {
     databaseBytes,
     backupCount: backups.length,
-    lastBackupAt: backups[0]?.createdAt ?? null,
+    lastBackupAt,
+    stale: backupStale(lastBackupAt),
     backups,
   };
+}
+
+/** Open a backup file read-only and test that it holds a healthy game database. */
+export function checkBackup(rawName: unknown): { ok: true; name: string; tables: number; players: number; saves: number } {
+  const name = typeof rawName === "string" ? rawName.trim() : "";
+  if (!BACKUP_NAME.test(name)) throw new RuleError("Choose a valid backup file.");
+  const source = resolve(BACKUP_DIR, name);
+  if (!existsSync(source)) throw new RuleError("That backup file was not found.", 404);
+  let copy: DatabaseSync | null = null;
+  try {
+    copy = new DatabaseSync(source, { readOnly: true });
+    const verdict = copy.prepare("PRAGMA integrity_check").get() as Record<string, unknown> | undefined;
+    if (String(Object.values(verdict ?? {})[0] ?? "").toLowerCase() !== "ok") {
+      throw new RuleError("The backup failed its integrity check.", 422);
+    }
+    const tables = (
+      copy.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as { name: string }[]
+    ).map((row) => row.name);
+    if (!tables.includes("players") || !tables.includes("saves")) {
+      throw new RuleError("This file is not a game backup.", 422);
+    }
+    const count = (table: "players" | "saves") =>
+      Number((copy!.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+    return { ok: true, name, tables: tables.length, players: count("players"), saves: count("saves") };
+  } catch (error) {
+    if (error instanceof RuleError) throw error;
+    throw new RuleError("This backup file cannot be opened.", 422);
+  } finally {
+    try {
+      copy?.close();
+    } catch {
+      // The test connection is already closed or was never opened.
+    }
+  }
 }
 
 /** Copy a backup snapshot back into the live database. Admin login stays as is. */

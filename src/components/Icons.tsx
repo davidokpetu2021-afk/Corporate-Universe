@@ -41,6 +41,7 @@ const PATHS: Record<string, string> = {
   career: "M4 7h16v12H4zM9 7V5h6v2M4 12h16",
   more: "M4 7h16M4 12h16M4 17h12",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4",
+  search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4",
   chevronDown: "M6 9l6 6 6-6",
   dots: "M12 5h.01M12 12h.01M12 19h.01",
   paperclip: "M21 12l-8.5 8.5a5 5 0 0 1-7-7L14 5a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 8",

@@ -1,4 +1,4 @@
-import type { GameConfig, GameState, LedgerEntry, MealOption } from "../types";
+import type { GameConfig, GameState, LedgerEntry, MealOption, MonthlySpending } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -122,7 +122,16 @@ export interface AdminStorageResponse {
   databaseBytes: number;
   backupCount: number;
   lastBackupAt: string | null;
+  stale: boolean;
   backups: { name: string; bytes: number; createdAt: string }[];
+}
+
+export interface AdminCheckResponse {
+  ok: true;
+  name: string;
+  tables: number;
+  players: number;
+  saves: number;
 }
 
 export const api = {
@@ -144,6 +153,8 @@ export const api = {
     request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),
   adminStorage: (token: string) =>
     request<AdminStorageResponse>("/api/admin/storage", undefined, { Authorization: `Bearer ${token}` }),
+  adminCheckBackup: (token: string, name: string) =>
+    request<AdminCheckResponse>("/api/admin/backup/check", { name }, { Authorization: `Bearer ${token}` }),
   adminRestoreBackup: (token: string, name: string) =>
     request<{ ok: boolean; restored: string; safetyBackup: string | null }>(
       "/api/admin/backup/restore",
@@ -154,6 +165,8 @@ export const api = {
   loadStateForKey: (key: string) => request<GameState | { player: null }>(`/api/state?key=${encodeURIComponent(key)}`),
   ledger: () =>
     request<{ transactions: LedgerEntry[] }>(`/api/ledger?key=${encodeURIComponent(getPlayerKey())}`),
+  spending: () =>
+    request<{ spending: MonthlySpending[] }>(`/api/spending?key=${encodeURIComponent(getPlayerKey())}`),
   createCharacter: (input: Record<string, unknown>) =>
     request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
@@ -267,8 +280,8 @@ export const api = {
     request<{ liked: boolean; state: GameState }>(`/api/posts/${encodeURIComponent(postId)}/like`, {
       playerKey: getPlayerKey(),
     }),
-  markRead: (id?: string) =>
-    request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id }),
+  markRead: (id?: string, app?: string) =>
+    request<{ state: GameState }>("/api/notifications/read", { playerKey: getPlayerKey(), id, app }),
   recordNotice: (text: string, tone: "good" | "bad", action?: string) =>
     request<{ state: GameState }>("/api/notifications/note", { playerKey: getPlayerKey(), text, tone, action }),
   reportRobbery: () =>

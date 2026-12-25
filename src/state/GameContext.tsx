@@ -68,7 +68,7 @@ interface GameContextValue {
   businessAction: (action: string, payload?: Record<string, unknown>) => Promise<string | null>;
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
-  markRead: (id?: string) => Promise<void>;
+  markRead: (id?: string, app?: string) => Promise<void>;
   logNotice: (text: string, tone: "good" | "bad", action?: string) => void;
   reportRobbery: () => Promise<string | null>;
   buyInsurance: () => Promise<string | null>;
@@ -652,7 +652,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const markRead = useCallback(
-    (id?: string) => wrap("read", async () => (await api.markRead(id)).state),
+    (id?: string, app?: string) => wrap("read", async () => (await api.markRead(id, app)).state),
     [wrap],
   );
 

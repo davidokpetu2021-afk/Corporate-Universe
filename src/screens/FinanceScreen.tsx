@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
 import { Banner, Card, Collapse, Empty, PageHead } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
+import { api } from "../lib/api";
+import type { MonthlySpending } from "../types";
 
 export default function FinanceScreen() {
   const state = useGameState();
@@ -14,6 +16,30 @@ export default function FinanceScreen() {
   const [toId, setToId] = useState(target?.id ?? "");
   const [amount, setAmount] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [spending, setSpending] = useState<MonthlySpending[] | null>(null);
+  const [spendingFailed, setSpendingFailed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .spending()
+      .then((result) => {
+        if (!alive) return;
+        setSpending(result.spending);
+        setSpendingFailed(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setSpending([]);
+        setSpendingFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const maxSpent = Math.max(1, ...(spending ?? []).map((entry) => entry.spent));
+  const thisMonthSpent = spending && spending.length > 0 ? spending[spending.length - 1].spent : 0;
 
   const move = async () => {
     const value = Number(amount);
@@ -58,6 +84,43 @@ export default function FinanceScreen() {
           <span className="muted">Loans owed</span>
           <span className="mono amount-neg">{naira(state.netWorth?.debts ?? 0)}</span>
         </div>
+      </Collapse>
+
+      <Collapse
+        title="Spending by month"
+        summary={spendingFailed ? "Not available" : spending ? `${naira(thisMonthSpent)} this month` : "Loading…"}
+        defaultOpen
+      >
+        {spending === null ? (
+          <Empty>Loading spending…</Empty>
+        ) : spendingFailed ? (
+          <Empty>Could not load spending.</Empty>
+        ) : spending.every((entry) => entry.spent === 0) ? (
+          <Empty>No spending in the last six months.</Empty>
+        ) : (
+          <div className="col" style={{ gap: 10 }}>
+            {spending.map((entry) => (
+              <div key={entry.month} className="col" style={{ gap: 4 }}>
+                <div className="row between small">
+                  <span className="muted">
+                    {entry.label} {entry.month.slice(0, 4)}
+                  </span>
+                  <span className="mono">{naira(entry.spent)}</span>
+                </div>
+                <div
+                  className="bar-track"
+                  role="img"
+                  aria-label={`${entry.label} ${entry.month.slice(0, 4)} spending: ${naira(entry.spent)}`}
+                >
+                  <div className="bar-fill" style={{ width: `${Math.round((entry.spent / maxSpent) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
+            <span className="small muted">
+              Money that left your accounts in the last six months. Transfers between your own accounts do not count.
+            </span>
+          </div>
+        )}
       </Collapse>
 
       {state.payroll ? (

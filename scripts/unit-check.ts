@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { addDays, formatAccount, formatPhone, npcRank, phoneForNpc, accountNumberFor } from "../server/domain.ts";
 import { nextStepFor } from "../src/lib/nextStep.ts";
-import { weeklyFromRows } from "../server/weekly.ts";
+import { monthlySpendingFromRows, weeklyFromRows } from "../server/weekly.ts";
 import type { GameState } from "../src/types.ts";
 
 assert.equal(npcRank("Chief Executive Officer"), 10);
@@ -91,5 +91,23 @@ assert.equal(serverWeek.moneyOut, 250);
 assert.equal(serverWeek.net, 750);
 assert.equal(serverWeek.tasksDone, 1);
 assert.equal(serverWeek.windowDays, 7);
+
+// --- Monthly spending counts outflows and skips own-account moves.
+const spendingRows = [
+  { timestamp: "2026-01-05T10:00:00.000Z", amount: -250, type: "food", status: "posted" },
+  { timestamp: "2026-01-06T10:00:00.000Z", amount: -5000, type: "transfer_out", status: "posted" },
+  { timestamp: "2026-01-07T10:00:00.000Z", amount: -900, type: "capital_contribution", status: "posted" },
+  { timestamp: "2026-01-08T10:00:00.000Z", amount: 50000, type: "salary", status: "posted" },
+  { timestamp: "2025-12-10T10:00:00.000Z", amount: -1000, type: "rent", status: "posted" },
+  { timestamp: "2025-11-11T10:00:00.000Z", amount: -700, type: "bill", status: "posted" },
+  { timestamp: "2025-07-11T10:00:00.000Z", amount: -50, type: "food", status: "posted" },
+];
+const spending = monthlySpendingFromRows(spendingRows, now);
+assert.equal(spending.length, 6, "spending covers six months");
+assert.equal(spending[spending.length - 1].month, "2026-01");
+assert.equal(spending[spending.length - 1].spent, 250, "own-account moves and income are not spending");
+assert.equal(spending.find((entry) => entry.month === "2025-12")?.spent, 1000, "older months keep their spending");
+assert.equal(spending.find((entry) => entry.month === "2025-11")?.spent, 700, "each month adds only its own rows");
+assert.equal(spending[0].spent, 0, "a month with no outflows is zero");
 
 console.log("Unit check passed.");

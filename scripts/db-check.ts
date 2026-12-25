@@ -2,9 +2,9 @@
 // Run with: npx tsx scripts/db-check.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +12,9 @@ const SELF = fileURLToPath(import.meta.url);
 const mode = process.argv[2];
 
 async function checkFresh(): Promise<void> {
-  const { db, backupDatabase, backupStatus, listBackups, restoreBackup } = await import("../server/db.ts");
+  const { db, backupDatabase, backupStale, backupStatus, checkBackup, listBackups, restoreBackup } = await import(
+    "../server/db.ts"
+  );
   const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map(
     (r) => r.name,
   );
@@ -34,10 +36,38 @@ async function checkFresh(): Promise<void> {
   const status = backupStatus();
   assert.ok(status.backupCount >= 1, "backup status counts the backup files");
   assert.ok(status.databaseBytes > 0, "backup status reports the database size");
+  assert.equal(status.stale, false, "a new backup is not stale");
+  const now = Date.now();
+  assert.equal(backupStale(null, now), true, "no backup counts as stale");
+  assert.equal(
+    backupStale(new Date(now - 47 * 3600_000).toISOString(), now),
+    false,
+    "a backup under two days old is not stale",
+  );
+  assert.equal(
+    backupStale(new Date(now - 49 * 3600_000).toISOString(), now),
+    true,
+    "a backup over two days old is stale",
+  );
+
+  const name = backup!.split(/[\\/]/).pop()!;
+  const checked = checkBackup(name);
+  assert.equal(checked.ok, true, "backup check reports a healthy copy");
+  assert.ok(checked.tables > 0, "backup check counts the tables");
+  assert.ok(checked.players >= 0 && checked.saves >= 0, "backup check counts the players and saves");
+  assert.throws(() => checkBackup("../outside.db"), /valid backup file/i, "bad backup names are rejected");
+  const corruptName = "corporate-universe-19990101T000000.db";
+  const corruptPath = join(dirname(backup!), corruptName);
+  writeFileSync(corruptPath, "not a database");
+  assert.throws(
+    () => checkBackup(corruptName),
+    /cannot be opened|integrity|not a game backup/i,
+    "a damaged backup fails the check",
+  );
+  unlinkSync(corruptPath);
 
   db.prepare("DELETE FROM adoptions WHERE id = 'ad-1'").run();
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM adoptions").get() as { n: number }).n, 0);
-  const name = backup!.split(/[\\/]/).pop()!;
   const restored = restoreBackup(name);
   assert.equal(restored.ok, true, "restore reports success");
   assert.ok(existsSync(restored.safetyBackup ?? ""), "restore saves the current data first");
@@ -47,6 +77,22 @@ async function checkFresh(): Promise<void> {
     "restore brings back the backed-up rows",
   );
   assert.ok(listBackups().length >= 1, "backup list is not empty");
+
+  // Guarded actions stop after their attempt limit.
+  const { checkAdminRateLimit, clearAdminRateLimit } = await import("../server/admin.ts");
+  const ip = "db-check-ip";
+  for (let i = 0; i < 10; i += 1) checkAdminRateLimit("rotate", ip);
+  assert.throws(
+    () => checkAdminRateLimit("rotate", ip),
+    (err: unknown) =>
+      err instanceof Error && /Too many attempts/.test(err.message) && (err as { status?: number }).status === 429,
+    "recovery-code rotation is rate limited",
+  );
+  clearAdminRateLimit("rotate", ip);
+  checkAdminRateLimit("rotate", ip);
+  for (let i = 0; i < 5; i += 1) checkAdminRateLimit("restore", ip);
+  assert.throws(() => checkAdminRateLimit("restore", ip), /Too many attempts/, "backup restore is rate limited");
+  clearAdminRateLimit("restore", ip);
 }
 
 async function checkOld(): Promise<void> {

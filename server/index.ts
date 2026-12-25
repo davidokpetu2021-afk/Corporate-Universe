@@ -25,6 +25,8 @@ import {
   createPlayerPost,
   getState,
   ledgerFor,
+  markNotificationsRead,
+  monthlySpendingFor,
   hireCompanyStaff,
   registerBusiness,
   listProjectTemplates,
@@ -86,9 +88,9 @@ import {
   setupAdminPassword,
 } from "./admin.ts";
 import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
-import { backupStatus, restoreBackup } from "./db.ts";
+import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
-import { one, run } from "./domain.ts";
+import { one } from "./domain.ts";
 import {
   ALLOCATION_POINTS,
   ATTRIBUTE_KEYS,
@@ -204,9 +206,18 @@ app.get("/api/admin/storage", (req, res) => {
   res.json(backupStatus());
 });
 
-app.post("/api/admin/backup/restore", (req, res) => {
+app.post("/api/admin/backup/check", (req, res) => {
   requireAdmin(req.headers.authorization);
-  res.json(restoreBackup(req.body?.name));
+  res.json(checkBackup(req.body?.name));
+});
+
+app.post("/api/admin/backup/restore", (req, res) => {
+  const ip = adminClientIp(req);
+  requireAdmin(req.headers.authorization);
+  checkAdminRateLimit("restore", ip);
+  const result = restoreBackup(req.body?.name);
+  clearAdminRateLimit("restore", ip);
+  res.json(result);
 });
 
 // Start a new game: the old save on this device is deleted for good.
@@ -216,7 +227,11 @@ app.post("/api/player/delete", (req, res) => {
 });
 
 app.post("/api/player/rotate", (req, res) => {
-  res.json(rotatePlayerKey(req.body?.playerKey));
+  const ip = adminClientIp(req);
+  checkAdminRateLimit("rotate", ip);
+  const result = rotatePlayerKey(req.body?.playerKey);
+  clearAdminRateLimit("rotate", ip);
+  res.json(result);
 });
 
 app.get("/api/config", (_req, res) => {
@@ -271,6 +286,11 @@ app.get("/api/state", (req, res) => {
 app.get("/api/ledger", (req, res) => {
   const player = requirePlayer(req.query.key);
   res.json(ledgerFor(player.id as string));
+});
+
+app.get("/api/spending", (req, res) => {
+  const player = requirePlayer(req.query.key);
+  res.json({ spending: monthlySpendingFor(player.id as string) });
 });
 
 app.post("/api/character", (req, res) => {
@@ -796,12 +816,7 @@ app.post("/api/notifications/note", (req, res) => {
 
 app.post("/api/notifications/read", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  const id = req.body?.id;
-  if (typeof id === "string") {
-    run("UPDATE notifications SET read = 1 WHERE player_id = ? AND id = ?", player.id, id);
-  } else {
-    run("UPDATE notifications SET read = 1 WHERE player_id = ?", player.id);
-  }
+  markNotificationsRead(player.id as string, { id: req.body?.id, app: req.body?.app });
   res.json({ state: getState(player.id as string) });
 });
 

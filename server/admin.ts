@@ -32,9 +32,17 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
 const SESSION_HOURS = 12;
 const MIN_PASSWORD_LENGTH = 6;
 const RATE_WINDOW_MS = 15 * 60_000;
-const RATE_MAX_ATTEMPTS = 5;
 
-type AdminAction = "setup" | "login" | "reset";
+type AdminAction = "setup" | "login" | "reset" | "rotate" | "restore";
+
+/** Attempts allowed in one window for each guarded action. */
+const RATE_LIMITS: Record<AdminAction, number> = {
+  setup: 5,
+  login: 5,
+  reset: 5,
+  rotate: 10,
+  restore: 5,
+};
 
 interface RateEntry {
   count: number;
@@ -61,10 +69,10 @@ export function checkAdminRateLimit(action: AdminAction, ip: string): void {
     }
     return;
   }
-  if (entry.count >= RATE_MAX_ATTEMPTS) {
+  if (entry.count >= RATE_LIMITS[action]) {
     const minutes = Math.max(1, Math.ceil((entry.resetAt - now) / 60_000));
     throw new RuleError(
-      `Too many admin attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+      `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
       429,
     );
   }

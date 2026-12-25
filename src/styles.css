@@ -4675,3 +4675,26 @@ input:focus:not(:focus-visible) {
 
 /* Small-screen guards: keep pills from being squished in flex rows. */
 .pill { flex-shrink: 0; }
+
+/* Narrow phones: keep room for the brand beside the two header buttons. */
+@media (max-width: 380px) {
+  .topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+    gap: 8px;
+  }
+}
+
+/* Keyboard keys in the help sheet. */
+.kbd {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 import { naira } from "../lib/format";
+import { ledgerCsv } from "../lib/ledgerCsv";
 import { BackLink, Card, Empty, PageHead } from "../components/Bits";
 import type { LedgerEntry } from "../types";
 
@@ -59,10 +60,31 @@ export default function LedgerScreen() {
 
   const hasFilters = account !== "all" || type !== "all" || Boolean(from) || Boolean(to);
 
+  const downloadCsv = () => {
+    if (shown.length === 0) return;
+    const blob = new Blob([ledgerCsv(shown)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ledger-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="page">
       <BackLink to="/finance">Finance</BackLink>
-      <PageHead title="Ledger" sub={`${shown.length} of ${entries.length} posted entries`} />
+      <PageHead
+        title="Ledger"
+        sub={`${shown.length} of ${entries.length} posted entries`}
+        right={
+          <button className="btn btn-sm btn-ghost" type="button" disabled={loading || shown.length === 0} onClick={downloadCsv}>
+            Download CSV
+          </button>
+        }
+      />
 
       {loading ? (
         <div className="center-load">

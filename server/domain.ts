@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
-import { weeklySummaryFor } from "./weekly.ts";
+import { monthlySpendingFromRows, weeklySummaryFor } from "./weekly.ts";
 import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import {
@@ -4103,6 +4103,35 @@ export function ledgerFor(playerId: string, limit = 500) {
       balance_after: Number(row.balance_after),
     })),
   };
+}
+
+/** Spending for each of the last six months, counted from the full ledger. */
+export function monthlySpendingFor(playerId: string) {
+  const save = one("SELECT now FROM saves WHERE player_id = ? ORDER BY rowid DESC LIMIT 1", playerId);
+  const parsed = new Date(save?.now ? String(save.now) : Date.now());
+  const anchor = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  const start = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() - 5, 1)).toISOString();
+  const rows = many(
+    "SELECT amount, type, status, timestamp FROM transactions WHERE player_id = ? AND status = 'posted' AND timestamp >= ?",
+    playerId,
+    start,
+  );
+  return monthlySpendingFromRows(rows, anchor.toISOString());
+}
+
+/** Mark one notice, one app's notices, or every notice as read. */
+export function markNotificationsRead(playerId: string, options: { id?: unknown; app?: unknown } = {}): number {
+  const id = options.id;
+  const app = options.app;
+  if (typeof id === "string" && id) {
+    return Number(run("UPDATE notifications SET read = 1 WHERE player_id = ? AND id = ?", playerId, id).changes);
+  }
+  if (typeof app === "string" && app.trim()) {
+    return Number(
+      run("UPDATE notifications SET read = 1 WHERE player_id = ? AND app = ?", playerId, app.trim()).changes,
+    );
+  }
+  return Number(run("UPDATE notifications SET read = 1 WHERE player_id = ?", playerId).changes);
 }
 
 export function getState(playerId: string) {

@@ -21,6 +21,8 @@ export default function NotificationsScreen() {
   const active = filter === "all" || filter === "life" || apps.includes(filter) ? filter : "all";
   const baseList: Notification[] =
     active === "life" ? lifeEvents : active === "all" ? all : all.filter((n) => n.app === active);
+  const appUnread =
+    active !== "all" && active !== "life" ? all.filter((n) => !n.read && n.app === active).length : 0;
   const needle = query.trim().toLowerCase();
   const list = baseList.filter((n) => {
     if (readFilter === "unread" && n.read) return false;
@@ -39,7 +41,17 @@ export default function NotificationsScreen() {
       <PageHead title="Notifications" />
 
       {all.some((n) => !n.read) ? (
-        <div className="row" style={{ justifyContent: "flex-end" }}>
+        <div className="row" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+          {appUnread > 0 ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy !== null}
+              onClick={() => void markRead(undefined, active)}
+            >
+              Mark {appLabel(active)} read
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm btn-ghost"

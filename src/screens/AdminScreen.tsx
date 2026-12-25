@@ -167,6 +167,8 @@ export default function AdminScreen() {
   const [storage, setStorage] = useState<AdminStorageResponse | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
+  const [checkResult, setCheckResult] = useState<{ name: string; ok: boolean; text: string } | null>(null);
 
   const loadPlayers = useCallback(async (token: string): Promise<boolean> => {
     try {
@@ -327,12 +329,39 @@ export default function AdminScreen() {
     setRefreshing(false);
   };
 
+  const check = async (name: string) => {
+    const token = getAdminToken();
+    if (!token) return;
+    setChecking(name);
+    setError(null);
+    setStorageNotice(null);
+    setCheckResult(null);
+    try {
+      const result = await api.adminCheckBackup(token, name);
+      setCheckResult({
+        name,
+        ok: true,
+        text: `Backup is healthy: ${result.tables} tables, ${result.players} player${result.players === 1 ? "" : "s"}, ${result.saves} save${result.saves === 1 ? "" : "s"}.`,
+      });
+    } catch (err) {
+      if (err instanceof ApiError && /sign|expired|required/i.test(err.message)) {
+        setAdminToken("");
+        setData(null);
+        setHasPassword(true);
+      }
+      setCheckResult({ name, ok: false, text: err instanceof Error ? err.message : "Could not check the backup." });
+    } finally {
+      setChecking(null);
+    }
+  };
+
   const restore = async (name: string) => {
     const token = getAdminToken();
     if (!token) return;
     setRefreshing(true);
     setError(null);
     setStorageNotice(null);
+    setCheckResult(null);
     try {
       await api.adminRestoreBackup(token, name);
       setConfirmRestore(null);
@@ -551,6 +580,13 @@ export default function AdminScreen() {
                   <span className="muted">Last backup</span>
                   <span>{formatWhen(storage.lastBackupAt)}</span>
                 </div>
+                {storage.stale ? (
+                  <div className="banner bad" role="status">
+                    {storage.backupCount === 0
+                      ? "Warning: no backup file exists yet."
+                      : "Warning: the newest backup is older than two days."}
+                  </div>
+                ) : null}
                 {storageNotice ? (
                   <span className="small" style={{ color: "var(--good)" }}>
                     {storageNotice}
@@ -593,18 +629,34 @@ export default function AdminScreen() {
                               </button>
                             </div>
                           ) : (
-                            <button
-                              className="btn btn-sm"
-                              type="button"
-                              disabled={refreshing}
-                              onClick={() => {
-                                setStorageNotice(null);
-                                setConfirmRestore(backup.name);
-                              }}
-                            >
-                              Restore
-                            </button>
+                            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                              <button
+                                className="btn btn-sm btn-ghost"
+                                type="button"
+                                disabled={refreshing || checking === backup.name}
+                                onClick={() => void check(backup.name)}
+                              >
+                                {checking === backup.name ? "Checking…" : "Check"}
+                              </button>
+                              <button
+                                className="btn btn-sm"
+                                type="button"
+                                disabled={refreshing}
+                                onClick={() => {
+                                  setStorageNotice(null);
+                                  setCheckResult(null);
+                                  setConfirmRestore(backup.name);
+                                }}
+                              >
+                                Restore
+                              </button>
+                            </div>
                           )}
+                          {checkResult?.name === backup.name ? (
+                            <span className="small" style={{ color: checkResult.ok ? "var(--good)" : "var(--bad)" }}>
+                              {checkResult.text}
+                            </span>
+                          ) : null}
                         </div>
                       ))}
                     </div>

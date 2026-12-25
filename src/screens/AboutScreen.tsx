@@ -8,6 +8,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
       "You start with a character, a small wallet and the phone. Time moves at six times normal speed and stops while you read.",
       "Advance time, go to places, work, meet people, eat and sleep. Your choices move money, skills and relationships.",
       "Press Alt+1 to Alt+5 to open the bottom tabs. The first Tab key reaches Skip to content.",
+      "Press ? for the keyboard help sheet. Press Ctrl+K, or / when not typing, to search and jump to any screen.",
     ],
   },
   {

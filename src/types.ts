@@ -586,6 +586,12 @@ export interface LedgerEntry extends Transaction {
   balance_after: number;
 }
 
+export interface MonthlySpending {
+  month: string;
+  label: string;
+  spent: number;
+}
+
 export interface CalendarEvent {
   id: string;
   type: string;
