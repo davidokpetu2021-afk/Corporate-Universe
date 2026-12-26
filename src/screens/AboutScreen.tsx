@@ -96,7 +96,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     lines: [
       "The save lives on the server and is tied to this device key, called the recovery code in Profile. Keep the code safe or download a recovery file. The file holds the code only and opens the live save.",
       "Start a new game from the Profile tab. The old save and all its data are deleted forever from the server before the new game begins.",
-      "AI chat uses a model and a fallback model. Without an API key the game uses scripted replies.",
+      "AI chat uses a main model and backup models. Without an API key the game uses scripted replies.",
     ],
   },
 ];

@@ -140,9 +140,15 @@ const FALLBACK_KEY_NAME = FALLBACK_KEY_NAMES.find((name) => (process.env[name] ?
 const FALLBACK_KEY_RAW = FALLBACK_KEY_NAME ? (process.env[FALLBACK_KEY_NAME] ?? "").trim() : "";
 const FALLBACK_BASE_URL = (process.env.AI_FALLBACK_BASE_URL?.trim() || BASE_URL).replace(/\/+$/, "");
 const FALLBACK_KEY = FALLBACK_KEY_RAW || API_KEY;
-const GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3-flash-preview"];
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3-flash-preview",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+];
 // Fallbacks are tried in order. Set AI_FALLBACK_MODELS to a comma-separated list,
-// or AI_FALLBACK_MODEL for one model. On Gemini, use the two backup models when
+// or AI_FALLBACK_MODEL for one model. On Gemini, use the backup models when
 // the primary is another model. A backup key alone reuses the primary model.
 const FALLBACK_MODELS: string[] = (() => {
   const listed = process.env.AI_FALLBACK_MODELS?.trim();
@@ -885,5 +891,5 @@ export async function generateMailReplySuggestions(
 }
 
 export function aiModelInfo() {
-  return { primary: MODEL, fallback: MODEL_FALLBACK };
+  return { primary: MODEL, fallback: MODEL_FALLBACK, fallbacks: FALLBACK_MODELS };
 }

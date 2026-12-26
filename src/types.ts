@@ -306,7 +306,7 @@ export interface GameConfig {
   locationHours?: Record<string, LocationHoursDef>;
   publicHolidays?: string[];
   aiAvailable?: boolean;
-  aiModels?: { primary: string; fallback: string | null };
+  aiModels?: { primary: string; fallback: string | null; fallbacks?: string[] };
 }
 
 export interface Player {
