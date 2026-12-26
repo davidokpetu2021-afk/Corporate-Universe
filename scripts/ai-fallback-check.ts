@@ -39,6 +39,11 @@ globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
 }) as typeof fetch;
 
 const ai = await import("../server/ai.ts");
+assert.deepEqual(
+  ai.aiModelInfo(),
+  { primary: "gemini-3.1-flash-lite", fallbacks: ["gemini-3.5-flash-lite"] },
+  "config reports the primary and the backup models",
+);
 const ctx = {
   npc: {
     id: "npc-test",

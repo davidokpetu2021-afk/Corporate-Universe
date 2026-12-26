@@ -161,9 +161,7 @@ export default function ProfileScreen() {
         <div className="row between small">
           <span className="muted">Fallback models</span>
           <span className="mono">
-            {config?.aiModels?.fallbacks?.length
-              ? config.aiModels.fallbacks.join(", ")
-              : (config?.aiModels?.fallback ?? "none")}
+            {config?.aiModels?.fallbacks?.length ? config.aiModels.fallbacks.join(", ") : "none"}
           </span>
         </div>
       </Collapse>

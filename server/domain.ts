@@ -7483,7 +7483,7 @@ export function dialogueContext(
   // Actions already done here, so a follow-up can come from context rather
   // than a script (for example continue eating after a short talk).
   const recentActionRows = many(
-    "SELECT label, result, executed_at FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'done' AND executed_at >= ? ORDER BY executed_at DESC LIMIT 4",
+    "SELECT label, params, result, executed_at FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'done' AND executed_at >= ? ORDER BY executed_at DESC LIMIT 4",
     playerId,
     npcKey(npc),
     channelKey,
@@ -7557,14 +7557,10 @@ export function dialogueContext(
     workplace: placeRef(workplaceId),
     menu: localMenuFor(String(character.location_id), now),
     recentActions: recentActionRows.map((row) => {
-      let info: Record<string, unknown> = {};
-      try {
-        info = JSON.parse(String(row.result ?? "{}"));
-      } catch {
-        info = {};
-      }
+      const params = actionParams(row.params);
+      const info = actionParams(row.result);
       const place = info.locationId ? ` at ${locationName(String(info.locationId))}` : "";
-      const actor = actionParams(info).actor === "both" ? " with you" : "";
+      const actor = params.actor === "both" ? " with you" : "";
       const cost = Number(info.cost ?? 0);
       const paid = cost > 0 ? `, paid ${fmtNaira(cost)}` : "";
       return `${String(row.executed_at).slice(5, 16).replace("T", " ")}: ${String(row.label)}${actor}${place}${paid}`;
@@ -8179,7 +8175,7 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
   const travelMinutes = moving ? visitMinutes(here, target) : 0;
   // A continuation ("continue eating together") does not charge for the same
   // item again unless the action names a new item on purpose.
-  const continuation = /\b(continue|resume|keep|carry on|back to)\b/i.test(`${type} ${label}`);
+  const continuation = /\b(continue|resume|keep|carry on|back to)\b/i.test(`${type.replace(/_/g, " ")} ${label}`);
   const item = raw.item ? String(raw.item).slice(0, 40) : continuation ? null : deriveItemFromText(`${type} ${label}`);
   const priced = item ? priceForItemAt(target, item, now) : null;
   const quantity = Math.max(1, Math.min(20, Math.floor(Number(raw.quantity) || 1)));

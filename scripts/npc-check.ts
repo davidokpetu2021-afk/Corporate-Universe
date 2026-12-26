@@ -450,7 +450,7 @@ async function checkNpc(): Promise<void> {
   };
   await sendMessage(playerId, "npc-kemi", "Sorry for the interruption. Tell me about your day.");
   assert.ok(lastSystemPrompt.includes("Actions already done with the player here"), "the prompt lists earlier actions");
-  assert.match(lastSystemPrompt, /Eat together/, "the earlier meal is in the prompt context");
+  assert.match(lastSystemPrompt, /Eat together with you/, "the earlier meal is in the prompt context");
   assert.ok(
     lastSystemPrompt.includes("'Continue eating together' after 'Eat together'"),
     "the prompt allows context-based follow-up actions",

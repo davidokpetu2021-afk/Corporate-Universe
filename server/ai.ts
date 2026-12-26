@@ -160,7 +160,6 @@ const FALLBACK_MODELS: string[] = (() => {
   if (IS_GEMINI) return GEMINI_FALLBACK_MODELS.filter((name) => name !== MODEL);
   return FALLBACK_KEY_RAW && FALLBACK_KEY_RAW !== API_KEY ? [MODEL] : [];
 })();
-const FALLBACK_MODEL = FALLBACK_MODELS[0] ?? null;
 const MAX_PER_HOUR = Number(process.env.AI_MAX_MESSAGES_PER_HOUR ?? 60);
 
 export const aiEnabled = API_KEY.length > 0;
@@ -564,7 +563,6 @@ interface ModelTarget {
 // A model can be busy (503) or out of quota (429) in the served region. Try a
 // second model or key before giving up. A 429 cools only the model that failed,
 // so the fallback can still answer while the primary waits to recover.
-const MODEL_FALLBACK = FALLBACK_MODEL;
 const MODEL_FALLBACK_BASE = FALLBACK_BASE_URL;
 const MODEL_FALLBACK_KEY = FALLBACK_KEY;
 
@@ -902,5 +900,5 @@ export async function generateMailReplySuggestions(
 }
 
 export function aiModelInfo() {
-  return { primary: MODEL, fallback: MODEL_FALLBACK, fallbacks: FALLBACK_MODELS };
+  return { primary: MODEL, fallbacks: FALLBACK_MODELS.filter((name) => name !== MODEL) };
 }
