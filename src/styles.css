@@ -4703,3 +4703,54 @@ input:focus:not(:focus-visible) {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Chat list card: one-line preview that never overflows the card. */
+.wa-chat-card .wa-chat-preview {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Scroll-to-latest button, like the arrow in a live chat. */
+.chat-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.chat-wrap > .chat,
+.chat-wrap > .wa-messages {
+  flex: 1;
+  min-height: 0;
+}
+
+.scroll-down-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.scroll-down-btn:active {
+  transform: scale(0.94);
+}

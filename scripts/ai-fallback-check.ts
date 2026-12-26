@@ -57,7 +57,7 @@ const ctx = {
     knowledge: "Operations.",
   },
   player: { name: "Tunde Bello", role: "Analyst", company: "Lekota Freight", date: "2026-03-04" },
-  relationship: { trust: 55, respect: 60, loyalty: 40, rivalry: 10 },
+  relationship: { trust: 55, respect: 60, loyalty: 40, affection: 50, fear: 5, rivalry: 10 },
   moment: {
     time: "18:00",
     day: "Monday",

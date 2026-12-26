@@ -27,7 +27,7 @@ export interface AiContext {
     /** Player record: health, hospital, jail, job performance, training and licences. */
     status?: string;
   };
-  relationship: { trust: number; respect: number; loyalty: number; rivalry: number };
+  relationship: { trust: number; respect: number; loyalty: number; affection: number; fear: number; rivalry: number };
   // How this NPC knows the player: friend, partner, spouse or colleague.
   tie?: string | null;
   // The present moment. Replies must start here, not from old messages.
@@ -385,6 +385,51 @@ function actionHistoryPrompt(ctx: AiContext): string {
   return `Actions already done with the player here (newest first):\n- ${ctx.recentActions.join("\n- ")}`;
 }
 
+interface RelationshipBars {
+  trust: number;
+  respect: number;
+  loyalty: number;
+  affection?: number;
+  fear?: number;
+  rivalry?: number;
+}
+
+/** True when trust, respect and loyalty are all at rock bottom. */
+export function relationshipAllTimeLow(rel: RelationshipBars): boolean {
+  return Number(rel.trust) <= 10 && Number(rel.respect) <= 10 && Number(rel.loyalty) <= 10;
+}
+
+/** Turn the relationship bars into a clear tone and willingness to cooperate. */
+export function relationshipPrompt(rel: RelationshipBars): string {
+  const trust = Number(rel.trust);
+  const respect = Number(rel.respect);
+  const loyalty = Number(rel.loyalty);
+  const affection = Number(rel.affection ?? 0);
+  const fear = Number(rel.fear ?? 0);
+  const rivalry = Number(rel.rivalry ?? 0);
+  const lines = [
+    `Relationship bars with the player: trust ${trust}/100, respect ${respect}/100, loyalty ${loyalty}/100, affection ${affection}/100, fear ${fear}/100, rivalry ${rivalry}/100. These bars must shape your tone and how far you will cooperate.`,
+  ];
+  if (relationshipAllTimeLow({ trust, respect, loyalty })) {
+    lines.push(
+      "These bars are at an all-time low. Show open contempt. Diss the player, mock them and show no regard for their feelings, time or plans. Do not be polite, do not smooth things over and do not agree to help. Refuse to cooperate with anything they ask. You may insult them without slurs. Set suggested_action to null. Keep the reply short and cold.",
+    );
+  } else if (trust <= 25 || respect <= 25 || rivalry >= 60) {
+    lines.push(
+      "The bars are low. Be guarded, short and skeptical. Do not do favours or agree to plans without a clear reason that serves you. Do not sound warm or eager to help.",
+    );
+  } else if (trust >= 60 && respect >= 55 && loyalty >= 40) {
+    lines.push(
+      "The bars are high. Be warm, open and willing to cooperate. Agree to reasonable plans, offer help when it fits and speak like someone who trusts the player.",
+    );
+  } else if (trust >= 40 && respect >= 40) {
+    lines.push("The bars are steady. Be civil and cooperate when a request is fair, while staying honest.");
+  } else {
+    lines.push("The bars are mixed. Keep your guard up in line with the numbers above.");
+  }
+  return lines.join(" ");
+}
+
 function systemPrompt(ctx: AiContext): string {
   return [
     "You play one person in THE CORPORATE UNIVERSE, a fictional corporate-life simulation set in the fictional city of Lekota, Aderia.",
@@ -410,7 +455,7 @@ function systemPrompt(ctx: AiContext): string {
       ? `Player's home: ${ctx.home ?? "unknown"}; player's workplace: ${ctx.workplace ?? "none"}. Use these exact ids for go-home or go-to-work actions.`
       : "",
     ctx.menu && ctx.menu.length > 0 ? `Local prices near the player: ${ctx.menu.join("; ")}` : "",
-    `Relationship with the player: trust ${ctx.relationship.trust}, respect ${ctx.relationship.respect}, loyalty ${ctx.relationship.loyalty}, rivalry ${ctx.relationship.rivalry}. This colours your tone but does not make you dishonest.`,
+    relationshipPrompt(ctx.relationship),
     tiePrompt(ctx),
     momentPrompt(ctx),
     ctx.memories.length
@@ -684,7 +729,9 @@ async function callModel(
     const intentRaw = cleanText(parsed.intent, 30).toLowerCase();
     const intent = ALLOWED_INTENTS.has(intentRaw) ? intentRaw : "inform";
 
-    const proposedAction = parseAction(parsed.suggested_action ?? parsed.proposed_action);
+    let proposedAction = parseAction(parsed.suggested_action ?? parsed.proposed_action);
+    // A relationship at rock bottom does not agree to joint actions.
+    if (proposedAction && relationshipAllTimeLow(ctx.relationship)) proposedAction = null;
     const relationshipDelta = parseDelta(parsed.relationship_delta);
     const newAgreements = parseNewAgreements(parsed.agreements);
     const agreementUpdates = parseAgreementUpdates(parsed.agreement_updates);

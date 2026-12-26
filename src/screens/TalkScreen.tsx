@@ -13,7 +13,8 @@ export default function TalkScreen() {
   const [draft, setDraft] = useState("");
   const [numberLine, setNumberLine] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const chatRef = useRef<HTMLDivElement>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const pending = (state.pendingReplies ?? []).find(
@@ -35,11 +36,24 @@ export default function TalkScreen() {
     (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face");
 
   const placeName = (id: string) => config?.locations.find((l) => l.id === id)?.name ?? id;
-  const scrollDown = () => requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+  const scrollDown = (smooth = false) => {
+    requestAnimationFrame(() => {
+      const el = chatRef.current;
+      if (!el) return;
+      if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      else el.scrollTop = el.scrollHeight;
+      setShowScrollDown(false);
+    });
+  };
+  const onChatScroll = () => {
+    const el = chatRef.current;
+    if (!el) return;
+    setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+  };
 
   // Show the newest line when the talk screen opens or a reply lands.
   useEffect(() => {
-    requestAnimationFrame(() => endRef.current?.scrollIntoView({ block: "end" }));
+    scrollDown();
   }, [thread.length, npcId]);
 
   if (!rel) return <Empty>Contact not found.</Empty>;
@@ -146,7 +160,8 @@ export default function TalkScreen() {
         </Card>
       ) : null}
 
-      <div className="chat">
+      <div className="chat-wrap">
+      <div className="chat" ref={chatRef} onScroll={onChatScroll}>
         {thread.length === 0 ? <Empty>No conversation yet. Speak to them in person.</Empty> : null}
         {thread.map((entry) => {
           if (entry.kind === "receipt") {
@@ -180,7 +195,17 @@ export default function TalkScreen() {
             </span>
           </div>
         ) : null}
-        <div ref={endRef} />
+      </div>
+      {showScrollDown ? (
+        <button
+          type="button"
+          className="scroll-down-btn"
+          aria-label="Scroll to latest messages"
+          onClick={() => scrollDown(true)}
+        >
+          <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>↓</span>
+        </button>
+      ) : null}
       </div>
 
       {error ? <Banner tone="bad">{error}</Banner> : null}

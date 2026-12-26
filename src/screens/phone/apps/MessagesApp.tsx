@@ -4,6 +4,12 @@ import { typingKeyFor, useGame, useGameState } from "../../../state/GameContext"
 import { Avatar } from "../../../components/Bits";
 import { relativeTime } from "../../../lib/format";
 
+/** One-line preview that fits the chat card. */
+function preview(body: string, max = 48): string {
+  const text = body.replace(/\s+/g, " ").trim();
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
 export function MessagesApp() {
   const state = useGameState();
   const { typingNpcs, hiddenMessageIds } = useGame();
@@ -59,20 +65,19 @@ export function MessagesApp() {
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>{rel.name}</span>
                 {last ? <span className="small muted">{relativeTime(last.created_at, state.save.now)}</span> : null}
               </div>
-              <div className="row between small">
-                <span className="muted truncate">
-                  {typing
-                    ? "Typing…"
-                    : pending
-                      ? "Waiting for reply…"
-                      : last
-                        ? last.sender === "player"
-                          ? `You: ${last.body}`
-                          : last.body
-                        : rel.role}
-                </span>
-
-              </div>
+              <span className="wa-chat-preview">
+                {typing
+                  ? "Typing…"
+                  : pending
+                    ? "Waiting for reply…"
+                    : preview(
+                        last
+                          ? last.sender === "player"
+                            ? `You: ${last.body}`
+                            : last.body
+                          : rel.role,
+                      )}
+              </span>
             </div>
           </div>
         </Link>

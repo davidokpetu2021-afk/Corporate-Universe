@@ -4,15 +4,15 @@ import { typingKeyFor, useGame, useGameState } from "../../../state/GameContext"
 import { Avatar, Banner, Empty } from "../../../components/Bits";
 import { clock } from "../../../lib/format";
 import { LineIcon } from "../../../components/Icons";
-import type { NpcAction } from "../../../types";
-import { ActionPanel, threadEntries } from "./shared";
+import { threadEntries } from "./shared";
 
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, executeAction, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
+  const { sendMessage, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
   const [draft, setDraft] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [showScrollDown, setShowScrollDown] = useState(false);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const thread = useMemo(
@@ -28,9 +28,6 @@ export function MessageThread() {
   const pending = (state.pendingReplies ?? []).find(
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "phone",
   );
-  const actions = (state.npcActions ?? []).filter(
-    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "phone",
-  );
   const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "phone")]);
   const lastMessage = [...thread].reverse().find((entry) => entry.kind === "message");
   const waitingOnNpc = Boolean(pending)
@@ -45,14 +42,20 @@ export function MessageThread() {
     return () => clearInterval(id);
   }, [waitingOnNpc, refresh]);
 
-  // Scroll only the phone body. scrollIntoView would also scroll the fixed
-  // phone stage and shift the frame sideways.
-  const scrollDown = () =>
+  const scrollDown = (smooth = false) => {
     requestAnimationFrame(() => {
-      const end = endRef.current;
-      const body = end?.closest<HTMLElement>(".phone-body");
-      if (end && body) body.scrollTop = body.scrollHeight;
+      const el = listRef.current;
+      if (!el) return;
+      if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      else el.scrollTop = el.scrollHeight;
+      setShowScrollDown(false);
     });
+  };
+  const onListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+  };
 
   // Show the last message when the thread opens, not the first.
   useEffect(() => {
@@ -66,12 +69,6 @@ export function MessageThread() {
     if (!text || busy !== null) return;
     setDraft("");
     await sendMessage(rel.npc_id, text);
-    scrollDown();
-  };
-
-  const act = async (action: NpcAction) => {
-    if (busy !== null) return;
-    await executeAction(action.id);
     scrollDown();
   };
 
@@ -95,7 +92,8 @@ export function MessageThread() {
         <span className="pill" style={{ marginLeft: "auto" }}>{rel.trust > 50 ? "warm" : "guarded"}</span>
       </div>
 
-      <div className="wa-messages chat">
+      <div className="chat-wrap">
+      <div className="wa-messages chat" ref={listRef} onScroll={onListScroll}>
         {thread.length === 0 ? <Empty>No messages yet. Say something useful.</Empty> : null}
         {thread.map((entry) => {
           if (entry.kind === "receipt") {
@@ -141,12 +139,20 @@ export function MessageThread() {
             </span>
           </div>
         ) : null}
-        <div ref={endRef} />
+      </div>
+      {showScrollDown ? (
+        <button
+          type="button"
+          className="scroll-down-btn"
+          aria-label="Scroll to latest messages"
+          onClick={() => scrollDown(true)}
+        >
+          <LineIcon name="chevronDown" size={18} />
+        </button>
+      ) : null}
       </div>
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
-
-      <ActionPanel actions={actions} disabled={busy !== null} onAct={(action) => void act(action)} />
 
       <form
         className="wa-composer composer"

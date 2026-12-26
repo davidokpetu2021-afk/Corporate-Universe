@@ -464,7 +464,44 @@ async function checkNpc(): Promise<void> {
   assert.equal(continued.ok, true, "the follow-up action runs");
   assert.equal(balance(), beforeContinue, "the continuation costs nothing");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses and the agreement ledger all work.");
+  // 16. Relationship bars set the tone and cooperation. An all-time low is hostile.
+  const hostilePrompt = ai.relationshipPrompt({ trust: 5, respect: 5, loyalty: 0, affection: 10, fear: 20, rivalry: 80 });
+  assert.match(hostilePrompt, /all-time low/i, "the prompt flags an all-time-low relationship");
+  assert.match(hostilePrompt, /Refuse to cooperate/i, "an all-time-low NPC refuses to cooperate");
+  assert.match(hostilePrompt, /Diss the player/i, "an all-time-low NPC shows contempt");
+  const highPrompt = ai.relationshipPrompt({ trust: 80, respect: 70, loyalty: 60, affection: 70, fear: 0, rivalry: 0 });
+  assert.match(highPrompt, /willing to cooperate/i, "high bars make the NPC cooperative");
+  db.prepare("UPDATE relationships SET trust = 5, respect = 5, loyalty = 0 WHERE player_id = ? AND npc_id = 'npc-kemi'").run(playerId);
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status = 'proposed'").run(playerId);
+  nextAi = {
+    dialogue: "Not with you. Leave me alone.",
+    intent: "refuse",
+    suggested_action: { type: "share_lunch", label: "Share lunch with Kemi", actor: "both", location_id: "old-town-market", item: "meals" },
+  };
+  db.prepare("UPDATE characters SET location_id = 'old-town-market' WHERE player_id = ?").run(playerId);
+  await sendMessage(playerId, "npc-kemi", "Let us have lunch together.");
+  assert.ok(lastSystemPrompt.includes("all-time low"), "the live prompt carries the hostile tone");
+  state = await getState(playerId);
+  assert.equal((state.npcActions ?? []).some((a) => a.label === "Share lunch with Kemi"), false, "no joint action is offered at rock bottom");
+
+  // 17. Each thread keeps only its newest 50 messages.
+  const insertMsg = db.prepare(
+    "INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, 'npc-kemi', 'npc', ?, ?, 'phone', ?)",
+  );
+  for (let i = 0; i < 55; i++) {
+    const stamp = new Date(Date.parse("2025-12-01T00:00:00.000Z") + i * 1000).toISOString();
+    insertMsg.run(`old-thread-${i}`, playerId, `Old line ${i}`, stamp, stamp);
+  }
+  state = await getState(playerId);
+  const kemiPhoneCount = Number(
+    (db.prepare("SELECT COUNT(*) AS n FROM messages WHERE player_id = ? AND npc_id = 'npc-kemi' AND channel = 'phone'").get(playerId) as { n: number }).n,
+  );
+  assert.equal(kemiPhoneCount, 50, "the thread is cut to its newest 50 messages");
+  const kemiPhone = (state.messages ?? []).filter((m) => m.npc_id === "npc-kemi" && (m.channel ?? "phone") === "phone");
+  assert.ok(kemiPhone.length <= 50, "the state shows at most 50 messages per thread");
+  assert.equal(kemiPhone.some((m) => m.id === "old-thread-0"), false, "the oldest message is deleted");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit and the agreement ledger all work.");
 }
 
 if (mode === "child") {

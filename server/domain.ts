@@ -17,6 +17,7 @@ import {
   aiEnabled,
   generateMailReplySuggestions,
   generateNpcReply,
+  relationshipAllTimeLow,
   scriptedReply,
   takeAiBudget,
   type AgreementUpdate,
@@ -110,6 +111,22 @@ export function pruneInPersonMessages(playerId: string, now: string) {
   const cutoffMs = Date.parse(now) - 24 * 3600_000;
   if (!Number.isFinite(cutoffMs)) return;
   run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, new Date(cutoffMs).toISOString());
+}
+
+/** Each thread keeps its newest 50 messages. Older messages are deleted. */
+export const THREAD_MESSAGE_LIMIT = 50;
+export function trimThreadMessages(playerId: string) {
+  run(
+    `DELETE FROM messages WHERE player_id = ? AND id IN (
+       SELECT id FROM (
+         SELECT id, ROW_NUMBER() OVER (PARTITION BY npc_id, COALESCE(channel, 'phone') ORDER BY created_at DESC, rowid DESC) AS rn
+         FROM messages WHERE player_id = ?
+       ) WHERE rn > ?
+     )`,
+    playerId,
+    playerId,
+    THREAD_MESSAGE_LIMIT,
+  );
 }
 
 export function abandonStaleInPersonTalks(playerId: string) {
@@ -4342,6 +4359,7 @@ export function getState(playerId: string) {
         : undefined,
   }));
   pruneInPersonMessages(playerId, String(save.now));
+  trimThreadMessages(playerId);
   expireNpcState(playerId, String(save.now));
   // A reply that is still waiting for the person to wake up stays hidden.
   const messages = many(
@@ -7525,6 +7543,8 @@ export function dialogueContext(
       trust: Number(relationship.trust),
       respect: Number(relationship.respect),
       loyalty: Number(relationship.loyalty),
+      affection: Number(relationship.affection),
+      fear: Number(relationship.fear),
       rivalry: Number(relationship.rivalry),
     },
     tie: (relationship.kind as string) ?? "colleague",
@@ -8479,6 +8499,27 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     );
     if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", condition ?? "Trust too low", now, agreementId);
     return fail("refused", line, { requiresTrust });
+  }
+
+  // A relationship at rock bottom refuses to do anything together.
+  if (
+    actor === "both" &&
+    relationshipAllTimeLow({
+      trust: Number(relationship.trust),
+      respect: Number(relationship.respect),
+      loyalty: Number(relationship.loyalty),
+    })
+  ) {
+    const line = `${npcFirst} scoffs. "With you? Not a chance, ${playerFirst}. Do it alone."`;
+    postNpcMessage(playerId, npcId, line, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
+    run(
+      "UPDATE npc_actions SET status = 'declined', executed_at = ?, result = ? WHERE id = ?",
+      now,
+      JSON.stringify({ ok: false, reason: "hostile" }),
+      action.id,
+    );
+    if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Refused to cooperate", now, agreementId);
+    return fail("refused", line);
   }
 
   // Recompute the real cost at the click, so the current place, price and transport apply.
