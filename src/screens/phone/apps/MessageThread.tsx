@@ -3,8 +3,19 @@ import { useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../../state/GameContext";
 import { Avatar, Banner, Empty } from "../../../components/Bits";
 import { clock } from "../../../lib/format";
+import { api } from "../../../lib/api";
 import { LineIcon } from "../../../components/Icons";
-import { threadEntries } from "./shared";
+import { relationshipText, ThreadArchive, threadEntries } from "./shared";
+
+/** Number of message bubbles that sit below the visible part of the list. */
+function countBelowFold(el: HTMLElement): number {
+  const bottom = el.getBoundingClientRect().bottom;
+  let count = 0;
+  el.querySelectorAll<HTMLElement>(".bubble, .receipt-line").forEach((node) => {
+    if (node.getBoundingClientRect().top >= bottom - 4) count += 1;
+  });
+  return count;
+}
 
 export function MessageThread() {
   const { npcId } = useParams();
@@ -13,6 +24,10 @@ export function MessageThread() {
   const [draft, setDraft] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [belowCount, setBelowCount] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [toolError, setToolError] = useState<string | null>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const thread = useMemo(
@@ -49,12 +64,28 @@ export function MessageThread() {
       if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
       else el.scrollTop = el.scrollHeight;
       setShowScrollDown(false);
+      setBelowCount(0);
     });
   };
   const onListScroll = () => {
     const el = listRef.current;
     if (!el) return;
-    setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+    setShowScrollDown(far);
+    setBelowCount(far ? countBelowFold(el) : 0);
+  };
+  const clearChat = async () => {
+    if (!rel || busy !== null) return;
+    if (!window.confirm("Clear this chat? The messages move to Older messages.")) return;
+    setToolError(null);
+    try {
+      await api.clearChat(rel.npc_id, "phone");
+      setMenuOpen(false);
+      setArchiveOpen(false);
+      void refresh();
+    } catch (e: unknown) {
+      setToolError(e instanceof Error ? e.message : "Could not clear this chat.");
+    }
   };
 
   // Show the last message when the thread opens, not the first.
@@ -84,13 +115,39 @@ export function MessageThread() {
         </div>
         <div className="wa-header-actions">
           <span className="wa-icon" aria-hidden><LineIcon name="phone" size={18} /></span>
-          <span className="wa-icon" aria-hidden><LineIcon name="dots" size={18} /></span>
+          <button
+            type="button"
+            className="wa-icon wa-menu-btn"
+            aria-label="Chat options"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((v) => !v)}
+          >
+            <LineIcon name="dots" size={18} />
+          </button>
         </div>
       </div>
       <div className="wa-subbar">
         <span className="mono">Trust {rel.trust} · Respect {rel.respect}</span>
-        <span className="pill" style={{ marginLeft: "auto" }}>{rel.trust > 50 ? "warm" : "guarded"}</span>
+        <span className="wa-rel-text">{relationshipText(rel)}</span>
       </div>
+      {menuOpen ? (
+        <div className="wa-thread-menu row">
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => {
+              setArchiveOpen(true);
+              setMenuOpen(false);
+            }}
+          >
+            Older messages
+          </button>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void clearChat()}>
+            Clear chat
+          </button>
+        </div>
+      ) : null}
+      <ThreadArchive npcId={npcId} channel="phone" open={archiveOpen} onClose={() => setArchiveOpen(false)} />
 
       <div className="chat-wrap">
       <div className="wa-messages chat" ref={listRef} onScroll={onListScroll}>
@@ -144,14 +201,16 @@ export function MessageThread() {
         <button
           type="button"
           className="scroll-down-btn"
-          aria-label="Scroll to latest messages"
+          aria-label={belowCount > 0 ? `Scroll to latest messages, ${belowCount} below` : "Scroll to latest messages"}
           onClick={() => scrollDown(true)}
         >
           <LineIcon name="chevronDown" size={18} />
+          {belowCount > 0 ? <span className="scroll-down-count">{belowCount}</span> : null}
         </button>
       ) : null}
       </div>
 
+      {toolError ? <Banner tone="bad">{toolError}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <form

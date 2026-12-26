@@ -34,6 +34,8 @@ import {
   respondToOffer,
   sendMessage,
   executeNpcAction,
+  threadArchive,
+  clearChat,
   startCompanyProject,
   listTrainingPrograms,
   submitInterview,
@@ -725,6 +727,16 @@ app.post("/api/messages", asyncRoute(async (req, res) => {
 app.post("/api/npc-actions/execute", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(executeNpcAction(player.id as string, req.body?.actionId));
+});
+
+app.get("/api/messages/archive", (req, res) => {
+  const player = requirePlayer(req.query.key);
+  res.json({ messages: threadArchive(player.id as string, req.query.npcId, req.query.channel) });
+});
+
+app.post("/api/messages/clear", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(clearChat(player.id as string, req.body?.npcId, req.body?.channel));
 });
 
 app.post("/api/applications", (req, res) => {

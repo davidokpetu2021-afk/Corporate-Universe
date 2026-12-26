@@ -757,6 +757,7 @@ export interface Message {
   created_at: string;
   meta: string | null;
   channel?: "phone" | "face_to_face";
+  archived_at?: string;
 }
 
 export interface PendingReply {

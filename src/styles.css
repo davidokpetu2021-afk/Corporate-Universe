@@ -4737,10 +4737,11 @@ input:focus:not(:focus-visible) {
   right: 12px;
   bottom: 12px;
   z-index: 4;
-  width: 36px;
+  min-width: 36px;
   height: 36px;
-  padding: 0;
-  border-radius: 50%;
+  padding: 0 9px;
+  gap: 3px;
+  border-radius: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4753,4 +4754,72 @@ input:focus:not(:focus-visible) {
 
 .scroll-down-btn:active {
   transform: scale(0.94);
+}
+
+.scroll-down-count {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Plain-words relationship line in chat headers. */
+.wa-subbar {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.wa-rel-text {
+  flex-basis: 100%;
+  min-width: 0;
+  line-height: 1.35;
+  color: #8696a0;
+  overflow-wrap: anywhere;
+}
+
+.wa-menu-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+.wa-thread-menu {
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+/* Older messages panel (phone thread and in-person chat). */
+.thread-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.thread-archive-list {
+  max-height: 40vh;
+  overflow-y: auto;
+  gap: 6px;
+}
+
+.rel-text {
+  display: block;
+  margin-top: 4px;
+}
+
+.profile-models .model-name {
+  overflow-wrap: anywhere;
+  text-align: right;
 }

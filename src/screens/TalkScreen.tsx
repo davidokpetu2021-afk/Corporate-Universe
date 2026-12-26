@@ -3,18 +3,32 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
 import { Avatar, Banner, Card, Empty, Meter } from "../components/Bits";
 import type { NpcAction } from "../types";
-import { ActionPanel, threadEntries } from "./phone/apps/shared";
+import { api } from "../lib/api";
+import { ActionPanel, relationshipText, ThreadArchive, threadEntries } from "./phone/apps/shared";
+
+/** Number of message bubbles that sit below the visible part of the chat. */
+function countBelowFold(el: HTMLElement): number {
+  const bottom = el.getBoundingClientRect().bottom;
+  let count = 0;
+  el.querySelectorAll<HTMLElement>(".bubble, .receipt-line").forEach((node) => {
+    if (node.getBoundingClientRect().top >= bottom - 4) count += 1;
+  });
+  return count;
+}
 
 export default function TalkScreen() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, executeAction, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds } = useGame();
+  const { sendMessage, executeAction, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds, refresh } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const [numberLine, setNumberLine] = useState<string | null>(null);
   const [aboutOpen, setAboutOpen] = useState(false);
   const chatRef = useRef<HTMLDivElement>(null);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [belowCount, setBelowCount] = useState(0);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [toolError, setToolError] = useState<string | null>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const pending = (state.pendingReplies ?? []).find(
@@ -43,12 +57,15 @@ export default function TalkScreen() {
       if (smooth) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
       else el.scrollTop = el.scrollHeight;
       setShowScrollDown(false);
+      setBelowCount(0);
     });
   };
   const onChatScroll = () => {
     const el = chatRef.current;
     if (!el) return;
-    setShowScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 80);
+    const far = el.scrollHeight - el.scrollTop - el.clientHeight > 80;
+    setShowScrollDown(far);
+    setBelowCount(far ? countBelowFold(el) : 0);
   };
 
   // Show the newest line when the talk screen opens or a reply lands.
@@ -74,6 +91,19 @@ export default function TalkScreen() {
     setDraft("");
     await sendMessage(rel.npc_id, text, "face_to_face");
     scrollDown();
+  };
+
+  const clearChat = async () => {
+    if (busy !== null) return;
+    if (!window.confirm("Clear this chat? The messages move to Older messages.")) return;
+    setToolError(null);
+    try {
+      await api.clearChat(rel.npc_id, "face_to_face");
+      setArchiveOpen(false);
+      void refresh();
+    } catch (e: unknown) {
+      setToolError(e instanceof Error ? e.message : "Could not clear this chat.");
+    }
   };
 
   const act = async (action: NpcAction) => {
@@ -106,18 +136,31 @@ export default function TalkScreen() {
             {rel.online ? (rel.busy ? "Busy" : "Online") : "Asleep"}
           </span>
         </div>
-        <div className="row between" style={{ marginTop: 6 }}>
+        <div className="row between wrap" style={{ marginTop: 6 }}>
           <span className="small muted">
             Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
           </span>
-          <button
-            className="btn btn-sm btn-ghost about-toggle"
-            aria-expanded={aboutOpen}
-            onClick={() => setAboutOpen((v) => !v)}
-          >
-            {aboutOpen ? "Hide about" : "About"}
-          </button>
+          <span className="row" style={{ gap: 4 }}>
+            <button
+              className="btn btn-sm btn-ghost about-toggle"
+              aria-expanded={archiveOpen}
+              onClick={() => setArchiveOpen((v) => !v)}
+            >
+              {archiveOpen ? "Hide older" : "Older"}
+            </button>
+            <button className="btn btn-sm btn-ghost about-toggle" disabled={busy !== null} onClick={() => void clearChat()}>
+              Clear
+            </button>
+            <button
+              className="btn btn-sm btn-ghost about-toggle"
+              aria-expanded={aboutOpen}
+              onClick={() => setAboutOpen((v) => !v)}
+            >
+              {aboutOpen ? "Hide about" : "About"}
+            </button>
+          </span>
         </div>
+        <span className="small muted rel-text">{relationshipText(rel)}</span>
 
         {aboutOpen ? (
           <div className="col about-panel" style={{ gap: 8 }}>
@@ -153,6 +196,7 @@ export default function TalkScreen() {
         ) : null}
       </Card>
 
+      <ThreadArchive npcId={npcId} channel="face_to_face" open={archiveOpen} onClose={() => setArchiveOpen(false)} />
       {numberLine ? <div className="banner">{numberLine}</div> : null}
       {!rel.can_talk ? (
         <Card className="flat">
@@ -200,14 +244,16 @@ export default function TalkScreen() {
         <button
           type="button"
           className="scroll-down-btn"
-          aria-label="Scroll to latest messages"
+          aria-label={belowCount > 0 ? `Scroll to latest messages, ${belowCount} below` : "Scroll to latest messages"}
           onClick={() => scrollDown(true)}
         >
           <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>↓</span>
+          {belowCount > 0 ? <span className="scroll-down-count">{belowCount}</span> : null}
         </button>
       ) : null}
       </div>
 
+      {toolError ? <Banner tone="bad">{toolError}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {!together ? (
         <Banner

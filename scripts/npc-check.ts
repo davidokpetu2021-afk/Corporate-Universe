@@ -501,7 +501,49 @@ async function checkNpc(): Promise<void> {
   assert.ok(kemiPhone.length <= 50, "the state shows at most 50 messages per thread");
   assert.equal(kemiPhone.some((m) => m.id === "old-thread-0"), false, "the oldest message is deleted");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit and the agreement ledger all work.");
+  // 18. Older messages move to the archive, and Clear chat clears the live thread.
+  const archived = domain.threadArchive(playerId, "npc-kemi", "phone");
+  assert.ok(archived.some((m: any) => m.id === "old-thread-0"), "trimmed messages are kept in the archive");
+  const cleared = domain.clearChat(playerId, "npc-kemi", "phone");
+  assert.ok(cleared.cleared > 0, "clear chat removes the live messages");
+  assert.equal(
+    Number((db.prepare("SELECT COUNT(*) AS n FROM messages WHERE player_id = ? AND npc_id = 'npc-kemi' AND channel = 'phone'").get(playerId) as { n: number }).n),
+    0,
+    "the cleared thread is empty",
+  );
+  const afterClear = domain.threadArchive(playerId, "npc-kemi", "phone");
+  assert.ok(afterClear.some((m: any) => m.id === "old-thread-0"), "cleared messages stay in the archive");
+
+  // 19. An all-time-low NPC offers one repair route: a face-to-face apology.
+  db.prepare("UPDATE relationships SET trust = 5, respect = 5, loyalty = 0 WHERE player_id = ? AND npc_id = 'npc-kemi'").run(playerId);
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status = 'proposed'").run(playerId);
+  state = await getState(playerId);
+  const kemiNow = state.relationships.find((r: any) => r.npc_id === "npc-kemi");
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(kemiNow.current_location, playerId);
+  nextAi = { dialogue: "I have nothing to say to you.", intent: "refuse", suggested_action: null };
+  await sendMessage(playerId, "npc-kemi", "I am sorry. I want to make this right.", "face_to_face");
+  state = await getState(playerId);
+  const repair = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.kind === "repair_apology");
+  assert.ok(repair, "the hostile NPC offers an apology route");
+  const repaired = await executeNpcAction(playerId, repair!.id);
+  assert.equal(repaired.ok, true, "the apology route runs");
+  assert.match(String(repaired.receipt), /^Apologised to Kemi/, "the apology leaves a receipt");
+  const relAfterRepair = db.prepare("SELECT trust, respect, loyalty FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(playerId) as { trust: number; respect: number; loyalty: number };
+  assert.ok(relAfterRepair.trust > 10 && relAfterRepair.respect > 10 && relAfterRepair.loyalty > 10, "the apology lifts the relationship off rock bottom");
+
+  // 20. On maternity leave Kemi stays home at any hour, not at school.
+  const { kemiRoutine } = await import("../server/family.ts");
+  db.prepare("DELETE FROM family_pregnancies WHERE player_id = ?").run(playerId);
+  db.prepare(
+    "INSERT INTO family_pregnancies (id, player_id, mother_id, father_id, household_id, stage, number, created_at) VALUES ('check-preg', ?, 'npc-kemi', 'npc-father', NULL, 'first', 1, ?)",
+  ).run(playerId, "2026-01-05T17:00:00.000Z");
+  const early = kemiRoutine("2026-01-05T06:30:00.000Z", "ogene-villa", playerId);
+  const late = kemiRoutine("2026-01-05T21:30:00.000Z", "ogene-villa", playerId);
+  assert.equal(early?.activity, "resting at home on maternity leave", "Kemi rests at home on leave in the early morning");
+  assert.equal(early?.location, "ogene-villa", "Kemi does not leave for school on maternity leave");
+  assert.equal(late?.activity, "resting at home on maternity leave", "Kemi stays on maternity leave at night too");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave and the agreement ledger all work.");
 }
 
 if (mode === "child") {

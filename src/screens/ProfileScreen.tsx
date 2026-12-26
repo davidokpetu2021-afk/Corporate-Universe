@@ -158,12 +158,22 @@ export default function ProfileScreen() {
           <span className="muted">Main model</span>
           <span className="mono">{config?.aiModels?.primary ?? "—"}</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Fallback models</span>
-          <span className="mono">
-            {config?.aiModels?.fallbacks?.length ? config.aiModels.fallbacks.join(", ") : "none"}
-          </span>
-        </div>
+        {config?.aiModels?.fallbacks?.length ? (
+          <div className="col profile-models" style={{ gap: 6 }}>
+            <span className="small muted">Fallback models, tried in order</span>
+            {config.aiModels.fallbacks.map((model, index) => (
+              <div key={model} className="row between small">
+                <span className="muted">{index + 1}</span>
+                <span className="mono model-name">{model}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="row between small">
+            <span className="muted">Fallback models</span>
+            <span className="mono">none</span>
+          </div>
+        )}
       </Collapse>
 
       <Collapse title="Save" summary={`Day ${state.save.day}`}>

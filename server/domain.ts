@@ -107,15 +107,39 @@ import {
 
 const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
 
+const ARCHIVE_COLUMNS =
+  "id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at, answered_at, archived_at";
+
+/** Copy old in-person messages to the archive before removing them from the live thread. */
 export function pruneInPersonMessages(playerId: string, now: string) {
   const cutoffMs = Date.parse(now) - 24 * 3600_000;
   if (!Number.isFinite(cutoffMs)) return;
-  run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, new Date(cutoffMs).toISOString());
+  const cutoff = new Date(cutoffMs).toISOString();
+  run(
+    `INSERT OR IGNORE INTO messages_archive (${ARCHIVE_COLUMNS})
+     SELECT id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at, answered_at, ?
+     FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?`,
+    nowIso(),
+    playerId,
+    cutoff,
+  );
+  run("DELETE FROM messages WHERE player_id = ? AND channel = 'face_to_face' AND created_at < ?", playerId, cutoff);
 }
 
-/** Each thread keeps its newest 50 messages. Older messages are deleted. */
+/** Each thread keeps its newest 50 messages. Older messages move to the archive. */
 export const THREAD_MESSAGE_LIMIT = 50;
-export function trimThreadMessages(playerId: string) {
+export function trimThreadMessages(playerId: string, now: string = nowIso()) {
+  run(
+    `INSERT OR IGNORE INTO messages_archive (${ARCHIVE_COLUMNS})
+     SELECT id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at, answered_at, ?
+     FROM (
+       SELECT *, ROW_NUMBER() OVER (PARTITION BY npc_id, COALESCE(channel, 'phone') ORDER BY created_at DESC, rowid DESC) AS rn
+       FROM messages WHERE player_id = ?
+     ) WHERE rn > ?`,
+    now,
+    playerId,
+    THREAD_MESSAGE_LIMIT,
+  );
   run(
     `DELETE FROM messages WHERE player_id = ? AND id IN (
        SELECT id FROM (
@@ -127,6 +151,70 @@ export function trimThreadMessages(playerId: string) {
     playerId,
     THREAD_MESSAGE_LIMIT,
   );
+}
+
+function chatChannel(raw: unknown): "phone" | "face_to_face" {
+  return raw === "face_to_face" ? "face_to_face" : "phone";
+}
+
+/** Older messages for one thread, oldest first. */
+export function threadArchive(playerId: string, rawNpcId: unknown, rawChannel: unknown) {
+  if (typeof rawNpcId !== "string" || rawNpcId.length < 2) throw new GameError("Choose a contact.");
+  const channel = chatChannel(rawChannel);
+  return many(
+    `SELECT id, npc_id, sender, body, created_at, channel, meta, archived_at FROM messages_archive
+     WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ?
+     ORDER BY created_at ASC, rowid ASC LIMIT 300`,
+    playerId,
+    rawNpcId,
+    channel,
+  );
+}
+
+/** Clear one chat for the player. The messages move to the archive, not the bin. */
+export function clearChat(playerId: string, rawNpcId: unknown, rawChannel: unknown) {
+  if (typeof rawNpcId !== "string" || rawNpcId.length < 2) throw new GameError("Choose a contact.");
+  tickPlayerTime(playerId);
+  const relationship = one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, rawNpcId);
+  if (!relationship) throw new GameError("Contact not found.", 404);
+  const channel = chatChannel(rawChannel);
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso());
+  const count = Number(
+    one(
+      "SELECT COUNT(*) AS n FROM messages WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ?",
+      playerId,
+      rawNpcId,
+      channel,
+    )?.n ?? 0,
+  );
+  run(
+    `INSERT OR IGNORE INTO messages_archive (${ARCHIVE_COLUMNS})
+     SELECT id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at, answered_at, ?
+     FROM messages WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ?`,
+    now,
+    playerId,
+    rawNpcId,
+    channel,
+  );
+  run(
+    "DELETE FROM messages WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ?",
+    playerId,
+    rawNpcId,
+    channel,
+  );
+  run(
+    "DELETE FROM pending_replies WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ?",
+    playerId,
+    rawNpcId,
+    channel,
+  );
+  run(
+    "UPDATE npc_actions SET status = 'expired' WHERE player_id = ? AND npc_id = ? AND COALESCE(channel, 'phone') = ? AND status = 'proposed'",
+    playerId,
+    rawNpcId,
+    channel,
+  );
+  return { cleared: count, state: getState(playerId) };
 }
 
 export function abandonStaleInPersonTalks(playerId: string) {
@@ -4359,7 +4447,7 @@ export function getState(playerId: string) {
         : undefined,
   }));
   pruneInPersonMessages(playerId, String(save.now));
-  trimThreadMessages(playerId);
+  trimThreadMessages(playerId, String(save.now));
   expireNpcState(playerId, String(save.now));
   // A reply that is still waiting for the person to wake up stays hidden.
   const messages = many(
@@ -7710,6 +7798,7 @@ export async function retryPendingReplies(): Promise<number> {
         ? { ...result.proposedAction, id: pendingAction.id, agreementId: pendingAction.agreement_id }
         : null;
       applyAiRelationshipAndAgreements(playerId, npcId, relationship, result, now);
+      offerRepairRoute(playerId, npcId, npc, msgId, channel, now);
       run(
         `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
         msgId,
@@ -7929,6 +8018,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
 
   // The model calibrates the relationship change from what was said; the server applies bounded values.
   applyAiRelationshipAndAgreements(playerId, npcId, relationship, result, now);
+  offerRepairRoute(playerId, npcId, npc, msgId, channelKey, now);
   const summary = result.memoryCandidate ?? (relationship.summary as string) ?? "";
   if (summary && summary !== String(relationship.summary ?? "")) {
     run(
@@ -8330,6 +8420,31 @@ function postNpcMessage(
   return id;
 }
 
+/** At an all-time-low relationship, the NPC offers one route back: an apology in person. */
+function offerRepairRoute(
+  playerId: string,
+  npcId: string,
+  npc: Row,
+  messageId: string | null,
+  channel: "phone" | "face_to_face",
+  now: string,
+) {
+  if (channel !== "face_to_face") return;
+  const rel = one("SELECT trust, respect, loyalty FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!rel) return;
+  const low = relationshipAllTimeLow({ trust: Number(rel.trust), respect: Number(rel.respect), loyalty: Number(rel.loyalty) });
+  if (!low) return;
+  const first = String(npc.name).split(" ")[0] || "them";
+  createProposedAction(
+    playerId,
+    npcId,
+    messageId,
+    channel,
+    { type: "repair_apology", label: `Apologise to ${first} and try to rebuild trust`, actor: "player" },
+    now,
+  );
+}
+
 /** Apply the model's bounded bar changes and persist agreements it made or closed. */
 function applyAiRelationshipAndAgreements(
   playerId: string,
@@ -8499,6 +8614,67 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     );
     if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", condition ?? "Trust too low", now, agreementId);
     return fail("refused", line, { requiresTrust });
+  }
+
+  // Rock bottom has one way back: a sincere apology in person.
+  if (String(action.kind) === "repair_apology") {
+    if (npcPlaceNow !== String(character.location_id)) {
+      return fail("unavailable", `${npcFirst} is at ${locationName(npcPlaceNow)} now. Find them in person to apologise.`);
+    }
+    if (availability.asleep) {
+      return fail("unavailable", `${npcFirst} is asleep now. Try again when they are awake.`);
+    }
+    const nextTrust = Math.max(Number(relationship.trust), 25);
+    const nextRespect = Math.max(Number(relationship.respect), 22);
+    const nextLoyalty = Math.max(Number(relationship.loyalty), 20);
+    const nextRivalry = clamp(Number(relationship.rivalry ?? 0) - 15);
+    run(
+      "UPDATE relationships SET trust = ?, respect = ?, loyalty = ?, rivalry = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
+      nextTrust,
+      nextRespect,
+      nextLoyalty,
+      nextRivalry,
+      now,
+      computeRelationshipStage(nextTrust, Number(relationship.affection ?? 0), nextLoyalty, Number(relationship.fear ?? 0), relationship.kind as string),
+      playerId,
+      npcId,
+    );
+    const receipt = `Apologised to ${npcFirst} and asked to rebuild trust · ${clockText(now)}`;
+    rememberNpc(playerId, npcId, `On ${now.slice(0, 10)} the player apologised and asked to rebuild trust. I gave them another chance.`, "action", 4, now);
+    postNpcMessage(
+      playerId,
+      npcId,
+      `${npcFirst} listens. "An apology is a start, ${playerFirst}. I will watch what you do next."`,
+      now,
+      { provider: "scripted", kind: "repair_accepted", actionId: action.id },
+      channel,
+      now,
+    );
+    if (agreementId) {
+      run("UPDATE agreements SET status = 'fulfilled', detail = ?, updated_at = ? WHERE id = ?", receipt.slice(0, 200), now, agreementId);
+    }
+    run(
+      "UPDATE npc_actions SET status = 'done', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
+      now,
+      receipt,
+      JSON.stringify({ ok: true, kind: "repair_apology" }),
+      action.id,
+    );
+    recordEvent(playerId, "npc.action", { actionId: action.id, npcId, kind: "repair_apology", label, receipt }, "player_action");
+    const state = getState(playerId);
+    const relNow = state.relationships.find((r: any) => r.npc_id === npcId);
+    return {
+      ok: true as const,
+      status: "done" as const,
+      message: receipt,
+      receipt,
+      cost: 0,
+      balance: ledgerBalance(playerId, String(personal.id)),
+      moved: false,
+      locationId: String(character.location_id),
+      together: Boolean(relNow && relNow.current_location === state.character.location_id),
+      state,
+    };
   }
 
   // A relationship at rock bottom refuses to do anything together.

@@ -481,6 +481,22 @@ CREATE TABLE IF NOT EXISTS police_cases (
 );
 `);
 ensureColumn("messages", "answered_at", "TEXT");
+// Older and cleared chat messages move here instead of being lost.
+db.exec(`
+CREATE TABLE IF NOT EXISTS messages_archive (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  meta TEXT,
+  channel TEXT,
+  deliver_at TEXT,
+  answered_at TEXT,
+  archived_at TEXT NOT NULL
+);
+`);
 ensureColumn("npcs", "extra", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("characters", "jail_until", "TEXT");
 ensureColumn("characters", "jail_reason", "TEXT");

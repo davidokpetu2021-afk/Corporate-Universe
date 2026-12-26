@@ -171,27 +171,26 @@ export function kemiRoutine(now: string, homeLocation?: string, playerId?: strin
     KEMI,
   );
   if (!pregnancy) return null;
-  const hour = new Date(now).getUTCHours();
   if (pregnancy.stage === "labour" || pregnancy.stage === "delivery") {
     return { location: String(pregnancy.hospital_id ?? SIM.maternityHospitals[0]), activity: "in labour at the hospital" };
   }
-  // Only this player's appointments take her to the hospital.
+  // Only this player's own appointment takes her to the hospital, and only
+  // around the visit time, not for days after it.
+  const visitFrom = new Date(Date.parse(now) - 2 * 3600_000).toISOString();
   const visit = one(
     `SELECT hospital_id FROM hospital_visits WHERE player_id = ? AND patient_id = ? AND type IN ('antenatal','scan')
-       AND scheduled_at <= ? AND scheduled_at > ? ORDER BY scheduled_at DESC LIMIT 1`,
+       AND status != 'cancelled' AND scheduled_at <= ? AND scheduled_at > ? ORDER BY scheduled_at DESC LIMIT 1`,
     playerId,
     KEMI,
     now,
-    addDays(now, -2),
+    visitFrom,
   );
   if (visit) return { location: String(visit.hospital_id), activity: "at an antenatal appointment" };
-  if (hour >= 8 && hour < 17) {
-    const home = homeLocation
-      ? { location_id: homeLocation }
-      : one("SELECT h.location_id FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?", playerId);
-    return { location: String(home?.location_id ?? "ogene-villa"), activity: "resting at home on maternity leave" };
-  }
-  return null;
+  // On maternity leave she stays home all day, not only in work hours.
+  const home = homeLocation
+    ? { location_id: homeLocation }
+    : one("SELECT h.location_id FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?", playerId);
+  return { location: String(home?.location_id ?? "ogene-villa"), activity: "resting at home on maternity leave" };
 }
 
 const SCAN_FINDINGS = [

@@ -1,4 +1,4 @@
-import type { ActionOutcome, GameConfig, GameState, LedgerEntry, MealOption, MonthlySpending } from "../types";
+import type { ActionOutcome, GameConfig, GameState, LedgerEntry, MealOption, Message, MonthlySpending } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -194,6 +194,16 @@ export const api = {
       playerKey: getPlayerKey(),
       npcId,
       body,
+      channel,
+    }),
+  threadArchive: (npcId: string, channel: "phone" | "face_to_face" = "phone") =>
+    request<{ messages: Message[] }>(
+      `/api/messages/archive?key=${encodeURIComponent(getPlayerKey())}&npcId=${encodeURIComponent(npcId)}&channel=${channel}`,
+    ),
+  clearChat: (npcId: string, channel: "phone" | "face_to_face" = "phone") =>
+    request<{ cleared: number; state: GameState }>("/api/messages/clear", {
+      playerKey: getPlayerKey(),
+      npcId,
       channel,
     }),
   askForNumber: (npcId: string) =>

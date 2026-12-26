@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { api } from "../../../lib/api";
+import { clock } from "../../../lib/format";
 import type { ActionReceipt, Message, MessageMeta, NpcAction } from "../../../types";
 
 export type ThreadEntry =
@@ -75,6 +78,92 @@ export function ActionPanel({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/** Plain words for the relationship, in the same tiers the NPC tone uses. */
+export function relationshipText(rel: {
+  trust: number;
+  respect: number;
+  loyalty: number;
+  rivalry?: number;
+}): string {
+  const trust = Number(rel.trust);
+  const respect = Number(rel.respect);
+  const loyalty = Number(rel.loyalty);
+  const bars = `trust ${trust}, respect ${respect}, loyalty ${loyalty}`;
+  if (trust <= 10 && respect <= 10 && loyalty <= 10) {
+    return `Rock bottom: ${bars}. Open contempt. Refuses to cooperate.`;
+  }
+  if (trust <= 25 || respect <= 25 || Number(rel.rivalry ?? 0) >= 60) {
+    return `Low: ${bars}. Guarded and short. Unlikely to help.`;
+  }
+  if (trust >= 60 && respect >= 55 && loyalty >= 40) {
+    return `High: ${bars}. Warm and open. Ready to cooperate.`;
+  }
+  if (trust >= 40 && respect >= 40) {
+    return `Steady: ${bars}. Civil and fair. Cooperates when fair.`;
+  }
+  return `Mixed: ${bars}. Keeps their guard up in line with the numbers.`;
+}
+
+/** Older messages for one thread, saved before the live thread was trimmed or cleared. */
+export function ThreadArchive({
+  npcId,
+  channel,
+  open,
+  onClose,
+}: {
+  npcId: string | undefined;
+  channel: "phone" | "face_to_face";
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [messages, setMessages] = useState<Message[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !npcId) return;
+    let alive = true;
+    setMessages(null);
+    setError(null);
+    api
+      .threadArchive(npcId, channel)
+      .then((res) => {
+        if (alive) setMessages(res.messages);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : "Could not load older messages.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, npcId, channel]);
+  if (!open) return null;
+  return (
+    <div className="thread-archive" role="region" aria-label="Older messages">
+      <div className="row between">
+        <span className="section-label">Older messages</span>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      {error ? (
+        <span className="small muted">{error}</span>
+      ) : messages === null ? (
+        <span className="small muted">Loading…</span>
+      ) : messages.length === 0 ? (
+        <span className="small muted">No older messages.</span>
+      ) : (
+        <div className="thread-archive-list col">
+          {messages.map((m) => (
+            <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
+              {m.body}
+              <span className="wa-time">{clock(m.created_at)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
