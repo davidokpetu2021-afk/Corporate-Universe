@@ -427,6 +427,43 @@ async function checkNpc(): Promise<void> {
   assert.equal((state.npcActions ?? []).some((a) => a.id === meetAction!.id), false, "an overdue agreement removes its button");
   assert.throws(() => executeNpcAction(playerId, meetAction!.id), /no longer available/, "an overdue button cannot run");
 
+  // 15. Follow-up actions come from context: after a meal and a short talk, "Continue eating together"
+  // reappears from the AI context, and the continuation does not charge for the meal again.
+  db.prepare("UPDATE characters SET location_id = 'old-town-market' WHERE player_id = ?").run(playerId);
+  nextAi = {
+    dialogue: "Let us eat, then.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Eat together", actor: "both", location_id: "old-town-market", item: "meals", quantity: 1, duration_minutes: 30 },
+  };
+  await sendMessage(playerId, "npc-kemi", "I am hungry. Let us eat together.");
+  state = await getState(playerId);
+  const eatAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Eat together");
+  assert.ok(eatAction, "the meal action is offered");
+  const beforeEat = balance();
+  const ate = await executeNpcAction(playerId, eatAction!.id);
+  assert.equal(ate.ok, true, "the meal action runs");
+  assert.ok(balance() < beforeEat, "the meal is charged once");
+  nextAi = {
+    dialogue: "Yes. Where were we? Let us keep going.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Continue eating together", actor: "both", location_id: "old-town-market", duration_minutes: 20 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Sorry for the interruption. Tell me about your day.");
+  assert.ok(lastSystemPrompt.includes("Actions already done with the player here"), "the prompt lists earlier actions");
+  assert.match(lastSystemPrompt, /Eat together/, "the earlier meal is in the prompt context");
+  assert.ok(
+    lastSystemPrompt.includes("'Continue eating together' after 'Eat together'"),
+    "the prompt allows context-based follow-up actions",
+  );
+  state = await getState(playerId);
+  const contAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Continue eating together");
+  assert.ok(contAction, "the follow-up button appears from context");
+  assert.equal(Number(contAction?.params.total_cost), 0, "a continuation does not charge for the meal again");
+  const beforeContinue = balance();
+  const continued = await executeNpcAction(playerId, contAction!.id);
+  assert.equal(continued.ok, true, "the follow-up action runs");
+  assert.equal(balance(), beforeContinue, "the continuation costs nothing");
+
   console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses and the agreement ledger all work.");
 }
 
