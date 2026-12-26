@@ -338,6 +338,11 @@ async function checkNpc(): Promise<void> {
   state = await getState(playerId);
   const refusalLine = state.messages.filter((m) => m.npc_id === "npc-kemi" && m.sender === "npc").slice(-1)[0];
   assert.match(refusalLine.body, /trust you completely/i, "the NPC gives the condition in context");
+  assert.equal(/holds back/i.test(refusalLine.body), false, "the NPC comment carries only the spoken line");
+  assert.ok(
+    (state.actionReceipts ?? []).some((r) => r.receipt === refused.receipt && /^Kemi refused: Lend Kemi your car/.test(r.receipt)),
+    "the refusal is logged as a receipt line before the comment",
+  );
 
   // 10. Agreements expire when their due time passes.
   db.prepare(

@@ -24,7 +24,8 @@ export function threadEntries(
   return [...msgs, ...rows].sort((a, b) => {
     const t = Date.parse(a.at) - Date.parse(b.at);
     if (t !== 0) return t;
-    if (a.kind !== b.kind) return a.kind === "message" ? -1 : 1;
+    // A logged receipt line comes before the NPC comment at the same moment.
+    if (a.kind !== b.kind) return a.kind === "receipt" ? -1 : 1;
     if (a.kind === "message" && b.kind === "message" && a.m.sender !== b.m.sender) {
       return a.m.sender === "player" ? -1 : 1;
     }

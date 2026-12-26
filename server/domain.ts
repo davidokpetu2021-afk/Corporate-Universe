@@ -8602,18 +8602,21 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
   const requiresTrust =
     params.requires_trust === null || params.requires_trust === undefined ? null : Number(params.requires_trust);
   if (requiresTrust !== null && Number.isFinite(requiresTrust) && Number(relationship.trust) < requiresTrust) {
-    const line = condition
-      ? `${npcFirst} holds back. "${condition}"`
+    // Log the refusal first, then the NPC gives their spoken comment.
+    const log = `${npcFirst} refused: ${label} · ${clockText(now)}`;
+    const comment = condition
+      ? `"${condition}"`
       : `"Not yet, ${playerFirst}. I do not trust you enough for that."`;
-    postNpcMessage(playerId, npcId, line, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
     run(
-      "UPDATE npc_actions SET status = 'declined', executed_at = ?, result = ? WHERE id = ?",
+      "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
       now,
+      log,
       JSON.stringify({ ok: false, reason: "trust", requiresTrust, trust: Number(relationship.trust) }),
       action.id,
     );
+    postNpcMessage(playerId, npcId, comment, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
     if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", condition ?? "Trust too low", now, agreementId);
-    return fail("refused", line, { requiresTrust });
+    return fail("refused", log, { requiresTrust, receipt: log });
   }
 
   // Rock bottom has one way back: a sincere apology in person.
@@ -8686,16 +8689,18 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
       loyalty: Number(relationship.loyalty),
     })
   ) {
-    const line = `${npcFirst} scoffs. "With you? Not a chance, ${playerFirst}. Do it alone."`;
-    postNpcMessage(playerId, npcId, line, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
+    const log = `${npcFirst} refused: ${label} · ${clockText(now)}`;
+    const comment = `"With you? Not a chance, ${playerFirst}. Do it alone."`;
     run(
-      "UPDATE npc_actions SET status = 'declined', executed_at = ?, result = ? WHERE id = ?",
+      "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
       now,
+      log,
       JSON.stringify({ ok: false, reason: "hostile" }),
       action.id,
     );
+    postNpcMessage(playerId, npcId, comment, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
     if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Refused to cooperate", now, agreementId);
-    return fail("refused", line);
+    return fail("refused", log, { receipt: log });
   }
 
   // Recompute the real cost at the click, so the current place, price and transport apply.
@@ -8910,7 +8915,7 @@ function npcActionsFor(playerId: string): Record<string, unknown>[] {
 
 function actionReceiptsFor(playerId: string): Record<string, unknown>[] {
   return many(
-    "SELECT id, npc_id, channel, label, receipt, executed_at FROM npc_actions WHERE player_id = ? AND status = 'done' AND receipt IS NOT NULL ORDER BY executed_at DESC LIMIT 30",
+    "SELECT id, npc_id, channel, label, receipt, executed_at FROM npc_actions WHERE player_id = ? AND status IN ('done', 'declined') AND receipt IS NOT NULL ORDER BY executed_at DESC LIMIT 30",
     playerId,
   ).map((row) => ({
     id: String(row.id),

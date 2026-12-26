@@ -495,7 +495,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     try {
       const result = await api.executeAction(actionId);
       setState(result.state);
-      if (!result.ok) setError(result.message);
+      // A refusal is logged in the chat, then the NPC comments. Do not repeat it in a banner.
+      if (!result.ok && result.status !== "refused") setError(result.message);
       return result;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That action did not complete.");
