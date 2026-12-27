@@ -15,6 +15,7 @@ import {
 } from "./careers.ts";
 import {
   aiEnabled,
+  continuesSameAction,
   generateMailReplySuggestions,
   generateNpcReply,
   relationshipAllTimeLow,
@@ -8164,7 +8165,7 @@ function rememberNpc(playerId: string, npcId: string, summary: string, memoryTyp
 function expireNpcState(playerId: string, now: string) {
   if (!now) return;
   run(
-    "UPDATE agreements SET status = 'expired', updated_at = ? WHERE player_id = ? AND status = 'pending' AND due_at IS NOT NULL AND due_at < ?",
+    "UPDATE agreements SET status = 'expired', updated_at = ? WHERE player_id = ? AND status = 'pending' AND due_at IS NOT NULL AND due_at <= ?",
     now,
     playerId,
     now,
@@ -8415,6 +8416,26 @@ function createProposedAction(
   raw: ProposedAction,
   now: string,
 ): Row | null {
+  // While an attempt is running on this thread, only a continuation of that
+  // same action may be offered, and only for the time left on the attempt.
+  const running = one(
+    "SELECT id, kind, label, completes_at FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'in_progress' ORDER BY started_at DESC LIMIT 1",
+    playerId,
+    npcId,
+    channel,
+  );
+  let validUntil: string | null = null;
+  if (running) {
+    if (
+      !continuesSameAction(
+        { kind: String(running.kind ?? ""), label: String(running.label ?? "") },
+        { type: raw.type, label: raw.label },
+      )
+    ) {
+      return null;
+    }
+    validUntil = running.completes_at ? String(running.completes_at) : null;
+  }
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
   const plan = resolveActionPlan(playerId, raw, now, String(character?.location_id ?? DEFAULT_HOME));
   const old = many(
@@ -8457,7 +8478,7 @@ function createProposedAction(
     plan.label.slice(0, 160),
     plan.transferAmount > 0 && plan.purchaseCost === 0 ? "money" : "agreement",
     plan.totalCost > 0 ? plan.totalCost : null,
-    addMinutes(now, 6 * 60),
+    validUntil ?? addMinutes(now, 6 * 60),
     "Proposed in conversation",
     now,
     now,
@@ -8873,6 +8894,63 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
     );
   }
 
+  // Only one attempt runs at a time on a thread. A continuation of the running
+  // action folds into it, so no second attempt starts and no extra reply comes.
+  const running = one(
+    "SELECT * FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'in_progress' ORDER BY started_at DESC LIMIT 1",
+    playerId,
+    npcId,
+    channel,
+  );
+  if (running) {
+    const continues =
+      plan.totalCost === 0 &&
+      !plan.moving &&
+      continuesSameAction(
+        { kind: String(running.kind ?? ""), label: String(running.label ?? "") },
+        { type: plan.type, label: plan.label },
+      );
+    if (!continues) return fail("unavailable", `Finish or stop "${String(running.label)}" first.`);
+    const runningEnd = running.completes_at ? String(running.completes_at) : now;
+    const base = Date.parse(runningEnd) > Date.parse(now) ? runningEnd : now;
+    const newEnd = addMinutes(base, Math.max(1, plan.durationMinutes));
+    run("UPDATE npc_actions SET completes_at = ? WHERE id = ?", newEnd, running.id);
+    run(
+      "UPDATE npc_actions SET status = 'done', executed_at = ?, receipt = NULL, result = ? WHERE id = ?",
+      now,
+      JSON.stringify({ ok: true, kind: "continuation", mergedInto: String(running.id) }),
+      action.id,
+    );
+    if (agreementId) {
+      run(
+        "UPDATE agreements SET status = 'fulfilled', detail = ?, updated_at = ? WHERE id = ?",
+        "Continued the running action",
+        now,
+        agreementId,
+      );
+    }
+    rememberNpc(
+      playerId,
+      npcId,
+      `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Continued: ${label}.`,
+      "action",
+      3,
+      now,
+    );
+    return {
+      ok: true as const,
+      status: "in_progress" as const,
+      message: `Continuing: ${label}`,
+      receipt: null,
+      cost: 0,
+      moved: false,
+      together: null,
+      locationId: String(character.location_id),
+      completesAt: newEnd,
+      state: getState(playerId),
+    };
+  }
+
   // Actions with a duration do not run at once. They stay in progress and
   // finish when the game clock reaches their end time, so the player can talk
   // while they run.
@@ -9088,27 +9166,44 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
   const rows = playerId
     ? many("SELECT * FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL ORDER BY created_at", playerId)
     : many("SELECT * FROM pending_action_replies WHERE done_at IS NULL ORDER BY created_at LIMIT 20");
-  let delivered = 0;
+  if (rows.length === 0) return 0;
+  // One reply covers every finished action on the same thread at the same time.
+  const groups = new Map<string, Row[]>();
   for (const row of rows) {
-    // Claim the row so a concurrent flush cannot process it twice.
+    const key = `${String(row.player_id)}|${String(row.npc_id)}|${String(row.channel ?? "phone")}`;
+    const list = groups.get(key) ?? [];
+    list.push(row);
+    groups.set(key, list);
+  }
+  let delivered = 0;
+  for (const group of groups.values()) {
+    // Claim every row so a concurrent flush cannot process the group twice.
     const claimNow = nowIso();
-    const claimResult = run(
-      "UPDATE pending_action_replies SET claimed_at = ? WHERE id = ? AND done_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)",
-      claimNow,
-      row.id,
-      new Date(Date.now() - 2 * 60_000).toISOString(),
-    );
-    if (!claimResult || (claimResult as any).changes === 0) continue;
-    const pid = String(row.player_id);
-    const npcId = String(row.npc_id);
-    const actionId = row.action_id ? String(row.action_id) : null;
-    const channel: "phone" | "face_to_face" = row.channel === "face_to_face" ? "face_to_face" : "phone";
+    const claimed: Row[] = [];
+    for (const row of group) {
+      const claimResult = run(
+        "UPDATE pending_action_replies SET claimed_at = ? WHERE id = ? AND done_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)",
+        claimNow,
+        row.id,
+        new Date(Date.now() - 2 * 60_000).toISOString(),
+      );
+      if (claimResult && (claimResult as any).changes > 0) claimed.push(row);
+    }
+    if (claimed.length === 0) continue;
+    const release = () => {
+      for (const row of claimed) run("UPDATE pending_action_replies SET claimed_at = NULL WHERE id = ?", row.id);
+    };
+    const first = claimed[0];
+    const pid = String(first.player_id);
+    const npcId = String(first.npc_id);
+    const actionId = first.action_id ? String(first.action_id) : null;
+    const channel: "phone" | "face_to_face" = first.channel === "face_to_face" ? "face_to_face" : "phone";
     const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
     const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", pid, npcId);
     const character = one("SELECT * FROM characters WHERE player_id = ?", pid);
     const save = one("SELECT now FROM saves WHERE player_id = ?", pid);
     if (!rawNpc || !relationship || !character || !save) {
-      run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", nowIso(), row.id);
+      for (const row of claimed) run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", nowIso(), row.id);
       continue;
     }
     const npc = npcForPlayer(rawNpc, pid);
@@ -9120,32 +9215,52 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
     );
     const now = String(save.now);
     const context = dialogueContext(pid, npc, relationship, character, employment, channel, now);
-    const kind = row.kind === "refused" ? "refused" : "done";
-    context.justFinishedAction = {
+    const items = claimed.map((row) => ({
       label: String(row.label ?? ""),
       receipt: row.receipt ? String(row.receipt) : null,
-      kind,
+      kind: (row.kind === "refused" ? "refused" : "done") as "done" | "refused",
       reason: row.detail ? String(row.detail) : null,
-    };
+    }));
+    context.justFinishedAction = items[0];
+    context.alsoFinishedActions = items.slice(1);
     const npcFirst = String(npc.name).split(" ")[0] || "They";
+    const describe = (item: (typeof items)[number]) =>
+      item.kind === "refused"
+        ? `We had to stop: ${item.label}. ${item.reason ?? ""}`.trim()
+        : `We just finished: ${item.label}. ${item.receipt ?? ""}`.trim();
     if (!aiEnabled) {
-      const line =
-        kind === "refused"
-          ? `${npcFirst}: Let us leave it there. ${String(row.detail ?? "")}`.trim()
-          : `${npcFirst}: ${String(row.label)} is done. ${String(row.receipt ?? "")}`.trim();
-      postNpcMessage(pid, npcId, line, now, { provider: "scripted", kind: kind === "refused" ? "action_refused" : "action_done", actionId: actionId ?? undefined }, channel, now);
-      run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
+      const line = items
+        .map((item) =>
+          item.kind === "refused"
+            ? `${npcFirst}: Let us leave it there. ${item.reason ?? ""}`.trim()
+            : `${npcFirst}: ${item.label} is done. ${item.receipt ?? ""}`.trim(),
+        )
+        .join(" ");
+      postNpcMessage(
+        pid,
+        npcId,
+        line,
+        now,
+        {
+          provider: "scripted",
+          kind: items.some((item) => item.kind === "refused") ? "action_refused" : "action_done",
+          actionId: actionId ?? undefined,
+        },
+        channel,
+        now,
+      );
+      for (const row of claimed) run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
       delivered += 1;
       continue;
     }
     if (!takeAiBudget(pid)) {
-      run("UPDATE pending_action_replies SET claimed_at = NULL WHERE id = ?", row.id);
+      release();
       continue;
     }
     const body =
-      kind === "refused"
-        ? `We had to stop: ${String(row.label ?? "")}. ${String(row.detail ?? "")}. React to that now.`
-        : `We just finished: ${String(row.label ?? "")}. ${String(row.receipt ?? "")}. React to how it went in your own words.`;
+      items.length > 1
+        ? `${items.map(describe).join(" ")} React to all of these together in ONE short follow-up reply, not one reply per action.`
+        : `${describe(items[0])} ${items[0].kind === "refused" ? "React to that now." : "React to how it went in your own words."}`;
     let result = null;
     try {
       result = await generateNpcReply(context, body);
@@ -9154,11 +9269,11 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
       result = null;
     }
     if (!result) {
-      run("UPDATE pending_action_replies SET claimed_at = NULL WHERE id = ?", row.id);
+      release();
       continue;
     }
     deliverNpcReply({ playerId: pid, npcId, npc, relationship, channel, now, result, deliverAt: now });
-    run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
+    for (const row of claimed) run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
     delivered += 1;
   }
   return delivered;
@@ -9198,7 +9313,6 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
         log,
         rememberText: `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(completionTime)} Stopped: ${label}. ${refusalReason}`,
       });
-      void flushPendingActionReplies(playerId).catch(() => {});
       const state = getState(playerId);
       const relNow = state.relationships.find((r: any) => r.npc_id === npcId);
       return {
@@ -9391,7 +9505,6 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
 
   if (!spoke) {
     queueActionReply(playerId, npcId, String(action.id), channel, "done", label, receipt, null);
-    void flushPendingActionReplies(playerId).catch(() => {});
   }
 
   const state = getState(playerId);
@@ -9486,6 +9599,8 @@ function settleInProgressActions(playerId: string, now: string) {
       console.error("Settle in-progress action failed:", error instanceof Error ? error.message : error);
     }
   }
+  // One follow-up reply covers every action that ended at the same moment.
+  if (rows.length > 0) void flushPendingActionReplies(playerId).catch(() => {});
 }
 
 /** Actions currently running: started but not yet complete. */

@@ -1,6 +1,6 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
-import { actionOffTopic, claimsCompletedState, tiePrompt, vitalsPrompt } from "../server/ai.ts";
+import { actionOffTopic, claimsCompletedState, continuesSameAction, tiePrompt, vitalsPrompt } from "../server/ai.ts";
 
 const mustBlock = [
   "I have transferred the money to your account.",
@@ -103,4 +103,29 @@ assert.equal(
   false,
   "a talk with no clear subject does not block the button",
 );
-console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only, action topic guard works.`);
+// While an action runs, only a continuation of that same action is a valid suggestion.
+assert.equal(
+  continuesSameAction(
+    { kind: "eat_together", label: "Eat together" },
+    { type: "eat_together", label: "Continue eating together" },
+  ),
+  true,
+  "continuing the same running action is allowed",
+);
+assert.equal(
+  continuesSameAction(
+    { kind: "eat_together", label: "Eat together" },
+    { type: "go_to_market", label: "Go to the market" },
+  ),
+  false,
+  "a different action is not a continuation of the running action",
+);
+assert.equal(
+  continuesSameAction(
+    { kind: "walk_in_park", label: "Walk in the park" },
+    { type: "resume_walk", label: "Resume the walk in the park" },
+  ),
+  true,
+  "resuming the same activity is allowed",
+);
+console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only, action topic guard works, continuation guard works.`);

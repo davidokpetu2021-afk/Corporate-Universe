@@ -15,16 +15,21 @@ async function checkNpc(): Promise<void> {
   process.env.AI_API_KEY = "test-npc-key";
   process.env.AI_BASE_URL = "https://ai.test/v1";
   process.env.AI_MODEL = "test-model";
+  process.env.AI_MAX_MESSAGES_PER_HOUR = "300";
   delete process.env.AI_FALLBACK_API_KEY;
   delete process.env.AI_FALLBACK_MODEL;
 
   let nextAi: Record<string, unknown> = {};
   let lastSystemPrompt = "";
   let aiCalls = 0;
+  let finishPrompts: string[] = [];
   let lastAiPayload: Record<string, unknown> = {};
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: { role?: string; content?: string }[] };
     lastSystemPrompt = body.messages?.find((m) => m.role === "system")?.content ?? "";
+    if (/An action with the player just finished|Several actions with the player just ended together/.test(lastSystemPrompt)) {
+      finishPrompts.push(lastSystemPrompt);
+    }
     const userContent = body.messages?.find((m) => m.role === "user")?.content ?? "{}";
     try {
       lastAiPayload = JSON.parse(userContent) as Record<string, unknown>;
@@ -793,7 +798,139 @@ async function checkNpc(): Promise<void> {
     .get(playerId);
   assert.equal(fadedGone, undefined, "a clue fades after a short time even if Kemi never raises it");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue and the friend set all work.");
+  // 30. While one action is running, only a continuation of that same action may
+  // be suggested, inside the time left on the attempt. One reply covers them all.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("DELETE FROM pending_action_replies WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM pending_replies WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE characters SET location_id = 'old-town-market' WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-08T20:00:00.000Z", playerId);
+  nextAi = {
+    dialogue: "Let us eat, then.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Eat together", actor: "both", location_id: "old-town-market", item: "meals", quantity: 1, duration_minutes: 30 },
+  };
+  await sendMessage(playerId, "npc-kemi", "I am hungry. Let us eat together.");
+  state = await getState(playerId);
+  const runningEat = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Eat together");
+  assert.ok(runningEat, "the timed action button is offered");
+  const startedRunning = await executeNpcAction(playerId, runningEat!.id);
+  assert.equal(startedRunning.status, "in_progress", "the meal starts running");
+
+  // A different suggestion during the running attempt is dropped.
+  nextAi = {
+    dialogue: "After this we could walk.",
+    intent: "propose_action",
+    suggested_action: { type: "go_to_market", label: "Go to the market", actor: "player", location_id: "old-town-market", duration_minutes: 15 },
+  };
+  await sendMessage(playerId, "npc-kemi", "What next?");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Go to the market"),
+    false,
+    "a different suggestion is blocked while an action is running",
+  );
+  assert.ok(lastSystemPrompt.includes("only button you may offer is one that continues"), "the prompt keeps suggestions to the running action");
+  assert.ok(lastSystemPrompt.includes("Offer at most one action button"), "the prompt asks for one suggestion at a time");
+
+  // The same-context continuation shows, and lives only inside the time left.
+  nextAi = {
+    dialogue: "Let us keep going.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Continue eating together", actor: "both", location_id: "old-town-market", duration_minutes: 20 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Shall we keep eating?");
+  state = await getState(playerId);
+  const contButtons = (state.npcActions ?? []).filter((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Continue eating together");
+  assert.equal(contButtons.length, 1, "the continuation of the running action is offered");
+  assert.equal(
+    (state.npcActions ?? []).filter((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone").length,
+    1,
+    "two suggestions never sit together",
+  );
+  const runningBefore = db.prepare("SELECT completes_at FROM npc_actions WHERE id = ?").get(runningEat!.id) as { completes_at: string };
+  const contAgr = db.prepare("SELECT agreement_id FROM npc_actions WHERE id = ?").get(contButtons[0].id) as { agreement_id: string };
+  const contDue = db.prepare("SELECT due_at FROM agreements WHERE id = ?").get(contAgr.agreement_id) as { due_at: string };
+  assert.equal(contDue.due_at, runningBefore.completes_at, "the suggestion lives only for the time left on the attempt");
+
+  // Clicking the continuation folds into the running attempt: no second attempt, no extra reply.
+  const contRun = await executeNpcAction(playerId, contButtons[0].id);
+  assert.equal(contRun.status, "in_progress", "the continuation keeps the attempt running");
+  const stillRunning = db
+    .prepare("SELECT id, completes_at FROM npc_actions WHERE player_id = ? AND status = 'in_progress'")
+    .all(playerId) as { id: string; completes_at: string }[];
+  assert.equal(stillRunning.length, 1, "only one attempt runs at a time");
+  assert.equal(stillRunning[0].id, runningEat!.id, "the continuation folds into the running attempt");
+  assert.ok(Date.parse(stillRunning[0].completes_at) > Date.parse(runningBefore.completes_at), "the continuation adds its time to the attempt");
+  const queuedCont = db.prepare("SELECT COUNT(*) AS n FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL").get(playerId) as { n: number };
+  assert.equal(queuedCont.n, 0, "a folded continuation queues no extra reply");
+
+  // Finishing gives one follow-up reply for the attempt and its continuation.
+  finishPrompts = [];
+  nextAi = { dialogue: "That was a good meal. I feel full.", intent: "inform", suggested_action: null };
+  const finishedEat = await completeNpcAction(playerId, runningEat!.id);
+  assert.equal(finishedEat.ok, true, "the running meal finishes");
+  const finishRows = db.prepare("SELECT action_id FROM pending_action_replies WHERE player_id = ?").all(playerId) as { action_id: string | null }[];
+  assert.equal(finishRows.filter((r) => r.action_id === runningEat!.id).length, 1, "the finished attempt queues one follow-up reply");
+  assert.equal(finishRows.filter((r) => r.action_id === contButtons[0].id).length, 0, "the folded continuation queues no extra reply");
+  const finishCalls = finishPrompts.filter((p) => p.includes("An action with the player just finished: Eat together"));
+  assert.equal(finishCalls.length, 1, "one AI follow-up reply covers the attempt");
+  const undoneEat = db.prepare("SELECT COUNT(*) AS n FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL").get(playerId) as { n: number };
+  assert.equal(undoneEat.n, 0, "the attempt's follow-up reply is delivered once");
+
+  // Two follow-ups ending together also get one reply for all of them.
+  const insertPending = db.prepare(
+    "INSERT INTO pending_action_replies (id, player_id, npc_id, action_id, channel, kind, label, receipt, detail, created_at) VALUES (?, ?, 'npc-kemi', NULL, 'phone', 'done', ?, ?, NULL, ?)",
+  );
+  insertPending.run("group-reply-1", playerId, "Eat together", "Paid for two meals", "2026-01-08T21:00:00.000Z");
+  insertPending.run("group-reply-2", playerId, "Continue eating together", "Continued the meal", "2026-01-08T21:00:00.000Z");
+  finishPrompts = [];
+  nextAi = { dialogue: "Good meal, and good company.", intent: "inform", suggested_action: null };
+  const grouped = await domain.flushPendingActionReplies(playerId);
+  assert.equal(grouped, 1, "two finished follow-ups are delivered as one");
+  assert.equal(finishPrompts.length, 1, "one AI reply covers all follow-ups");
+  assert.match(finishPrompts[0], /Several actions with the player just ended together/, "the prompt asks for one reply for all ended actions");
+  assert.match(finishPrompts[0], /Eat together finished/, "the grouped prompt lists the first action");
+  assert.match(finishPrompts[0], /Continue eating together finished/, "the grouped prompt lists the second action");
+  assert.match(finishPrompts[0], /ONE short follow-up reply for all of them together/, "the prompt asks for one reply for all ended actions");
+  const leftovers = db.prepare("SELECT COUNT(*) AS n FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL").get(playerId) as { n: number };
+  assert.equal(leftovers.n, 0, "all grouped follow-ups are closed");
+
+  // The continuation suggestion expires when the running attempt's time runs out.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-08T20:00:00.000Z", playerId);
+  nextAi = {
+    dialogue: "Let us eat.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Eat together", actor: "both", location_id: "old-town-market", item: "meals", quantity: 1, duration_minutes: 30 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Let us eat together now.");
+  state = await getState(playerId);
+  const eatAgain = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Eat together");
+  assert.ok(eatAgain, "a fresh meal button is offered");
+  const startedAgain = await executeNpcAction(playerId, eatAgain!.id);
+  assert.equal(startedAgain.status, "in_progress");
+  nextAi = {
+    dialogue: "Keep going.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Continue eating together", actor: "both", location_id: "old-town-market", duration_minutes: 20 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Should we continue eating?");
+  state = await getState(playerId);
+  const contAgain = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Continue eating together");
+  assert.ok(contAgain, "the continuation button shows while the meal runs");
+  const eatAgainEnd = String((db.prepare("SELECT completes_at FROM npc_actions WHERE id = ?").get(eatAgain!.id) as { completes_at: string }).completes_at);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(eatAgainEnd, playerId);
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.id === contAgain!.id),
+    false,
+    "the continuation suggestion expires when the attempt's time is up",
+  );
+  const contAgainRow = db.prepare("SELECT status FROM npc_actions WHERE id = ?").get(contAgain!.id) as { status: string };
+  assert.equal(contAgainRow.status, "expired", "the expired suggestion is closed");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt and the one follow-up reply all work.");
 }
 
 if (mode === "child") {
