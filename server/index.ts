@@ -1,7 +1,6 @@
 import express from "express";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { npcHistory, npcLife, populationSummary } from "./lifecycle.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
   GameError,
@@ -19,7 +18,6 @@ import {
   orderMeal,
   cafeteriaMeal,
   sleepRest,
-  listBusinesses,
   purchaseFromBusiness,
   createCharacter,
   createPlayerPost,
@@ -34,6 +32,8 @@ import {
   respondToOffer,
   sendMessage,
   executeNpcAction,
+  cancelNpcAction,
+  flushPendingActionReplies,
   threadArchive,
   clearChat,
   startCompanyProject,
@@ -129,7 +129,6 @@ import {
 } from "./business.ts";
 import {
   attachBoardDocument,
-  boardroomOverview,
   castBoardVote,
   closeBoardMeeting,
   joinBoardMeeting,
@@ -301,19 +300,6 @@ app.post("/api/character", (req, res) => {
   res.status(201).json(getState(playerId));
 });
 
-app.get("/api/people/:id/life", (req, res) => {
-  requirePlayer(req.query.key);
-  const life = npcLife(req.params.id);
-  if (!life) return res.status(404).json({ error: "Person not found." });
-  res.json({ life, history: npcHistory(req.params.id) });
-});
-
-app.get("/api/population", (req, res) => {
-  requirePlayer(req.query.key);
-  const save = req.query.at;
-  res.json(populationSummary(typeof save === "string" ? save : new Date().toISOString()));
-});
-
 app.post("/api/time", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = advanceTime(player.id as string, req.body?.days);
@@ -347,11 +333,6 @@ app.post("/api/sleep", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = sleepRest(player.id as string, req.body?.hours);
   res.json(result);
-});
-
-app.get("/api/businesses", (req, res) => {
-  const centreId = typeof req.query.centreId === "string" ? req.query.centreId : undefined;
-  res.json({ businesses: listBusinesses(centreId) });
 });
 
 app.post("/api/purchase", (req, res) => {
@@ -591,11 +572,6 @@ app.post("/api/board/document/review", (req, res, next) => {
   }
 });
 
-app.get("/api/boardroom", (req, res) => {
-  const player = requirePlayer(req.query?.key);
-  res.json({ boardroom: boardroomOverview(player.id as string), state: getState(player.id as string) });
-});
-
 app.post("/api/deals/pursue", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(pursueDeal(player.id as string, req.body?.dealId));
@@ -724,9 +700,14 @@ app.post("/api/messages", asyncRoute(async (req, res) => {
   res.json({ ...result, state: getState(player.id as string) });
 }));
 
-app.post("/api/npc-actions/execute", (req, res) => {
+app.post("/api/npc-actions/execute", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  res.json(executeNpcAction(player.id as string, req.body?.actionId));
+  res.json(await executeNpcAction(player.id as string, req.body?.actionId));
+}));
+
+app.post("/api/npc-actions/cancel", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(cancelNpcAction(player.id as string, req.body?.actionId));
 });
 
 app.get("/api/messages/archive", (req, res) => {
@@ -851,6 +832,9 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 setInterval(() => {
   void retryPendingReplies().catch((error) => {
     console.error("Reply sweep failed:", error instanceof Error ? error.message : error);
+  });
+  void flushPendingActionReplies().catch((error) => {
+    console.error("Action reply sweep failed:", error instanceof Error ? error.message : error);
   });
   void retryPendingHrComplaints().catch((error) => {
     console.error("HR complaint sweep failed:", error instanceof Error ? error.message : error);

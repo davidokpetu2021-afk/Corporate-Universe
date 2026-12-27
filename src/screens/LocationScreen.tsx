@@ -83,7 +83,7 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
   const placeLabel = place === "home" ? "Home kitchen" : place === "hotel" ? "Hotel menu" : "Restaurant menu";
   const placeNote =
     place === "home"
-      ? "Cook from shop ingredients."
+      ? "Cook from what you have."
       : place === "hotel"
         ? "Room service from the hotel kitchen."
         : "Fresh from the kitchen.";
@@ -136,6 +136,21 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
           <>
             {meals.meals.length === 0 ? (
               <p className="card-text">Nothing is on the menu now.</p>
+            ) : place === "home" ? (
+              <select
+                className="input"
+                value={mealId ?? ""}
+                onChange={(e) => setMealId(e.target.value)}
+                aria-label="Choose a meal"
+                disabled={sleeping !== null}
+              >
+                <option value="">Pick a meal</option>
+                {meals.meals.map((m) => (
+                  <option key={m.id} value={m.id} disabled={!m.available}>
+                    {m.name} · Food +{m.nutrition ?? 0} · Water +{m.hydration ?? 0}{m.available ? "" : " (Out of stock)"}
+                  </option>
+                ))}
+              </select>
             ) : (
               <div className="meal-list" role="radiogroup" aria-label="Choose a meal">
                 {meals.meals.map((m) => {
@@ -169,30 +184,10 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
               <div className="meal-detail">
                 <span className="small muted">{placeNote}</span>
                 {place === "home" ? (
-                  <>
-                    <div className="row between small">
-                      <span className="muted">Shopping list</span>
-                      <span className="mono">{naira(selected.price)}</span>
-                    </div>
-                    {selected.shoppingList.map((line) => (
-                      <div key={line.item} className="meal-line">
-                        <span className="col" style={{ gap: 1 }}>
-                          <strong>
-                            {line.item} ×{line.quantity}
-                          </strong>
-                          <span>{line.shop}</span>
-                        </span>
-                        <span className="col meal-line-side" style={{ gap: 1 }}>
-                          <span className="mono" style={{ color: "var(--text)" }}>
-                            {line.shopId ? naira(line.price) : "—"}
-                          </span>
-                          <span className={line.shopId ? "" : "amount-neg"}>
-                            {line.shopId ? `${line.stock} in stock` : "out of stock"}
-                          </span>
-                        </span>
-                      </div>
-                    ))}
-                  </>
+                  <div className="row between small">
+                    <span className="muted">From your kitchen</span>
+                    <span className="mono">Free</span>
+                  </div>
                 ) : (
                   <div className="row between small">
                     <span className="muted">Price</span>
@@ -207,7 +202,9 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
                 ? place === "home" ? "Cook" : "Order"
                 : !selected.available
                   ? "Not available today"
-                  : `${place === "home" ? "Cook" : "Order"} · ${naira(selected.price)}`}
+                  : place === "home"
+                    ? "Cook"
+                    : `Order · ${naira(selected.price)}`}
             </button>
           </>
         )}
@@ -351,7 +348,9 @@ export default function LocationScreen() {
               className="btn btn-sm btn-accent"
               disabled={busy !== null}
               onClick={async () => {
+                const started = Date.now();
                 const result = await visit(location.id);
+                await wait(Math.max(0, ACTION_ANIM_MS - (Date.now() - started)));
                 setSummary(result);
               }}
             >

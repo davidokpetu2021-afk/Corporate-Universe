@@ -3856,12 +3856,6 @@ svg {
   padding-bottom: 28px;
 }
 
-@media (min-width: 900px) {
-  .app-shell.admin-shell {
-    max-width: 760px;
-  }
-}
-
 .admin-page {
   gap: 14px;
 }
@@ -4822,4 +4816,144 @@ input:focus:not(:focus-visible) {
 .profile-models .model-name {
   overflow-wrap: anywhere;
   text-align: right;
+}
+
+/* ---------- App shell: act like an app ---------- */
+html,
+body {
+  touch-action: manipulation;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* ---------- Copy button ---------- */
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: 4px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  cursor: pointer;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.copy-btn:active {
+  transform: scale(0.92);
+}
+
+.copy-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* ---------- Text stays inside its container ---------- */
+.bubble,
+.wa-bubble {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.receipt-line {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
+
+.action-btn {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+.action-btn .action-label,
+.action-btn .action-meta {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.wa-header {
+  min-width: 0;
+}
+
+.wa-header-info {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wa-header-info .wa-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wa-header-info .wa-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.wa-header-info .wa-status .wa-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wa-subbar {
+  min-width: 0;
+}
+
+.wa-waiting {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- WhatsApp-style date bar ---------- */
+.wa-day {
+  align-self: center;
+  margin: 6px 0 2px;
+  padding: 3px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  max-width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.wa-contact-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  text-decoration: none;
 }

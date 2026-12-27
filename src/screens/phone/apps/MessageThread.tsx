@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../../../state/GameContext";
-import { Avatar, Banner, Empty } from "../../../components/Bits";
+import { Avatar, Banner, CopyButton, Empty } from "../../../components/Bits";
 import { clock } from "../../../lib/format";
 import { api } from "../../../lib/api";
 import { LineIcon } from "../../../components/Icons";
@@ -31,8 +31,8 @@ export function MessageThread() {
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const thread = useMemo(
-    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "phone", hiddenMessageIds),
-    [state.messages, state.actionReceipts, npcId, hiddenMessageIds],
+    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "phone", hiddenMessageIds, state.save.now),
+    [state.messages, state.actionReceipts, npcId, hiddenMessageIds, state.save.now],
   );
 
   // When the player also talks to this person face to face, mark each phone
@@ -110,7 +110,10 @@ export function MessageThread() {
         <div className="wa-header-info grow col">
           <span className="wa-name">{rel.name}</span>
           <span className="wa-status">
-            {rel.phone ? `${rel.phone.slice(0, 4)} ${rel.phone.slice(4)}` : rel.role}
+            <span className="wa-status-text">
+              {rel.phone ? `${rel.phone.slice(0, 4)} ${rel.phone.slice(4)}` : rel.role}
+            </span>
+            {rel.phone ? <CopyButton value={rel.phone} label="phone number" /> : null}
           </span>
         </div>
         <div className="wa-header-actions">
@@ -147,12 +150,25 @@ export function MessageThread() {
           </button>
         </div>
       ) : null}
-      <ThreadArchive npcId={npcId} channel="phone" open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      <ThreadArchive
+        npcId={npcId}
+        channel="phone"
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
+        nowIso={state.save.now}
+      />
 
       <div className="chat-wrap">
       <div className="wa-messages chat" ref={listRef} onScroll={onListScroll}>
         {thread.length === 0 ? <Empty>No messages yet. Say something useful.</Empty> : null}
         {thread.map((entry) => {
+          if (entry.kind === "day") {
+            return (
+              <div key={`day-${entry.at}`} className="wa-day" role="separator">
+                {entry.label}
+              </div>
+            );
+          }
           if (entry.kind === "receipt") {
             return (
               <div key={`receipt-${entry.r.id}`} className="receipt-line" role="note">

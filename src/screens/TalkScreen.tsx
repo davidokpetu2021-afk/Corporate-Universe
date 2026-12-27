@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
-import { Avatar, Banner, Card, Empty, Meter } from "../components/Bits";
+import { Avatar, Banner, Card, CopyButton, Empty, Meter } from "../components/Bits";
 import type { NpcAction } from "../types";
 import { api } from "../lib/api";
 import { ActionPanel, relationshipText, ThreadArchive, threadEntries } from "./phone/apps/shared";
@@ -19,7 +19,7 @@ function countBelowFold(el: HTMLElement): number {
 export default function TalkScreen() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, executeAction, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds, refresh } = useGame();
+  const { sendMessage, executeAction, cancelAction, askForNumber, busy, error, config, typingNpcs, hiddenMessageIds, refresh } = useGame();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const [numberLine, setNumberLine] = useState<string | null>(null);
@@ -29,6 +29,7 @@ export default function TalkScreen() {
   const [belowCount, setBelowCount] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [toolError, setToolError] = useState<string | null>(null);
+  const [runningAction, setRunningAction] = useState<{ label: string; minutes: number } | null>(null);
 
   const rel = state.relationships.find((r) => r.npc_id === npcId);
   const pending = (state.pendingReplies ?? []).find(
@@ -38,9 +39,12 @@ export default function TalkScreen() {
   const actions = (state.npcActions ?? []).filter(
     (a) => a.npc_id === npcId && (a.channel ?? "phone") === "face_to_face",
   );
+  const runningInProgress = (state.inProgressActions ?? []).filter(
+    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "face_to_face",
+  );
   const thread = useMemo(
-    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "face_to_face", hiddenMessageIds),
-    [state.messages, state.actionReceipts, npcId, hiddenMessageIds],
+    () => threadEntries(state.messages, state.actionReceipts ?? [], npcId, "face_to_face", hiddenMessageIds, state.save.now),
+    [state.messages, state.actionReceipts, npcId, hiddenMessageIds, state.save.now],
   );
 
   // When the player also sends phone messages to this person, mark each
@@ -108,13 +112,22 @@ export default function TalkScreen() {
 
   const act = async (action: NpcAction) => {
     if (busy !== null || !together) return;
+    const minutes = Number(action.params?.duration_minutes ?? 0);
+    setRunningAction({ label: action.label, minutes: minutes > 0 ? minutes : 1 });
     const result = await executeAction(action.id);
+    setRunningAction(null);
     if (!result) return;
     scrollDown();
     // If the action took the pair apart, the face-to-face talk is over.
     if (result.ok && result.together === false) {
       navigate(result.locationId ? `/world/${result.locationId}` : "/people");
     }
+  };
+
+  const cancel = async (action: NpcAction) => {
+    if (busy !== null) return;
+    await cancelAction(action.id);
+    scrollDown();
   };
 
   return (
@@ -136,10 +149,7 @@ export default function TalkScreen() {
             {rel.online ? (rel.busy ? "Busy" : "Online") : "Asleep"}
           </span>
         </div>
-        <div className="row between wrap" style={{ marginTop: 6 }}>
-          <span className="small muted">
-            Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
-          </span>
+        <div className="row between wrap" style={{ marginTop: 6, gap: 4 }}>
           <span className="row" style={{ gap: 4 }}>
             <button
               className="btn btn-sm btn-ghost about-toggle"
@@ -160,10 +170,12 @@ export default function TalkScreen() {
             </button>
           </span>
         </div>
-        <span className="small muted rel-text">{relationshipText(rel)}</span>
-
         {aboutOpen ? (
           <div className="col about-panel" style={{ gap: 8 }}>
+            <span className="small muted rel-text">{relationshipText(rel)}</span>
+            <span className="small muted">
+              Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
+            </span>
             <div className="row" style={{ gap: 8 }}>
               <Meter label="Trust" value={rel.trust} />
               <Meter label="Respect" value={rel.respect} />
@@ -176,7 +188,10 @@ export default function TalkScreen() {
             <div className="row between small">
               <span className="muted">Phone</span>
               {rel.phone ? (
-                <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
+                <span className="copy-value">
+                  <span className="mono">{rel.phone.slice(0, 4)} {rel.phone.slice(4)}</span>
+                  <CopyButton value={rel.phone} label="phone number" />
+                </span>
               ) : rel.can_talk ? (
                 <button className="btn btn-sm" disabled={busy !== null || !together} onClick={() => void ask()}>
                   Ask for their number
@@ -187,7 +202,14 @@ export default function TalkScreen() {
             </div>
             <div className="row between small">
               <span className="muted">Account</span>
-              <span className="mono">{rel.account_number ?? "—"}</span>
+              {rel.account_number ? (
+                <span className="copy-value">
+                  <span className="mono">{rel.account_number}</span>
+                  <CopyButton value={rel.account_number} label="account number" />
+                </span>
+              ) : (
+                <span className="mono">—</span>
+              )}
             </div>
             <span className="small" style={{ color: "var(--muted-2)" }}>
               {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "Short replies · AI line is busy"}
@@ -196,7 +218,13 @@ export default function TalkScreen() {
         ) : null}
       </Card>
 
-      <ThreadArchive npcId={npcId} channel="face_to_face" open={archiveOpen} onClose={() => setArchiveOpen(false)} />
+      <ThreadArchive
+        npcId={npcId}
+        channel="face_to_face"
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
+        nowIso={state.save.now}
+      />
       {numberLine ? <div className="banner">{numberLine}</div> : null}
       {!rel.can_talk ? (
         <Card className="flat">
@@ -208,6 +236,13 @@ export default function TalkScreen() {
       <div className="chat" ref={chatRef} onScroll={onChatScroll}>
         {thread.length === 0 ? <Empty>No conversation yet. Speak to them in person.</Empty> : null}
         {thread.map((entry) => {
+          if (entry.kind === "day") {
+            return (
+              <div key={`day-${entry.at}`} className="wa-day" role="separator">
+                {entry.label}
+              </div>
+            );
+          }
           if (entry.kind === "receipt") {
             return (
               <div key={`receipt-${entry.r.id}`} className="receipt-line" role="note">
@@ -223,6 +258,41 @@ export default function TalkScreen() {
             </div>
           );
         })}
+        {runningInProgress.length > 0 ? (
+          <div className="wa-waiting" role="status">
+            <span className="wa-typing" aria-hidden>
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+            </span>
+            <span>
+              {runningInProgress[0].label} in progress…
+              {(() => {
+                const left = Math.max(
+                  0,
+                  Math.round(
+                    (Date.parse(runningInProgress[0].completes_at ?? state.save.now) -
+                      Date.parse(state.save.now)) /
+                      60000,
+                  ),
+                );
+                return left > 0 ? ` ≈${left} min` : "";
+              })()}
+            </span>
+          </div>
+        ) : runningAction ? (
+          <div className="wa-waiting" role="status">
+            <span className="wa-typing" aria-hidden>
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+              <span className="wa-typing-dot" />
+            </span>
+            <span>
+              {runningAction.label} in progress…
+              {runningAction.minutes > 0 ? ` ≈${runningAction.minutes} min` : ""}
+            </span>
+          </div>
+        ) : null}
         {pending || typing ? (
           <div className="wa-waiting" role="status">
             {typing ? (
@@ -269,7 +339,7 @@ export default function TalkScreen() {
         </div>
       ) : null}
 
-      <ActionPanel actions={together ? actions : []} disabled={busy !== null || !together} onAct={(action) => void act(action)} />
+      <ActionPanel actions={together ? actions : []} disabled={busy !== null || !together} onAct={(action) => void act(action)} onCancel={(action) => void cancel(action)} />
 
       <form
         className="composer"

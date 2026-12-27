@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../../../state/GameContext";
-import { Avatar, Banner, Card, Empty } from "../../../components/Bits";
+import { Avatar, Banner, Card, CopyButton, Empty } from "../../../components/Bits";
 
 export function ContactsApp() {
   const state = useGameState();
@@ -52,21 +52,35 @@ export function ContactsApp() {
       </div>
       {contacts.length === 0 ? <Empty>No numbers yet. Talk to someone in the World tab first.</Empty> : null}
       {contacts.map((r) => (
-        <Link key={r.npc_id} to={`/phone/messages/${r.npc_id}`} className="wa-contact">
-          <Avatar name={r.name} />
-          <div className="grow col">
-            <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
-            <span className="small muted truncate">
-              {r.role}
-              {r.company_name ? ` · ${r.company_name}` : ""}
-            </span>
-            <span className="small mono" style={{ color: "var(--muted-2)" }}>
-              {r.phone ? `${r.phone.slice(0, 4)} ${r.phone.slice(4)}` : "no number"}
-              {r.account_number ? ` · Acct ${r.account_number}` : ""}
-            </span>
-          </div>
+        <div key={r.npc_id} className="wa-contact">
+          <Link to={`/phone/messages/${r.npc_id}`} className="wa-contact-main">
+            <Avatar name={r.name} />
+            <div className="grow col">
+              <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
+              <span className="small muted truncate">
+                {r.role}
+                {r.company_name ? ` · ${r.company_name}` : ""}
+              </span>
+              <span className="copy-value small" style={{ color: "var(--muted-2)" }}>
+                {r.phone ? (
+                  <>
+                    <span className="mono">{`${r.phone.slice(0, 4)} ${r.phone.slice(4)}`}</span>
+                    <CopyButton value={r.phone} label="phone number" />
+                  </>
+                ) : (
+                  <span className="muted">no number</span>
+                )}
+              </span>
+              {r.account_number ? (
+                <span className="copy-value small" style={{ color: "var(--muted-2)" }}>
+                  <span className="mono">Acct {r.account_number}</span>
+                  <CopyButton value={r.account_number} label="account number" />
+                </span>
+              ) : null}
+            </div>
+          </Link>
           <span className={`pill ${r.online ? "good" : ""}`}>{r.online ? "Online" : "Offline"}</span>
-        </Link>
+        </div>
       ))}
     </div>
   );

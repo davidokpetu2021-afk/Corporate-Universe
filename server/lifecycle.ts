@@ -168,6 +168,7 @@ const FEMALE_FIRST_NAMES = new Set([
   "halima", "grace", "amara", "chioma", "funmi", "folake", "chinwe", "rosemary", "aisha",
   "yewande", "blessing", "fatima", "hauwa", "titilayo", "adanna", "hadiza", "ramatu", "amina",
   "chiamaka", "patience", "safiya", "lami", "mmena", "tola", "chika", "ebere", "chinasa",
+  "chinelo", "bimpe", "chidera", "tosin", "yetunde",
 ]);
 
 /** Gender from the seeded first name. Unknown names default to male. */

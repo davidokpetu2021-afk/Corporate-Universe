@@ -332,6 +332,9 @@ ensureColumn("messages", "channel", "TEXT NOT NULL DEFAULT 'phone'");
 ensureColumn("saves", "last_seen_at", "TEXT");
 ensureColumn("applications", "interview_at", "TEXT");
 ensureColumn("applications", "interviewer_id", "TEXT");
+
+// Backfill legacy untagged memories with a default channel tag so they no longer leak across channels.
+db.exec(`UPDATE memories SET summary = '[in person] ' || summary WHERE summary NOT LIKE '[in person] %' AND summary NOT LIKE '[phone] %'`);
 ensureColumn("applications", "fit_score", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("applications", "offer_salary", "REAL");
 ensureColumn("applications", "offer_expires_at", "TEXT");
@@ -821,7 +824,11 @@ CREATE TABLE IF NOT EXISTS npc_actions (
   created_at TEXT NOT NULL,
   executed_at TEXT,
   receipt TEXT,
-  result TEXT
+  result TEXT,
+  initiator TEXT NOT NULL DEFAULT 'npc',
+  started_at TEXT,
+  completes_at TEXT,
+  plan TEXT
 );
 
 -- Hidden agreement ledger: promises, debts, appointments and deals with status.
@@ -866,6 +873,30 @@ CREATE TABLE IF NOT EXISTS npc_overrides (
   PRIMARY KEY (player_id, npc_id)
 );
 `);
+
+ensureColumn("npc_actions", "archived_at", "TEXT");
+ensureColumn("npc_actions", "initiator", "TEXT NOT NULL DEFAULT 'npc'");
+ensureColumn("npc_actions", "started_at", "TEXT");
+ensureColumn("npc_actions", "completes_at", "TEXT");
+ensureColumn("npc_actions", "plan", "TEXT");
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS pending_action_replies (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  action_id TEXT,
+  channel TEXT NOT NULL DEFAULT 'phone',
+  kind TEXT NOT NULL DEFAULT 'done',
+  label TEXT NOT NULL DEFAULT '',
+  receipt TEXT,
+  detail TEXT,
+  created_at TEXT NOT NULL,
+  done_at TEXT
+);
+`);
+ensureColumn("pending_action_replies", "done_at", "TEXT");
+ensureColumn("pending_action_replies", "claimed_at", "TEXT");
 
 // ---------------------------------------------------------------------------
 // Personal business ownership (section 12) and BOARDROOM (section 13).

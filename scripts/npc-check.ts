@@ -20,9 +20,18 @@ async function checkNpc(): Promise<void> {
 
   let nextAi: Record<string, unknown> = {};
   let lastSystemPrompt = "";
+  let aiCalls = 0;
+  let lastAiPayload: Record<string, unknown> = {};
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: { role?: string; content?: string }[] };
     lastSystemPrompt = body.messages?.find((m) => m.role === "system")?.content ?? "";
+    const userContent = body.messages?.find((m) => m.role === "user")?.content ?? "{}";
+    try {
+      lastAiPayload = JSON.parse(userContent) as Record<string, unknown>;
+    } catch {
+      lastAiPayload = {};
+    }
+    aiCalls += 1;
     const content = JSON.stringify({
       dialogue: "Fine. Let us do that.",
       intent: "propose_action",
@@ -52,6 +61,7 @@ async function checkNpc(): Promise<void> {
     sendMessage,
     transferToPerson,
     executeNpcAction,
+    completeNpcAction,
     postTransaction,
     accountNumberFor,
   } = domain;
@@ -127,6 +137,21 @@ async function checkNpc(): Promise<void> {
   assert.equal(Number(drinkParams.total_cost), unit * 2, "two people mean two drinks");
   assert.ok(lastSystemPrompt.includes("Action button (suggested_action)"), "the prompt explains executable actions");
   assert.ok(lastSystemPrompt.includes("Relationship calibration (relationship_delta)"), "the prompt asks for calibrated bars");
+  assert.ok(lastSystemPrompt.includes("must match the exact act"), "the prompt requires the button to match the agreement");
+
+  // 1b. A suggested action must match what was agreed: a wound talk must not offer a meal.
+  nextAi = {
+    dialogue: "Hold still. Let me put ointment on that wound and bandage it.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Eat together", actor: "both", location_id: "old-town-market", item: "meals", quantity: 1 },
+  };
+  await sendMessage(playerId, "npc-kemi", "My arm hurts. Can you treat the wound?");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a) => a.label === "Eat together"),
+    false,
+    "an action off the agreed subject is not offered",
+  );
 
   // 2. A witness is placed at the same place, to check witness memory.
   const witness = state.relationships.find((r) => !r.extra && r.npc_id !== "npc-kemi" && r.npc_id !== "npc-adaeze" && r.npc_id !== "npc-tola");
@@ -140,7 +165,9 @@ async function checkNpc(): Promise<void> {
   const kemiBeforeAction = (await getState(playerId)).relationships.find((r) => r.npc_id === "npc-kemi");
   assert.ok(kemiBeforeAction, "Kemi is present before the action");
   const drinkCost = Number(drinkParams.total_cost);
-  const done = await executeNpcAction(playerId, drinkAction!.id);
+  const startedDrink = await executeNpcAction(playerId, drinkAction!.id);
+  assert.equal(startedDrink.status, "in_progress", "a timed action starts in progress");
+  const done = await completeNpcAction(playerId, drinkAction!.id);
   assert.equal(done.ok, true, "the action executes");
   assert.equal(done.status, "done");
   assert.equal(done.cost, drinkCost, "the result reports the exact cost");
@@ -240,7 +267,7 @@ async function checkNpc(): Promise<void> {
     false,
     "paying by transfer removes the matching action button",
   );
-  assert.throws(() => executeNpcAction(playerId, payAction!.id), /no longer available/, "the paid button cannot charge again");
+  await assert.rejects(() => executeNpcAction(playerId, payAction!.id), /no longer available/, "the paid button cannot charge again");
   nextAi = { dialogue: "Thanks for the money." };
   await sendMessage(playerId, "npc-kemi", "I transferred the money to you.");
   assert.ok(lastSystemPrompt.includes("Money the player sent you"), "Kemi's next AI prompt includes the transfer");
@@ -305,7 +332,7 @@ async function checkNpc(): Promise<void> {
   assert.match(reaction.body, new RegExp(`₦${(secondCost - 100).toLocaleString("en-NG")}`), "the NPC line gives the exact shortfall");
   const retry = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi");
   assert.ok(retry && retry.id !== secondDrinks!.id, "a fresh retry button waits for the money");
-  assert.throws(() => executeNpcAction(playerId, secondDrinks!.id), /no longer available/, "the paid-off button cannot be used again");
+  await assert.rejects(() => executeNpcAction(playerId, secondDrinks!.id), /no longer available/, "the paid-off button cannot be used again");
   postTransaction({
     playerId,
     accountId: personal.id,
@@ -383,7 +410,9 @@ async function checkNpc(): Promise<void> {
   const transportCount = () =>
     Number((db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE player_id = ? AND type = 'transport'").get(playerId) as { n: number }).n);
   const transportBefore = transportCount();
-  const moved = await executeNpcAction(playerId, moveAction!.id);
+  const startedMove = await executeNpcAction(playerId, moveAction!.id);
+  assert.equal(startedMove.status, "in_progress");
+  const moved = await completeNpcAction(playerId, moveAction!.id);
   assert.equal(moved.ok, true, "the travel action runs");
   assert.equal(moved.moved, true);
   assert.match(String(moved.receipt), /^Moved to Old Town Market/);
@@ -430,7 +459,7 @@ async function checkNpc(): Promise<void> {
   db.prepare("UPDATE agreements SET due_at = ? WHERE id = ?").run("2026-01-05T00:00:00.000Z", meetRow.agreement_id);
   state = await getState(playerId);
   assert.equal((state.npcActions ?? []).some((a) => a.id === meetAction!.id), false, "an overdue agreement removes its button");
-  assert.throws(() => executeNpcAction(playerId, meetAction!.id), /no longer available/, "an overdue button cannot run");
+  await assert.rejects(() => executeNpcAction(playerId, meetAction!.id), /no longer available/, "an overdue button cannot run");
 
   // 15. Follow-up actions come from context: after a meal and a short talk, "Continue eating together"
   // reappears from the AI context, and the continuation does not charge for the meal again.
@@ -445,7 +474,9 @@ async function checkNpc(): Promise<void> {
   const eatAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Eat together");
   assert.ok(eatAction, "the meal action is offered");
   const beforeEat = balance();
-  const ate = await executeNpcAction(playerId, eatAction!.id);
+  const startedEat = await executeNpcAction(playerId, eatAction!.id);
+  assert.equal(startedEat.status, "in_progress");
+  const ate = await completeNpcAction(playerId, eatAction!.id);
   assert.equal(ate.ok, true, "the meal action runs");
   assert.ok(balance() < beforeEat, "the meal is charged once");
   nextAi = {
@@ -465,7 +496,9 @@ async function checkNpc(): Promise<void> {
   assert.ok(contAction, "the follow-up button appears from context");
   assert.equal(Number(contAction?.params.total_cost), 0, "a continuation does not charge for the meal again");
   const beforeContinue = balance();
-  const continued = await executeNpcAction(playerId, contAction!.id);
+  const startedCont = await executeNpcAction(playerId, contAction!.id);
+  assert.equal(startedCont.status, "in_progress");
+  const continued = await completeNpcAction(playerId, contAction!.id);
   assert.equal(continued.ok, true, "the follow-up action runs");
   assert.equal(balance(), beforeContinue, "the continuation costs nothing");
 
@@ -548,7 +581,219 @@ async function checkNpc(): Promise<void> {
   assert.equal(early?.location, "ogene-villa", "Kemi does not leave for school on maternity leave");
   assert.equal(late?.activity, "resting at home on maternity leave", "Kemi stays on maternity leave at night too");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave and the agreement ledger all work.");
+  // 21. Receipts older than 48 game hours are archived, not deleted. A receipt
+  // from another game day carries that date in the chat.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-05T17:00:00.000Z", playerId);
+  const receiptRows = db
+    .prepare("SELECT id FROM npc_actions WHERE player_id = ? AND status IN ('done','declined') AND receipt IS NOT NULL ORDER BY executed_at DESC LIMIT 2")
+    .all(playerId) as { id: string }[];
+  assert.ok(receiptRows.length >= 2, "there are receipts to age");
+  const agedId = receiptRows[0].id;
+  const datedId = receiptRows[1].id;
+  const datedOriginal = (db.prepare("SELECT receipt FROM npc_actions WHERE id = ?").get(datedId) as { receipt: string }).receipt;
+  db.prepare("UPDATE npc_actions SET executed_at = ?, archived_at = NULL WHERE id = ?").run("2026-01-02T10:00:00.000Z", agedId);
+  db.prepare("UPDATE npc_actions SET executed_at = ?, archived_at = NULL WHERE id = ?").run("2026-01-04T10:00:00.000Z", datedId);
+  state = await getState(playerId);
+  const liveReceipts = state.actionReceipts ?? [];
+  assert.equal(liveReceipts.some((r: any) => r.id === agedId), false, "a receipt older than 48 hours leaves the live chat");
+  const agedRow = db.prepare("SELECT archived_at FROM npc_actions WHERE id = ?").get(agedId) as { archived_at: string | null };
+  assert.ok(agedRow.archived_at, "the old receipt is archived, not deleted");
+  const datedLive = liveReceipts.find((r: any) => r.id === datedId);
+  assert.ok(datedLive, "a receipt within 48 hours stays in the chat");
+  assert.equal((datedLive as any).receipt, `Sun 4 Jan · ${datedOriginal}`, "a receipt from another game day shows its date");
+  db.prepare("UPDATE npc_actions SET executed_at = ?, archived_at = NULL WHERE id = ?").run("2026-01-05T17:00:00.000Z", datedId);
+
+  // 22. An NPC stops starting chats after two messages with no player reply, and
+  // opens any later chat as a fresh opener, not a mid-conversation line.
+  db.prepare("DELETE FROM messages WHERE player_id = ? AND npc_id = 'npc-kemi' AND channel = 'phone'").run(playerId);
+  db.prepare("DELETE FROM pending_replies WHERE player_id = ?").run(playerId);
+  const insertSpam = db.prepare("INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, 'npc-kemi', ?, ?, ?, 'phone')");
+  insertSpam.run("spam-1", playerId, "npc", "Hey, how are you?", "2026-01-05T13:00:00.000Z");
+  insertSpam.run("spam-2", playerId, "npc", "Are you free later?", "2026-01-05T12:00:00.000Z");
+  db.prepare("UPDATE relationships SET stage = 'close', last_npc_message_at = ? WHERE player_id = ? AND npc_id = 'npc-kemi'").run("2026-01-01T17:00:00.000Z", playerId);
+  const callsBeforeSpam = aiCalls;
+  domain.scheduleNpcInitiatedMessages(playerId, "2026-01-05T17:00:00.000Z");
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(aiCalls, callsBeforeSpam, "the NPC does not start a third chat with no reply from the player");
+
+  db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ? AND npc_id = 'npc-kemi'").run("2026-01-03T17:00:00.000Z", playerId);
+  insertSpam.run("player-reply", playerId, "player", "Sorry, busy day. What is up?", "2026-01-05T13:00:00.000Z");
+  insertSpam.run("npc-reply", playerId, "npc", "No worries. We can talk later.", "2026-01-05T14:00:00.000Z");
+  nextAi = { dialogue: "Hi. Do you have a minute to talk about something new?", intent: "ask", suggested_action: null };
+  domain.scheduleNpcInitiatedMessages(playerId, "2026-01-05T17:00:00.000Z");
+  await new Promise((r) => setTimeout(r, 120));
+  assert.ok(aiCalls > callsBeforeSpam, "a player reply lets the NPC start a new chat");
+  assert.match(lastSystemPrompt, /brand-new phone chat/i, "the opener prompt starts a fresh chat");
+  assert.match(lastSystemPrompt, /middle of a conversation/i, "the opener prompt bans mid-conversation lines");
+  assert.deepEqual(lastAiPayload.recent_conversation, [], "an opener chat gets no earlier messages");
+
+  // 23. The claimed_at guard stops a pending reply from being processed twice.
+  db.prepare("DELETE FROM pending_action_replies WHERE player_id = ?").run(playerId);
+  const claimRow = "claim-guard-row";
+  db.prepare(
+    "INSERT INTO pending_action_replies (id, player_id, npc_id, action_id, channel, kind, label, receipt, detail, created_at) VALUES (?, ?, 'npc-kemi', NULL, 'phone', 'done', 'Eat together', 'Paid', NULL, ?)",
+  ).run(claimRow, playerId, "2026-01-05T17:00:00.000Z");
+  db.prepare("UPDATE pending_action_replies SET claimed_at = ? WHERE id = ?").run(new Date().toISOString(), claimRow);
+  const claimedResult = await domain.flushPendingActionReplies(playerId);
+  assert.equal(claimedResult, 0, "a claimed row is not processed twice");
+  const claimedRow = db.prepare("SELECT done_at FROM pending_action_replies WHERE id = ?").get(claimRow) as { done_at: string | null };
+  assert.equal(claimedRow.done_at, null, "the claimed row stays pending");
+  db.prepare("UPDATE pending_action_replies SET claimed_at = ? WHERE id = ?").run(new Date(Date.now() - 3 * 60_000).toISOString(), claimRow);
+  const reclaimedResult = await domain.flushPendingActionReplies(playerId);
+  assert.equal(reclaimedResult, 1, "a stale claim is reclaimed and processed");
+  const doneRow = db.prepare("SELECT done_at FROM pending_action_replies WHERE id = ?").get(claimRow) as { done_at: string | null };
+  assert.ok(doneRow.done_at, "the reclaimed row is marked done");
+
+  // 24. A heavily pregnant non-Kemi partner refuses intimacy (monthly rule extends beyond Kemi).
+  const partnerRel = (await getState(playerId)).relationships.find((r: any) => r.npc_id !== "npc-kemi");
+  assert.ok(partnerRel, "a non-Kemi NPC exists");
+  const partnerId = String(partnerRel.npc_id);
+  db.prepare("UPDATE relationships SET kind = 'partner', stage = 'close' WHERE player_id = ? AND npc_id = ?").run(playerId, partnerId);
+  db.prepare("DELETE FROM npc_pregnancies WHERE mother_id = ?").run(partnerId);
+  db.prepare(
+    "INSERT INTO npc_pregnancies (id, mother_id, father_id, household_id, conceived_at, due_at, status) VALUES (?, ?, NULL, 'hh-check', ?, ?, 'expecting')",
+  ).run("intim-preg-check", partnerId, "2026-01-05T17:00:00.000Z", "2026-02-20T17:00:00.000Z");
+  db.prepare(
+    "INSERT INTO npc_actions (id, player_id, npc_id, kind, label, params, status, channel, agreement_id, created_at) VALUES (?, ?, ?, 'intimate', 'Be intimate', '{}', 'proposed', 'phone', NULL, ?)",
+  ).run("intim-action-check", playerId, partnerId, "2026-01-05T17:00:00.000Z");
+  const intimResult = await executeNpcAction(playerId, "intim-action-check");
+  assert.equal(intimResult.status, "refused", "a heavily pregnant non-Kemi partner refuses intimacy");
+  assert.match(String(intimResult.receipt), /refused/, "the intimacy action is refused");
+  db.prepare("DELETE FROM npc_pregnancies WHERE mother_id = ?").run(partnerId);
+
+  // 25. Fares apply only to travel, visits and delivery orders, never to a walk or a home-cooked meal.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status = 'proposed'").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-05T17:00:00.000Z", playerId);
+  nextAi = {
+    dialogue: "Let us walk together.",
+    intent: "propose_action",
+    suggested_action: { type: "walk_in_park", label: "Walk in the park with Kemi", actor: "both", location_id: "unity-community-park", duration_minutes: 20 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Let us go for a walk in the park.");
+  state = await getState(playerId);
+  const walkAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Walk in the park with Kemi");
+  assert.ok(walkAction, "the walk button appears");
+  assert.equal(Number(walkAction?.params.fare), 0, "a walk pays no fare");
+  nextAi = {
+    dialogue: "I will cook something nice.",
+    intent: "propose_action",
+    suggested_action: { type: "home_cooked_meal", label: "Home-cooked meal with Kemi", actor: "both", location_id: "ogene-villa" },
+  };
+  await sendMessage(playerId, "npc-kemi", "Let us have a home-cooked meal tonight.");
+  state = await getState(playerId);
+  const homeMealAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Home-cooked meal with Kemi");
+  assert.ok(homeMealAction, "the home meal button appears");
+  assert.equal(Number(homeMealAction?.params.fare), 0, "a home-cooked meal pays no fare");
+  nextAi = {
+    dialogue: "I will order food for us.",
+    intent: "propose_action",
+    suggested_action: { type: "order_food", label: "Order food delivery", actor: "both", location_id: "meridian-galleria", item: "meals" },
+  };
+  await sendMessage(playerId, "npc-kemi", "Let us order food delivery.");
+  assert.ok(lastSystemPrompt.includes("warm couple intimacy"), "a spouse gets the easy intimacy rule");
+  state = await getState(playerId);
+  const deliveryAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Order food delivery");
+  assert.ok(deliveryAction, "the delivery button appears");
+  assert.ok(Number(deliveryAction?.params.fare) > 0, "a delivery order carries a fee");
+  assert.equal(Boolean(deliveryAction?.params.moving), false, "a delivery order does not move the player");
+
+  // 26. Mall and park regulars exist, are out in the afternoon, and can be chatted with.
+  state = await getState(playerId);
+  const mallNpc = state.relationships.find((r: any) => r.npc_id === "npc-chinelo-galleria");
+  assert.ok(mallNpc, "the mall regular is in the player's contacts list");
+  assert.equal(mallNpc?.current_location, "meridian-galleria", "the mall regular is out at the mall in the afternoon");
+  const parkNpc = state.relationships.find((r: any) => r.npc_id === "npc-ify-park");
+  assert.equal(parkNpc?.current_location, "unity-community-park", "the park regular is out at the park in the afternoon");
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status = 'proposed'").run(playerId);
+  db.prepare("UPDATE relationships SET phone_shared = 1 WHERE player_id = ? AND npc_id = 'npc-chinelo-galleria'").run(playerId);
+  nextAi = { dialogue: "Nice to meet you too.", intent: "inform", suggested_action: null };
+  await sendMessage(playerId, "npc-chinelo-galleria", "You look lovely today. Can I buy you a drink?");
+  assert.ok(lastSystemPrompt.includes("make romantic advances"), "a non-spouse woman gets the flirting rule");
+  assert.ok(lastSystemPrompt.includes("shows money or generosity mid-flirt"), "flaunting money raises her willingness");
+  assert.ok(lastSystemPrompt.includes("delivery order, travel or a visit"), "the prompt states the fare rule");
+
+  // 27. Only some affairs leak to Kemi, and they arrive as a clue she can raise.
+  db.prepare("DELETE FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'").run(playerId);
+  const leakAction = (id: string, label: string) => {
+    db.prepare("DELETE FROM npc_actions WHERE id = ?").run(id);
+    db.prepare(
+      "INSERT INTO npc_actions (id, player_id, npc_id, kind, label, params, status, channel, agreement_id, created_at) VALUES (?, ?, 'npc-adaeze', 'intimate', ?, '{\"actor\":\"player\",\"location_id\":\"old-town-market\"}', 'proposed', 'phone', NULL, ?)",
+    ).run(id, playerId, label, "2026-01-05T17:00:00.000Z");
+    return executeNpcAction(playerId, id);
+  };
+  const realRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    const quiet = await leakAction("affair-quiet-check", "Kiss and cuddle");
+    assert.equal(quiet.ok, true, "the quiet affair action runs");
+  } finally {
+    Math.random = realRandom;
+  }
+  const noClue = db.prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'").get(playerId);
+  assert.equal(noClue, undefined, "not every affair leaks to Kemi");
+  Math.random = () => 0.05;
+  try {
+    const loud = await leakAction("affair-leak-check", "Kiss and cuddle");
+    assert.equal(loud.ok, true, "the leaking affair action runs");
+  } finally {
+    Math.random = realRandom;
+  }
+  const clueRow = db
+    .prepare("SELECT summary FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion' ORDER BY created_at DESC LIMIT 1")
+    .get(playerId) as { summary: string } | undefined;
+  assert.ok(clueRow, "some affairs do leak to Kemi");
+  assert.match(String(clueRow?.summary), /Clue you noticed/, "the leak arrives as a clue Kemi can raise");
+
+  // 28. The player has a set of close friends: a womanizer, a footballer mostly
+  // on his phone, and two women who give grounded advice.
+  state = await getState(playerId);
+  const friendIds = ["npc-friend-dapo", "npc-friend-nnamdi", "npc-friend-yetunde", "npc-friend-amara"];
+  for (const id of friendIds) {
+    const rel = state.relationships.find((r: any) => r.npc_id === id);
+    assert.ok(rel, `the friend ${id} is in the player's contacts`);
+    assert.equal(rel?.kind, "friend", `the friend ${id} has a friend tie`);
+    assert.equal(Number(rel?.phone_shared), 1, `the friend ${id} has the player's number`);
+  }
+  const womanizer = state.relationships.find((r: any) => r.npc_id === "npc-friend-dapo");
+  assert.equal(womanizer?.current_location, "meridian-galleria", "the womanizer friend is out at the mall in the afternoon");
+  const footballer = state.relationships.find((r: any) => r.npc_id === "npc-friend-nnamdi");
+  assert.equal(footballer?.current_location, "airport-hub", "the footballer friend is away at the airport");
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status = 'proposed'").run(playerId);
+  nextAi = { dialogue: "Relax, I will teach you how to talk to her.", intent: "inform", suggested_action: null };
+  await sendMessage(playerId, "npc-friend-dapo", "How do I approach women?");
+  assert.ok(lastSystemPrompt.includes("close friend"), "a friend gets the close friend prompt");
+  assert.ok(lastSystemPrompt.includes("give honest advice"), "a friend gives honest advice");
+  assert.ok(lastSystemPrompt.includes("emoji or two"), "NPCs may use emojis in conversation");
+  assert.ok(lastSystemPrompt.includes("brief moment in plain adult words"), "PG explicit talk is allowed for brief moments");
+  assert.ok(lastSystemPrompt.includes("Never write graphic"), "graphic sexual content stays banned");
+
+  // 29. The affair clue is one-time: it fades after Kemi raises it, or after two game days.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-05T20:00:00.000Z", playerId);
+  nextAi = { dialogue: "I smell perfume on you. Who were you with?", intent: "ask", suggested_action: null };
+  await sendMessage(playerId, "npc-kemi", "I just got home.");
+  const raisedGone = db
+    .prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'")
+    .get(playerId);
+  assert.equal(raisedGone, undefined, "the clue fades after Kemi raises it");
+  Math.random = () => 0.05;
+  try {
+    const fresh = await leakAction("affair-leak-fresh", "Kiss and cuddle");
+    assert.equal(fresh.ok, true, "the fresh affair action runs");
+  } finally {
+    Math.random = realRandom;
+  }
+  assert.ok(
+    db.prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'").get(playerId),
+    "a fresh clue is stored",
+  );
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-08T20:00:00.000Z", playerId);
+  await getState(playerId);
+  const fadedGone = db
+    .prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'")
+    .get(playerId);
+  assert.equal(fadedGone, undefined, "a clue fades after a short time even if Kemi never raises it");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue and the friend set all work.");
 }
 
 if (mode === "child") {

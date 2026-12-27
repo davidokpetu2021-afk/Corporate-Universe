@@ -723,6 +723,9 @@ export interface NpcAction {
     requires_trust?: number | null;
   };
   created_at: string;
+  initiator?: "player" | "npc";
+  started_at?: string | null;
+  completes_at?: string | null;
 }
 
 export interface ActionReceipt {
@@ -736,7 +739,7 @@ export interface ActionReceipt {
 
 export interface ActionOutcome {
   ok: boolean;
-  status: "done" | "duplicate" | "insufficient" | "refused" | "unavailable";
+  status: "done" | "duplicate" | "insufficient" | "refused" | "unavailable" | "in_progress";
   message: string;
   receipt: string | null;
   duplicate?: boolean;
@@ -902,15 +905,6 @@ export interface CompanyProject {
   result: string | null;
 }
 
-export interface ShoppingLine {
-  item: string;
-  quantity: number;
-  shop: string;
-  shopId: string;
-  price: number;
-  stock: number;
-}
-
 export interface MealOption {
   id: string;
   name: string;
@@ -918,7 +912,6 @@ export interface MealOption {
   nutrition?: number;
   hydration?: number;
   available: boolean;
-  shoppingList: ShoppingLine[];
 }
 
 export interface BusinessCategoryDef {
@@ -1371,6 +1364,7 @@ export interface GameState {
   messages: Message[];
   pendingReplies: PendingReply[];
   npcActions?: NpcAction[];
+  inProgressActions?: NpcAction[];
   actionReceipts?: ActionReceipt[];
   workTasks: WorkTask[];
   reviews: PerformanceReview[];

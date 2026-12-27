@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { api } from "../../../lib/api";
-import { clock } from "../../../lib/format";
+import { chatDayLabel, clock, dayKey } from "../../../lib/format";
 import type { ActionReceipt, Message, MessageMeta, NpcAction } from "../../../types";
 
 export type ThreadEntry =
   | { kind: "message"; at: string; m: Message }
-  | { kind: "receipt"; at: string; r: ActionReceipt };
+  | { kind: "receipt"; at: string; r: ActionReceipt }
+  | { kind: "day"; at: string; label: string };
 
-/** Chat bubbles and action receipts for one thread, in time order. */
+/** Chat bubbles and action receipts for one thread, in time order.
+ *  With a game clock, a dated bar starts each new day, as in WhatsApp. */
 export function threadEntries(
   messages: Message[],
   receipts: ActionReceipt[],
   npcId: string | undefined,
   channel: "phone" | "face_to_face",
   hiddenMessageIds: Set<string>,
+  nowIso?: string,
 ): ThreadEntry[] {
   const msgs: ThreadEntry[] = messages
     .filter((m) => m.npc_id === npcId && (m.channel ?? "phone") === channel && !hiddenMessageIds.has(m.id))
@@ -21,7 +24,7 @@ export function threadEntries(
   const rows: ThreadEntry[] = receipts
     .filter((r) => r.npc_id === npcId && (r.channel ?? "phone") === channel)
     .map((r) => ({ kind: "receipt", at: r.created_at, r }));
-  return [...msgs, ...rows].sort((a, b) => {
+  const sorted = [...msgs, ...rows].sort((a, b) => {
     const t = Date.parse(a.at) - Date.parse(b.at);
     if (t !== 0) return t;
     // A logged receipt line comes before the NPC comment at the same moment.
@@ -31,6 +34,18 @@ export function threadEntries(
     }
     return 0;
   });
+  if (!nowIso) return sorted;
+  const out: ThreadEntry[] = [];
+  let lastDay = "";
+  for (const entry of sorted) {
+    const day = dayKey(entry.at);
+    if (day !== lastDay) {
+      out.push({ kind: "day", at: entry.at, label: chatDayLabel(entry.at, nowIso) });
+      lastDay = day;
+    }
+    out.push(entry);
+  }
+  return out;
 }
 
 export function parseMeta(raw: string | null): MessageMeta | null {
@@ -50,10 +65,12 @@ export function ActionPanel({
   actions,
   disabled,
   onAct,
+  onCancel,
 }: {
   actions: NpcAction[];
   disabled: boolean;
   onAct: (action: NpcAction) => void;
+  onCancel?: (action: NpcAction) => void;
 }) {
   if (actions.length === 0) return null;
   return (
@@ -66,17 +83,36 @@ export function ActionPanel({
         if (p.actor === "both" && p.location_name) notes.push(p.location_name);
         if (p.condition) notes.push(String(p.condition));
         if (p.requires_trust) notes.push(`Needs trust ${p.requires_trust}+`);
+        const duration = Number(p.duration_minutes ?? 0);
+        if (duration > 0) notes.push(`≈${duration} min`);
+        const npcSuggested = (action.initiator ?? "npc") === "npc";
         return (
-          <button
-            key={action.id}
-            type="button"
-            className="action-btn"
-            disabled={disabled}
-            onClick={() => onAct(action)}
-          >
-            <span className="action-label">{action.label}</span>
-            {notes.length > 0 ? <span className="action-meta">{notes.join(" · ")}</span> : null}
-          </button>
+          <div key={action.id} className="action-btn-wrap" style={{ position: "relative" }}>
+            {npcSuggested && onCancel ? (
+              <button
+                type="button"
+                className="action-cancel"
+                aria-label="Decline this suggestion"
+                disabled={disabled}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancel(action);
+                }}
+                style={{ position: "absolute", top: 2, right: 2, zIndex: 2, background: "transparent", border: "none", cursor: "pointer", fontSize: 12, lineHeight: 1, padding: 2 }}
+              >
+                ×
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="action-btn"
+              disabled={disabled}
+              onClick={() => onAct(action)}
+            >
+              <span className="action-label">{action.label}</span>
+              {notes.length > 0 ? <span className="action-meta">{notes.join(" · ")}</span> : null}
+            </button>
+          </div>
         );
       })}
     </div>
@@ -115,11 +151,13 @@ export function ThreadArchive({
   channel,
   open,
   onClose,
+  nowIso,
 }: {
   npcId: string | undefined;
   channel: "phone" | "face_to_face";
   open: boolean;
   onClose: () => void;
+  nowIso?: string;
 }) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -157,12 +195,23 @@ export function ThreadArchive({
         <span className="small muted">No older messages.</span>
       ) : (
         <div className="thread-archive-list col">
-          {messages.map((m) => (
-            <div key={m.id} className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
-              {m.body}
-              <span className="wa-time">{clock(m.created_at)}</span>
-            </div>
-          ))}
+          {messages.map((m, i) => {
+            const prev = messages[i - 1];
+            const newDay = Boolean(nowIso) && (!prev || dayKey(prev.created_at) !== dayKey(m.created_at));
+            return (
+              <Fragment key={m.id}>
+                {newDay ? (
+                  <div className="wa-day" role="separator">
+                    {chatDayLabel(m.created_at, nowIso!)}
+                  </div>
+                ) : null}
+                <div className={`bubble ${m.sender === "player" ? "player" : "npc"}`}>
+                  {m.body}
+                  <span className="wa-time">{clock(m.created_at)}</span>
+                </div>
+              </Fragment>
+            );
+          })}
         </div>
       )}
     </div>

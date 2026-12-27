@@ -106,6 +106,11 @@ import {
 } from "./lifecycle.ts";
 
 const ALL_NPCS = [...NPCS, ...EXTRA_NPCS];
+// Social regulars at the mall and parks. Existing saves get their contact rows once.
+const SOCIAL_NPC_IDS = ["npc-chinelo-galleria", "npc-bimpe-galleria", "npc-ify-park", "npc-tosin-park"];
+// Close friends every player has: the womanizer, the footballer always on his
+// phone, and two women who give grounded advice.
+const FRIEND_NPC_IDS = ["npc-friend-dapo", "npc-friend-nnamdi", "npc-friend-yetunde", "npc-friend-amara"];
 
 const ARCHIVE_COLUMNS =
   "id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at, answered_at, archived_at";
@@ -377,7 +382,8 @@ export function askForNumber(playerId: string, npcId: unknown) {
 
   const mine = playerRank(playerId);
   const theirs = npcRank(npc.role);
-  if (theirs >= 9 || theirs > mine) {
+  // The social regulars at the mall and parks give their number easily.
+  if (!SOCIAL_NPC_IDS.includes(String(npc.id)) && (theirs >= 9 || theirs > mine)) {
     const line = "I keep this line for people I answer to. Ask me again when your role carries more weight.";
     run(
       `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel) VALUES (?, ?, ?, 'npc', ?, ?, 'face_to_face')`,
@@ -581,6 +587,8 @@ const ROUTINE_KINDS = new Set([
   "religious",
   "sports",
   "civic",
+  "social",
+  "away",
 ]);
 
 /** The real NPC id. Relationship rows keep it in npc_id. */
@@ -695,6 +703,24 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     if (hour >= 13 && hour < 17) return { location: baseWork, activity: "working" };
     if (hour >= 8 && hour < 9) return { location: HOME_LOCATION, activity: "getting ready" };
     return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Social regulars: out at the mall or park in the afternoon and evening.
+  if (kind === "social") {
+    if (weekend || holiday) {
+      if (hour >= 11 && hour < 20) return { location: baseWork, activity: "out shopping or strolling" };
+      return { location: HOME_LOCATION, activity: hour >= 22 ? "asleep" : "at home" };
+    }
+    if (hour >= 10 && hour < 12) return { location: HOME_LOCATION, activity: "at home" };
+    if (hour >= 12 && hour < 17) return { location: baseWork, activity: hour === 13 ? "coffee and people-watching" : "browsing and shopping" };
+    if (hour >= 17 && hour < 20) return { location: baseWork, activity: "evening stroll" };
+    return { location: HOME_LOCATION, activity: hour >= 22 ? "asleep" : "at home" };
+  }
+
+  // Away with work or travel: barely in town, mostly online on the phone.
+  if (kind === "away") {
+    if (hour >= 22 || hour < 6) return { location: HOME_LOCATION, activity: "asleep" };
+    return { location: baseWork, activity: "away with the team, on his phone" };
   }
 
   // Home-bound (unemployed / retired): errands, social, rest.
@@ -1629,26 +1655,6 @@ function playerOwnedCompany(playerId: string): Row | undefined {
   );
 }
 
-export function conveneBoardMeeting(playerId: string): { message: string; state: ReturnType<typeof getState> } {
-  const owned = playerOwnedCompany(playerId);
-  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const now = String(save.now);
-  const start = addHours(now, 2);
-  const eventId = recordEvent(playerId, "board.meeting", { companyId: owned.id }, "player_action");
-  run(
-    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, status)
-     VALUES (?, ?, 'meeting', ?, ?, ?, 'scheduled')`,
-    randomUUID(),
-    playerId,
-    `Board meeting - ${owned.name}`,
-    "Agenda: capital budget, dividends, audit and resolutions.",
-    start,
-  );
-  notify(playerId, "mail", `Board meeting scheduled - ${owned.name}`, "The board convenes in two hours. Review the agenda in BoardPortal.", eventId);
-  return { message: "Board meeting scheduled.", state: getState(playerId) };
-}
-
 const DEALS: Record<string, { name: string; cost: number; payout: number; days: number; detail: string }> = {
   "delivery-contract": { name: "Local delivery contract", cost: 120000, payout: 210000, days: 3, detail: "Small, fast, low margin." },
   "retail-pilot": { name: "Retail supply pilot", cost: 250000, payout: 470000, days: 5, detail: "Larger volume, longer cycle." },
@@ -1680,15 +1686,6 @@ export function pursueDeal(playerId: string, dealId: unknown): { message: string
   const eventId = recordEvent(playerId, "deal.started", { dealId, projectId }, "player_action");
   notify(playerId, "mail", `Deal started - ${deal.name}`, `${deal.detail} Cost ${deal.cost}. Payout up to ${deal.payout} by ${endsAt.slice(0, 10)}.`, eventId);
   return { message: `${deal.name} is now running.`, state: getState(playerId) };
-}
-
-export function recordBoardVote(playerId: string, resolutionId: unknown, vote: unknown): { message: string; state: ReturnType<typeof getState> } {
-  if (typeof resolutionId !== "string" || typeof vote !== "string") throw new GameError("Choose a resolution and a vote.");
-  if (!["Yes", "No", "Abstain"].includes(vote)) throw new GameError("Invalid vote.");
-  const owned = playerOwnedCompany(playerId);
-  if (!owned) return { message: "Board access requires company ownership.", state: getState(playerId) };
-  const eventId = recordEvent(playerId, "board.vote", { resolutionId, vote, companyId: owned.id }, "player_action");
-  return { message: `Vote recorded: ${vote}.`, state: getState(playerId) };
 }
 
 export interface HustleTrainingNote {
@@ -2608,12 +2605,70 @@ assignHouseholds();
 disperseResidents();
 ensureBisiDistance();
 ensureListings();
+ensureSocialNpcRelationships();
+ensurePlayerFriends();
+// Every existing character lives alone with Kemi in a free Ogene Villa flat.
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
 for (const row of many("SELECT player_id FROM characters")) {
   const key = String(row.player_id);
   ensurePlayerHome(key);
   ensureMarriage(key);
 }
+/** Give existing players a relationship row for each social regular. */
+function ensureSocialNpcRelationships(): void {
+  for (const p of many("SELECT player_id FROM characters")) {
+    const playerId = String(p.player_id);
+    for (const id of SOCIAL_NPC_IDS) {
+      if (one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, id)) continue;
+      const seed = NPCS.find((n) => n.id === id);
+      if (!seed) continue;
+      run(
+        `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 'stranger', 0)`,
+        randomUUID(),
+        playerId,
+        seed.id,
+        seed.base.trust,
+        seed.base.respect,
+        seed.base.loyalty,
+        seed.base.affection,
+        seed.base.fear,
+        seed.base.rivalry,
+        seed.base.influence,
+        nowIso(),
+      );
+    }
+  }
+}
+
+/** Give existing players a close friend row for each of the player's friends. */
+function ensurePlayerFriends(): void {
+  for (const p of many("SELECT player_id FROM characters")) {
+    const playerId = String(p.player_id);
+    for (const id of FRIEND_NPC_IDS) {
+      if (one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, id)) continue;
+      const seed = NPCS.find((n) => n.id === id);
+      if (!seed) continue;
+      run(
+        `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'friend', 'close', 1)`,
+        randomUUID(),
+        playerId,
+        seed.id,
+        seed.base.trust,
+        seed.base.respect,
+        seed.base.loyalty,
+        seed.base.affection,
+        seed.base.fear,
+        seed.base.rivalry,
+        seed.base.influence,
+        "Grew up together in Lekota.",
+        nowIso(),
+      );
+    }
+  }
+}
+
 // Kemi is shared across accounts. Her shared work row stays active, and her
 // pregnancy and maternity leave are read per player from family_pregnancies.
 run("UPDATE employments SET status = 'active', leave_reason = NULL, leave_until = NULL, maternity_until = NULL WHERE person_id = 'npc-kemi' AND person_kind = 'npc' AND status = 'leave'");
@@ -2781,6 +2836,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   const personalCircle: { id: string; kind: string }[] = [
     { id: "npc-bisi", kind: "friend" },
     { id: "npc-kemi", kind: "spouse" },
+    ...FRIEND_NPC_IDS.map((id) => ({ id, kind: "friend" })),
   ];
   const personalIds = new Set(personalCircle.map((p) => p.id));
 
@@ -4449,6 +4505,7 @@ export function getState(playerId: string) {
   pruneInPersonMessages(playerId, String(save.now));
   trimThreadMessages(playerId, String(save.now));
   expireNpcState(playerId, String(save.now));
+  settleInProgressActions(playerId, String(save.now));
   // A reply that is still waiting for the person to wake up stays hidden.
   const messages = many(
     "SELECT * FROM messages WHERE player_id = ? AND (deliver_at IS NULL OR deliver_at <= ?) ORDER BY created_at ASC, rowid ASC",
@@ -4650,7 +4707,8 @@ export function getState(playerId: string) {
     messages,
     pendingReplies,
     npcActions: npcActionsFor(playerId),
-    actionReceipts: actionReceiptsFor(playerId),
+    inProgressActions: inProgressActionsFor(playerId),
+    actionReceipts: actionReceiptsFor(playerId, String(save.now)),
     workTasks,
     reviews,
     departments,
@@ -6368,6 +6426,24 @@ export function visitLocation(playerId: string, locationId: unknown) {
   }
   const character = one("SELECT location_id, energy, hunger, food FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
+  // Leaving the place ends any in-progress face-to-face action there.
+  const inProgressHere = many(
+    "SELECT * FROM npc_actions WHERE player_id = ? AND status = 'in_progress' AND channel = 'face_to_face'",
+    playerId,
+  );
+  for (const r of inProgressHere) {
+    const channel: "phone" | "face_to_face" = "face_to_face";
+    const label = String(r.label ?? "");
+    declineNpcAction(playerId, r, {
+      now: String(save.now),
+      reason: "The player left before finishing.",
+      log: "Left before finishing",
+      resultReason: "left",
+      detail: "The player left before finishing.",
+      channel,
+    });
+  }
+  void flushPendingActionReplies(playerId).catch(() => {});
   const employment = activeEmployment(playerId);
   const company = employment ? one("SELECT headquarters FROM companies WHERE id = ?", employment.company_id) : null;
   const workLocation = (company?.headquarters as string) ?? null;
@@ -6445,40 +6521,6 @@ export function visitLocation(playerId: string, locationId: unknown) {
   return { now, summary };
 }
 
-export function eatMeal(playerId: string) {
-  tickPlayerTime(playerId);
-  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
-  if (!save) throw new GameError("Save not found.", 404);
-  const character = one("SELECT energy, food FROM characters WHERE player_id = ?", playerId)!;
-  const personalAccount = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
-  const cost = Math.round(3000 * storyEffect(save.now as string).cost);
-  if (personalAccount && ledgerBalance(playerId, personalAccount.id as string) < cost) {
-    throw new GameError("You cannot afford a meal.");
-  }
-  if (personalAccount) {
-    postTransaction({
-      playerId,
-      accountId: personalAccount.id as string,
-      amount: -cost,
-      type: "food",
-      description: "Meal",
-      reference: `meal-${randomUUID().slice(0, 8)}`,
-      timestamp: save.now as string,
-    });
-  }
-  const now = addHours(save.now as string, 1);
-  run(
-    "UPDATE characters SET energy = ?, food = ? WHERE player_id = ?",
-    Math.min(100, Number(character.energy ?? 100) + 5),
-    Math.min(100, Number(character.food ?? 100) + 25),
-    playerId,
-  );
-  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", now, dayOf(now), playerId);
-  const eventId = recordEvent(playerId, "life.ate", { cost }, "player_action");
-  notify(playerId, "world", "Meal", "You ate. The food bar recovered.", eventId);
-  return { message: "You ate. Food +25, energy +5.", state: getState(playerId) };
-}
-
 // Sleep at home (free, up to 5 hours, energy up to 65) or at a hotel (a fee
 // per night, up to 8 hours, energy up to 100).
 // Where the player stands decides what they can do. Meals and sleep only work
@@ -6494,58 +6536,13 @@ function mealPlaceFor(playerId: string, locationId: string): MealPlace | null {
   return shop ? "restaurant" : null;
 }
 
-interface ShoppingLine {
-  item: string;
-  quantity: number;
-  shop: string;
-  shopId: string;
-  price: number;
-  stock: number;
-}
-
-function shoppingListFor(ingredients: { category: string; quantity: number }[], now: string): ShoppingLine[] {
-  const rows = many("SELECT * FROM businesses WHERE status = 'active'");
-  return ingredients.map((need) => {
-    let best: ShoppingLine | null = null;
-    for (const row of rows) {
-      const inventory = JSON.parse((row.inventory as string) || "[]") as any[];
-      for (const item of inventory) {
-        if (item.category !== need.category) continue;
-        if (Number(item.quantity) < need.quantity) continue;
-        const price = Math.round(Number(item.price) * storyEffect(now).cost);
-        if (!best || price < best.price) {
-          best = {
-            item: need.category,
-            quantity: need.quantity,
-            shop: String(row.name),
-            shopId: String(row.id),
-            price,
-            stock: Number(item.quantity),
-          };
-        }
-      }
-    }
-    return (
-      best ?? {
-        item: need.category,
-        quantity: need.quantity,
-        shop: "No shop has it in stock",
-        shopId: "",
-        price: 0,
-        stock: 0,
-      }
-    );
-  });
-}
-
 function menuFor(place: MealPlace, now: string) {
   const meals: MealDef[] = place === "home" ? HOME_RECIPES : place === "hotel" ? HOTEL_MEALS : RESTAURANT_MEALS;
   return meals.map((meal) => {
     if (place === "home") {
-      const shoppingList = shoppingListFor(meal.ingredients, now);
-      const cost = shoppingList.reduce((sum, line) => sum + line.price, 0);
-      const available = shoppingList.every((line) => line.shopId !== "");
-      return { id: meal.id, name: meal.name, price: cost, nutrition: meal.nutrition, hydration: meal.hydration, available, shoppingList };
+      // Cooking at home uses what is already in the kitchen. No payment and
+      // no shop stock is consumed; payment happens only where food is sold.
+      return { id: meal.id, name: meal.name, price: 0, nutrition: meal.nutrition, hydration: meal.hydration, available: true };
     }
     return {
       id: meal.id,
@@ -6554,7 +6551,6 @@ function menuFor(place: MealPlace, now: string) {
       nutrition: meal.nutrition,
       hydration: meal.hydration,
       available: true,
-      shoppingList: [] as ShoppingLine[],
     };
   });
 }
@@ -6613,18 +6609,6 @@ export function orderMeal(playerId: string, rawMealId: unknown, delivery = false
       reference: `meal-${randomUUID().slice(0, 8)}`,
       timestamp: now,
     });
-  }
-  // Home cooking takes the ingredients from the shops that hold them.
-  if (place === "home") {
-    for (const line of meal.shoppingList) {
-      const row = one("SELECT * FROM businesses WHERE id = ?", line.shopId);
-      if (!row) continue;
-      const inventory = JSON.parse((row.inventory as string) || "[]") as any[];
-      const item = inventory.find((i) => i.category === line.item);
-      if (!item) continue;
-      item.quantity = Math.max(0, Number(item.quantity) - line.quantity);
-      run("UPDATE businesses SET inventory = ? WHERE id = ?", JSON.stringify(inventory), row.id);
-    }
   }
   // Eating does not fast-forward the clock. Only sleep and work move it ahead.
   const energy = Math.min(100, Number(character.energy ?? 100) + (place === "home" ? 4 : 6));
@@ -7402,10 +7386,17 @@ export function dialogueContext(
     channelKey,
   ).reverse();
   const memories = many(
-    `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? ORDER BY importance DESC, created_at DESC LIMIT 6`,
+    `SELECT summary FROM memories WHERE player_id = ? AND npc_id = ? AND NOT (memory_type = 'suspicion' AND created_at < ?) ORDER BY importance DESC, created_at DESC LIMIT 6`,
     playerId,
     npc.id as string,
-  );
+    affairClueCutoff(now),
+  ).filter((m) => {
+    const summary = String(m.summary ?? "");
+    // Keep an in-person memory out of a phone chat, and vice versa.
+    if (channelKey === "phone" && summary.startsWith("[in person]")) return false;
+    if (channelKey === "face_to_face" && summary.startsWith("[phone]")) return false;
+    return true;
+  });
   // Kemi reads the live moment, bars and records from the prompt below.
   // Do not inject fixed late-night complaint memories: talk must match the
   // real bars and the present place.
@@ -7593,7 +7584,13 @@ export function dialogueContext(
     playerId,
     npcKey(npc),
     channelKey,
-    addMinutes(now, -6 * 60),
+    addMinutes(now, -24 * 60),
+  );
+  const inProgressRows = many(
+    "SELECT label, started_at, completes_at FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'in_progress'",
+    playerId,
+    npcKey(npc),
+    channelKey,
   );
   const empNow = activeEmployment(playerId);
   const workplaceId = empNow
@@ -7611,6 +7608,7 @@ export function dialogueContext(
       status: statusParts.join("; "),
       state: stateParts.join("; "),
       knowledge: npc.knowledge_scope as string,
+      gender: (npc.gender as string) ?? null,
       // Spouse-only rules are for Kemi alone.
       isKemi: npcKey(npc) === "npc-kemi",
     },
@@ -7671,7 +7669,16 @@ export function dialogueContext(
       const actor = params.actor === "both" ? " with you" : "";
       const cost = Number(info.cost ?? 0);
       const paid = cost > 0 ? `, paid ${fmtNaira(cost)}` : "";
-      return `${String(row.executed_at).slice(5, 16).replace("T", " ")}: ${String(row.label)}${actor}${place}${paid}`;
+      const hoursAgo = Math.max(0, (Date.parse(now) - Date.parse(String(row.executed_at))) / 3600000);
+      const age = hoursAgo < 1 ? `${Math.max(1, Math.round(hoursAgo * 60))}m ago` : `${Math.round(hoursAgo)}h ago`;
+      return `${String(row.executed_at).slice(5, 16).replace("T", " ")} (${age}): ${String(row.label)}${actor}${place}${paid}`;
+    }),
+    inProgressActions: inProgressRows.map((row) => {
+      const startedAt = String(row.started_at ?? now);
+      const completesAt = String(row.completes_at ?? now);
+      const elapsed = Math.max(0, Math.round((Date.parse(now) - Date.parse(startedAt)) / 60_000));
+      const left = Math.max(0, Math.round((Date.parse(completesAt) - Date.parse(now)) / 60_000));
+      return { label: String(row.label), startedAt, completesAt, minutesElapsed: elapsed, minutesLeft: left };
     }),
   };
 }
@@ -7734,6 +7741,68 @@ const LATE_LINES_IN_PERSON = [
  * Try every unanswered message again. The server calls this on a timer. When
  * the AI answers, the reply carries an apology for the wait now and then.
  */
+// Shared NPC reply delivery: keeps sendMessage and retryPendingReplies in sync.
+function deliverNpcReply(opts: {
+  playerId: string;
+  npcId: string;
+  npc: any;
+  relationship: Row;
+  channel: "phone" | "face_to_face";
+  now: string;
+  result: NonNullable<Awaited<ReturnType<typeof generateNpcReply>>>;
+  prefix?: string;
+  delayed?: boolean;
+  waitedMinutes?: number;
+  answeredCount?: number;
+  deliverAt?: string;
+}): { msgId: string; actionMeta: any } {
+  const { playerId, npcId, npc, relationship, channel, now, result } = opts;
+  const msgId = randomUUID();
+  const pendingAction = result.proposedAction
+    ? createProposedAction(playerId, npcId, msgId, channel, result.proposedAction, now)
+    : null;
+  const actionMeta = pendingAction
+    ? { ...result.proposedAction, id: pendingAction.id, agreementId: pendingAction.agreement_id }
+    : null;
+  const meta = JSON.stringify({
+    provider: result.provider,
+    intent: result.intent,
+    proposedAction: actionMeta,
+    uncertainty: result.uncertainty,
+    fallback: result.provider === "scripted",
+    relationshipDelta: result.relationshipDelta,
+    ...(opts.delayed
+      ? { delayed: true, answered: opts.answeredCount ?? 1, waitedMinutes: opts.waitedMinutes ?? 0 }
+      : {}),
+  });
+  run(
+    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
+    msgId,
+    playerId,
+    npcId,
+    `${opts.prefix ?? ""}${result.dialogue}`,
+    now,
+    meta,
+    channel,
+    opts.deliverAt ?? now,
+  );
+  run(
+    "UPDATE messages SET answered_at = ? WHERE player_id = ? AND npc_id = ? AND channel = ? AND sender = 'player' AND answered_at IS NULL",
+    now,
+    playerId,
+    npcId,
+    channel,
+  );
+  consumeRaisedAffairClue(playerId, npcId, result.dialogue, now);
+  applyAiRelationshipAndAgreements(playerId, npcId, relationship, result, now);
+  offerRepairRoute(playerId, npcId, npc, msgId, channel, now);
+  if (result.memoryCandidate) {
+    const taggedMemory = `${channel === "face_to_face" ? "[in person] " : "[phone] "}${result.memoryCandidate}`;
+    rememberNpc(playerId, npcId, taggedMemory, "conversation", 2, now);
+  }
+  return { msgId, actionMeta };
+}
+
 export async function retryPendingReplies(): Promise<number> {
   if (!aiEnabled) return 0;
   const rows = many("SELECT * FROM pending_replies ORDER BY created_at LIMIT 60");
@@ -7790,34 +7859,20 @@ export async function retryPendingReplies(): Promise<number> {
       const apology = unitSeed(`${npcId}-${String(first.created_at)}`) > 0.5;
       const lateLines = channel === "face_to_face" ? LATE_LINES_IN_PERSON : LATE_LINES;
       const prefix = apology ? `${lateLines[Math.floor(unitSeed(String(first.created_at) + npcId) * lateLines.length)]} ` : "";
-      const msgId = randomUUID();
-      const pendingAction = result.proposedAction
-        ? createProposedAction(playerId, npcId, msgId, channel, result.proposedAction, now)
-        : null;
-      const actionMeta = pendingAction
-        ? { ...result.proposedAction, id: pendingAction.id, agreementId: pendingAction.agreement_id }
-        : null;
-      applyAiRelationshipAndAgreements(playerId, npcId, relationship, result, now);
-      offerRepairRoute(playerId, npcId, npc, msgId, channel, now);
-      run(
-        `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
-        msgId,
+      deliverNpcReply({
         playerId,
         npcId,
-        `${prefix}${result.dialogue}`,
-        now,
-        JSON.stringify({ provider: result.provider, intent: result.intent, proposedAction: actionMeta, relationshipDelta: result.relationshipDelta, fallback: false, delayed: true, answered: group.length, waitedMinutes }),
+        npc,
+        relationship,
         channel,
         now,
-      );
-      run(
-        "UPDATE messages SET answered_at = ? WHERE player_id = ? AND npc_id = ? AND channel = ? AND sender = 'player' AND answered_at IS NULL",
-        now,
-        playerId,
-        npcId,
-        channel,
-      );
-      if (result.memoryCandidate) rememberNpc(playerId, npcId, result.memoryCandidate, "conversation", 2, now);
+        result,
+        prefix,
+        delayed: true,
+        waitedMinutes,
+        answeredCount: group.length,
+        deliverAt: now,
+      });
       for (const id of ids) run("DELETE FROM pending_replies WHERE id = ?", id);
       delivered += 1;
     } catch (error) {
@@ -7989,36 +8044,19 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   }
   const result = ai;
 
-  const msgId = randomUUID();
-  const pendingAction = result.proposedAction
-    ? createProposedAction(playerId, npcId, msgId, channelKey, result.proposedAction, now)
-    : null;
-  const actionMeta = pendingAction
-    ? { ...result.proposedAction, id: pendingAction.id, agreementId: pendingAction.agreement_id }
-    : null;
-  const meta = JSON.stringify({
-    provider: result.provider,
-    intent: result.intent,
-    proposedAction: actionMeta,
-    uncertainty: result.uncertainty,
-    fallback: result.provider === "scripted",
-    relationshipDelta: result.relationshipDelta,
-  });
-  run(
-    `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, meta, channel, deliver_at) VALUES (?, ?, ?, 'npc', ?, ?, ?, ?, ?)`,
-    msgId,
+  const { actionMeta } = deliverNpcReply({
     playerId,
     npcId,
-    result.dialogue,
+    npc,
+    relationship,
+    channel: channelKey,
     now,
-    meta,
-    channelKey,
+    result,
     deliverAt,
-  );
+  });
 
   // The model calibrates the relationship change from what was said; the server applies bounded values.
-  applyAiRelationshipAndAgreements(playerId, npcId, relationship, result, now);
-  offerRepairRoute(playerId, npcId, npc, msgId, channelKey, now);
+  // (Relationship and repair route already applied inside deliverNpcReply.)
   const summary = result.memoryCandidate ?? (relationship.summary as string) ?? "";
   if (summary && summary !== String(relationship.summary ?? "")) {
     run(
@@ -8028,8 +8066,6 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
       npcId,
     );
   }
-
-  if (result.memoryCandidate) rememberNpc(playerId, npcId, result.memoryCandidate, "conversation", 2, now);
 
   const eventId = recordEvent(
     playerId,
@@ -8087,6 +8123,13 @@ function clockText(iso: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 }
 
+// Short date as DD/MM, e.g. 01/12 for 1 December.
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
 function actionParams(raw: unknown): Record<string, unknown> {
   if (typeof raw === "string") {
     try {
@@ -8126,6 +8169,15 @@ function expireNpcState(playerId: string, now: string) {
     playerId,
     now,
   );
+  // Receipts older than two game days move to the archive. The row stays.
+  run(
+    `UPDATE npc_actions SET archived_at = ?
+     WHERE player_id = ? AND archived_at IS NULL AND status IN ('done', 'declined')
+       AND executed_at IS NOT NULL AND executed_at < ?`,
+    now,
+    playerId,
+    addMinutes(now, -ACTION_RECEIPT_LIVE_HOURS * 60),
+  );
   // A button dies with its agreement, or after a day.
   run(
     `UPDATE npc_actions SET status = 'expired'
@@ -8137,6 +8189,12 @@ function expireNpcState(playerId: string, now: string) {
     addMinutes(now, -24 * 60),
   );
   run("DELETE FROM npc_overrides WHERE player_id = ? AND until < ?", playerId, now);
+  // An affair clue is a passing nudge. Drop it after its short life.
+  run(
+    "DELETE FROM memories WHERE player_id = ? AND memory_type = 'suspicion' AND created_at < ?",
+    playerId,
+    affairClueCutoff(now),
+  );
 }
 
 function itemCategoryFor(text: string | null | undefined): string | null {
@@ -8279,8 +8337,17 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
   const rawLocation = typeof raw.location_id === "string" && LOCATIONS.some((l) => l.id === raw.location_id) ? raw.location_id : null;
   const here = LOCATIONS.some((l) => l.id === currentLocationId) ? currentLocationId : DEFAULT_HOME;
   const target = rawLocation ?? here;
-  const moving = target !== here;
-  const fareBase = moving ? transportFare(here, target, now) : 0;
+  const wantsMove = target !== here;
+  const actionText = `${type} ${label}`.replace(/_/g, " ").toLowerCase();
+  const deliveryOrder =
+    /\b(delivery|deliver|courier|dispatch)\b/.test(actionText) || /\border\b[^.]*\bfood\b|\bfood\b[^.]*\border\b/.test(actionText);
+  // A walk, a home-cooked meal or another local activity never pays a fare.
+  const noFareAction =
+    /\b(walk|walking|stroll|strolling|jog|jogging|hike|hiking|sit|rest|relax|browse)\b/.test(actionText) ||
+    /\b(cook|cooking|home cooked|home-cooked|home made|home-made|home meal|home food)\b/.test(actionText);
+  // A delivery order stays where the player is. The fee covers the drop.
+  const moving = wantsMove && !deliveryOrder;
+  const fareBase = (moving && !noFareAction) || deliveryOrder ? transportFare(here, target, now) : 0;
   const fare = ownsPropertyKind(playerId, "car") ? Math.round(fareBase / 2) : fareBase;
   const travelMinutes = moving ? visitMinutes(here, target) : 0;
   // A continuation ("continue eating together") does not charge for the same
@@ -8364,9 +8431,10 @@ function createProposedAction(
   }
   const actionId = randomUUID();
   const agreementId = randomUUID();
+  const initiator = raw.initiator === "player" ? "player" : "npc";
   run(
-    `INSERT INTO npc_actions (id, player_id, npc_id, message_id, channel, kind, label, params, status, agreement_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?)`,
+    `INSERT INTO npc_actions (id, player_id, npc_id, message_id, channel, kind, label, params, status, agreement_id, created_at, initiator)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', ?, ?, ?)`,
     actionId,
     playerId,
     npcId,
@@ -8377,6 +8445,7 @@ function createProposedAction(
     JSON.stringify(plan.params),
     agreementId,
     now,
+    initiator,
   );
   run(
     `INSERT INTO agreements (id, player_id, npc_id, action_id, title, kind, amount, status, due_at, detail, created_at, updated_at)
@@ -8532,7 +8601,40 @@ function advanceWorldClock(playerId: string, fromIso: string, minutes: number): 
  * the agreement ledger, records a receipt and tells witnesses. A second click
  * returns the same receipt and never charges again.
  */
-export function executeNpcAction(playerId: string, rawActionId: unknown) {
+export function cancelNpcAction(playerId: string, rawActionId: unknown) {
+  tickPlayerTime(playerId);
+  syncNpcSchedules();
+  if (typeof rawActionId !== "string" || rawActionId.length < 4) throw new GameError("Choose an action.");
+  const action = one("SELECT * FROM npc_actions WHERE id = ? AND player_id = ?", rawActionId, playerId);
+  if (!action) throw new GameError("Action not found.", 404);
+  if (action.status !== "proposed") throw new GameError("This action is no longer available.");
+  if (action.initiator !== "npc") throw new GameError("Only actions the other person suggested can be cancelled this way.");
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
+  if (!rawNpc) throw new GameError("Contact not found.", 404);
+  const npc = npcForPlayer(rawNpc, playerId);
+  const npcFirst = String(npc.name).split(" ")[0] || "They";
+  const playerFirst = String(character.preferred_name || character.first_name || "The player");
+  const now = String(save.now);
+  const channel: "phone" | "face_to_face" = action.channel === "face_to_face" ? "face_to_face" : "phone";
+  const npcId = String(action.npc_id);
+  const label = String(action.label);
+  run(
+    "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
+    now,
+    `${playerFirst} declined: ${label} · ${clockText(now)}`,
+    JSON.stringify({ ok: false, reason: "player_cancelled" }),
+    action.id,
+  );
+  const agreementId = action.agreement_id ? String(action.agreement_id) : null;
+  if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Player declined", now, agreementId);
+  postNpcMessage(playerId, npcId, `"Fair enough, ${playerFirst}. We will leave it."`, now, { provider: "scripted", kind: "action_cancelled", actionId: action.id }, channel, now);
+  rememberNpc(playerId, npcId, `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Player declined: ${label}.`, "action", 2, now);
+  return { ok: true as const, status: "cancelled" as const, message: `You declined: ${label}`, state: getState(playerId) };
+}
+
+export async function executeNpcAction(playerId: string, rawActionId: unknown) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
   const clockSave = one("SELECT now FROM saves WHERE player_id = ?", playerId);
@@ -8551,6 +8653,41 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
       cost: 0,
       together: null,
       locationId: String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? ""),
+      state: getState(playerId),
+    };
+  }
+  if (action.status === "in_progress") {
+    const params = actionParams(action.params);
+    const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
+    const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+    const now = String(save?.now ?? "");
+    const reason = midActionRefusalReason(playerId, action, now);
+    if (reason) {
+      const log = `${String(action.label)} stopped: ${reason}`;
+      declineNpcAction(playerId, action, { now, reason, log, channel: action.channel === "face_to_face" ? "face_to_face" : "phone" });
+      await flushPendingActionReplies(playerId);
+      return {
+        ok: false as const,
+        status: "refused" as const,
+        message: log,
+        receipt: log,
+        cost: 0,
+        moved: false,
+        together: null,
+        locationId: String(character?.location_id ?? ""),
+        state: getState(playerId),
+      };
+    }
+    return {
+      ok: true as const,
+      status: "in_progress" as const,
+      message: `In progress: ${String(action.label)}`,
+      receipt: null,
+      cost: Number(params.total_cost ?? 0),
+      moved: false,
+      together: null,
+      locationId: String(character?.location_id ?? ""),
+      completesAt: action.completes_at ? String(action.completes_at) : null,
       state: getState(playerId),
     };
   }
@@ -8599,6 +8736,14 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
   if (actor === "both" && availability.asleep) {
     return fail("unavailable", `${npcFirst} is asleep now. Try again when they are awake.`);
   }
+  if (/intimate|romance|kiss|flirt/i.test(`${String(action.kind ?? "")} ${label}`) && heavilyPregnant(playerId, npcId)) {
+    const log = `${npcFirst} refused: ${label} · ${clockText(now)}`;
+    const comment = `"Not now, ${playerFirst}. I am too far along for that."`;
+    run("UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?", now, log, JSON.stringify({ ok: false, reason: "pregnant" }), action.id);
+    if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Heavily pregnant", now, agreementId);
+    postNpcMessage(playerId, npcId, comment, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
+    return fail("refused", log, { receipt: log });
+  }
   const requiresTrust =
     params.requires_trust === null || params.requires_trust === undefined ? null : Number(params.requires_trust);
   if (requiresTrust !== null && Number.isFinite(requiresTrust) && Number(relationship.trust) < requiresTrust) {
@@ -8643,7 +8788,7 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
       npcId,
     );
     const receipt = `Apologised to ${npcFirst} and asked to rebuild trust · ${clockText(now)}`;
-    rememberNpc(playerId, npcId, `On ${now.slice(0, 10)} the player apologised and asked to rebuild trust. I gave them another chance.`, "action", 4, now);
+    rememberNpc(playerId, npcId, `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Apology accepted; rebuild trust.`, "action", 4, now);
     postNpcMessage(
       playerId,
       npcId,
@@ -8704,7 +8849,7 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
   }
 
   // Recompute the real cost at the click, so the current place, price and transport apply.
-  const rawPlan: ProposedAction = { ...(params as ProposedAction), type: String(action.kind), label };
+  const rawPlan: ProposedAction = { ...(params as ProposedAction), type: String(action.kind), label, initiator: (action.initiator === "player" ? "player" : "npc") };
   const plan = resolveActionPlan(playerId, rawPlan, now, String(character.location_id));
   const balanceBefore = ledgerBalance(playerId, String(personal.id));
 
@@ -8728,45 +8873,389 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     );
   }
 
+  // Actions with a duration do not run at once. They stay in progress and
+  // finish when the game clock reaches their end time, so the player can talk
+  // while they run.
+  if (plan.durationMinutes > 0) {
+    const completesAt = addMinutes(now, plan.durationMinutes);
+    run(
+      "UPDATE npc_actions SET status = 'in_progress', started_at = ?, completes_at = ?, plan = ? WHERE id = ?",
+      now,
+      completesAt,
+      JSON.stringify(plan),
+      action.id,
+    );
+    return {
+      ok: true as const,
+      status: "in_progress" as const,
+      message: `Started: ${label}`,
+      receipt: null,
+      cost: plan.totalCost,
+      moved: false,
+      together: null,
+      locationId: String(character.location_id),
+      completesAt,
+      state: getState(playerId),
+    };
+  }
+
+  const result = finalizeNpcAction(playerId, action, now, plan);
+  await flushPendingActionReplies(playerId);
+  result.state = getState(playerId);
+  return result;
+}
+
+
+// A stray clue Kemi may notice after the player was with another woman. Only
+// some affairs leak, never all, and never two clues close together. Each clue
+// is a one-time nudge: it fades after Kemi raises it or after two game days.
+const AFFAIR_CLUE_TTL_HOURS = 48;
+const AFFAIR_CLUES: { text: string; pattern: RegExp }[] = [
+  { text: "I smell perfume", pattern: /\bperfume|\b(cologne|scent)\b/i },
+  { text: "I saw women's things in your car", pattern: /\bwomen'?s?\b|\bwoman'?s\b|\blady'?s\b/i },
+  { text: "There is lipstick on your collar", pattern: /\blipstick\b|\bcollar\b/i },
+  { text: "A woman's scarf was in your bag", pattern: /\bscarf\b/i },
+  { text: "A woman's earring fell out of your jacket", pattern: /\bearring\b/i },
+  { text: "Your phone kept lighting up with a woman's name", pattern: /\bphone\b.{0,40}\b(name|woman|women|light)\b|\bwoman'?s name\b/i },
+];
+
+function affairClueCutoff(now: string): string {
+  return new Date(Date.parse(now) - AFFAIR_CLUE_TTL_HOURS * 3600_000).toISOString();
+}
+
+function maybeLeakAffairToKemi(playerId: string, npcId: string, npc: Row, label: string, now: string) {
+  if (npcId === "npc-kemi") return;
+  if (String(npc.gender ?? "") !== "female") return;
+  const romantic = /\b(intimate|intimacy|romance|romantic|kiss|kisses|kissing|flirt|flirting|cuddle|cuddling|massage|date|dinner date|affair|night together|bed)\b/i.test(label);
+  if (!romantic) return;
+  if (Math.random() > 0.35) return;
+  const recent = one(
+    "SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion' AND created_at >= ? LIMIT 1",
+    playerId,
+    addDays(now, -3),
+  );
+  if (recent) return;
+  const clue = AFFAIR_CLUES[Math.floor(Math.random() * AFFAIR_CLUES.length)];
+  rememberNpc(
+    playerId,
+    "npc-kemi",
+    `Clue you noticed on ${shortDate(now)}: ${clue.text}. Mention it once in your own words and ask about it.`,
+    "suspicion",
+    7,
+    now,
+  );
+}
+
+/** Remove the one-time clue once Kemi has raised it in a reply. */
+function consumeRaisedAffairClue(playerId: string, npcId: string, dialogue: string, now: string): void {
+  if (npcId !== "npc-kemi") return;
+  const rows = many(
+    "SELECT id, summary, created_at FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'",
+    playerId,
+  );
+  for (const row of rows) {
+    const summary = String(row.summary ?? "");
+    if (String(row.created_at ?? "") < affairClueCutoff(now)) {
+      run("DELETE FROM memories WHERE id = ?", row.id);
+      continue;
+    }
+    const clue = AFFAIR_CLUES.find((c) => summary.includes(c.text));
+    if (clue && clue.pattern.test(dialogue)) run("DELETE FROM memories WHERE id = ?", row.id);
+  }
+}
+
+/** Check whether an in-progress action must be refused because conditions changed. */
+function heavilyPregnant(playerId: string, npcId: string): boolean {
+  if (npcId === "npc-kemi") {
+    const row = one(
+      "SELECT stage FROM family_pregnancies WHERE player_id = ? AND mother_id = 'npc-kemi' AND stage IN ('third','labour','delivery') ORDER BY number DESC LIMIT 1",
+      playerId,
+    );
+    return Boolean(row);
+  }
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const now = save ? String(save.now) : nowIso();
+  const row = one(
+    "SELECT due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' AND due_at <= ? AND due_at >= ? LIMIT 1",
+    npcId,
+    addDays(now, 84),
+    now,
+  );
+  return Boolean(row);
+}
+
+function midActionRefusalReason(playerId: string, action: any, now: string): string | null {
+  const params = actionParams(action.params);
+  const actor: "player" | "both" = params.actor === "both" ? "both" : "player";
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
+  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
+  if (!rawNpc || !relationship || !character) return "They are no longer here.";
+  const npc = npcForPlayer(rawNpc, playerId);
+  const npcFirst = String(npc.name).split(" ")[0] || "They";
+  if (npc.death_date) return `${npcFirst} is no longer here.`;
+  const requiresTrust =
+    params.requires_trust === null || params.requires_trust === undefined ? null : Number(params.requires_trust);
+  if (requiresTrust !== null && Number.isFinite(requiresTrust) && Number(relationship.trust) < requiresTrust) {
+    return `${npcFirst} no longer trusts you enough for this.`;
+  }
+  if (/intimate|romance|kiss|flirt/i.test(`${String(action.kind ?? "")} ${String(action.label ?? "")}`) && heavilyPregnant(playerId, String(action.npc_id))) {
+    return `${npcFirst} is too far along for that right now.`;
+  }
+  if (actor === "both" && relationshipAllTimeLow({ trust: Number(relationship.trust), respect: Number(relationship.respect), loyalty: Number(relationship.loyalty) })) {
+    return `${npcFirst} wants nothing to do with you now.`;
+  }
+  if (actor === "both") {
+    const availability = npcAvailability(npc, now);
+    if (availability.asleep) return `${npcFirst} is asleep now.`;
+    const channel: "phone" | "face_to_face" = action.channel === "face_to_face" ? "face_to_face" : "phone";
+    if (channel === "face_to_face" && npcLocationAt(npc, now) !== String(character.location_id)) {
+      return `${npcFirst} is no longer with you.`;
+    }
+  }
+  const plan = action.plan ? (typeof action.plan === "string" ? JSON.parse(action.plan) : action.plan) : null;
+  const cost = Number(plan?.totalCost ?? params.total_cost ?? 0);
+  if (cost > 0) {
+    const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+    if (personal) {
+      const bal = ledgerBalance(playerId, String(personal.id));
+      if (bal < cost) return `${npcFirst} stops: you are short of funds.`;
+    }
+  }
+  return null;
+}
+
+/** Mark an in-progress NPC action as declined and queue a refused reply. Shared by execute, complete, finalize and visitLocation so the refusal bookkeeping stays in sync. */
+function declineNpcAction(playerId: string, action: any, opts: {
+  now: string;
+  reason: string;
+  log: string;
+  resultReason?: string;
+  detail?: string | null;
+  channel?: "phone" | "face_to_face";
+  rememberText?: string | null;
+}) {
+  const channel = opts.channel ?? (action.channel === "face_to_face" ? "face_to_face" : "phone");
+  const resultReason = opts.resultReason ?? "refused_mid_action";
+  const detail = opts.detail ?? opts.reason;
+  run(
+    "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
+    opts.now,
+    opts.log,
+    JSON.stringify({ ok: false, reason: resultReason, detail }),
+    action.id,
+  );
+  const agreementId = action.agreement_id ? String(action.agreement_id) : null;
+  if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", opts.reason, opts.now, agreementId);
+  if (opts.rememberText) rememberNpc(playerId, String(action.npc_id), opts.rememberText, "action", 3, opts.now);
+  queueActionReply(playerId, String(action.npc_id), String(action.id), channel, "refused", String(action.label), null, detail);
+}
+
+/** Queue an NPC reply that reacts to a finished or refused action. */
+function queueActionReply(
+  playerId: string,
+  npcId: string,
+  actionId: string,
+  channel: "phone" | "face_to_face",
+  kind: "done" | "refused",
+  label: string,
+  receipt: string | null,
+  detail: string | null,
+) {
+  const existing = one(
+    "SELECT id FROM pending_action_replies WHERE action_id = ? AND done_at IS NULL",
+    actionId,
+  );
+  if (existing) return;
+  run(
+    `INSERT INTO pending_action_replies (id, player_id, npc_id, action_id, channel, kind, label, receipt, detail, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    randomUUID(),
+    playerId,
+    npcId,
+    actionId,
+    channel,
+    kind,
+    label,
+    receipt,
+    detail,
+    nowIso(),
+  );
+}
+
+/** Deliver queued action replies. Returns the number delivered. */
+export async function flushPendingActionReplies(playerId?: string): Promise<number> {
+  const rows = playerId
+    ? many("SELECT * FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL ORDER BY created_at", playerId)
+    : many("SELECT * FROM pending_action_replies WHERE done_at IS NULL ORDER BY created_at LIMIT 20");
+  let delivered = 0;
+  for (const row of rows) {
+    // Claim the row so a concurrent flush cannot process it twice.
+    const claimNow = nowIso();
+    const claimResult = run(
+      "UPDATE pending_action_replies SET claimed_at = ? WHERE id = ? AND done_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)",
+      claimNow,
+      row.id,
+      new Date(Date.now() - 2 * 60_000).toISOString(),
+    );
+    if (!claimResult || (claimResult as any).changes === 0) continue;
+    const pid = String(row.player_id);
+    const npcId = String(row.npc_id);
+    const actionId = row.action_id ? String(row.action_id) : null;
+    const channel: "phone" | "face_to_face" = row.channel === "face_to_face" ? "face_to_face" : "phone";
+    const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+    const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", pid, npcId);
+    const character = one("SELECT * FROM characters WHERE player_id = ?", pid);
+    const save = one("SELECT now FROM saves WHERE player_id = ?", pid);
+    if (!rawNpc || !relationship || !character || !save) {
+      run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", nowIso(), row.id);
+      continue;
+    }
+    const npc = npcForPlayer(rawNpc, pid);
+    const employment = one(
+      `SELECT e.role, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+       WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+       ORDER BY e.start_date DESC LIMIT 1`,
+      pid,
+    );
+    const now = String(save.now);
+    const context = dialogueContext(pid, npc, relationship, character, employment, channel, now);
+    const kind = row.kind === "refused" ? "refused" : "done";
+    context.justFinishedAction = {
+      label: String(row.label ?? ""),
+      receipt: row.receipt ? String(row.receipt) : null,
+      kind,
+      reason: row.detail ? String(row.detail) : null,
+    };
+    const npcFirst = String(npc.name).split(" ")[0] || "They";
+    if (!aiEnabled) {
+      const line =
+        kind === "refused"
+          ? `${npcFirst}: Let us leave it there. ${String(row.detail ?? "")}`.trim()
+          : `${npcFirst}: ${String(row.label)} is done. ${String(row.receipt ?? "")}`.trim();
+      postNpcMessage(pid, npcId, line, now, { provider: "scripted", kind: kind === "refused" ? "action_refused" : "action_done", actionId: actionId ?? undefined }, channel, now);
+      run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
+      delivered += 1;
+      continue;
+    }
+    if (!takeAiBudget(pid)) {
+      run("UPDATE pending_action_replies SET claimed_at = NULL WHERE id = ?", row.id);
+      continue;
+    }
+    const body =
+      kind === "refused"
+        ? `We had to stop: ${String(row.label ?? "")}. ${String(row.detail ?? "")}. React to that now.`
+        : `We just finished: ${String(row.label ?? "")}. ${String(row.receipt ?? "")}. React to how it went in your own words.`;
+    let result = null;
+    try {
+      result = await generateNpcReply(context, body);
+    } catch (error) {
+      console.error("Action reply failed:", error instanceof Error ? error.message : error);
+      result = null;
+    }
+    if (!result) {
+      run("UPDATE pending_action_replies SET claimed_at = NULL WHERE id = ?", row.id);
+      continue;
+    }
+    deliverNpcReply({ playerId: pid, npcId, npc, relationship, channel, now, result, deliverAt: now });
+    run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
+    delivered += 1;
+  }
+  return delivered;
+}
+
+/** Finish an action that is in progress. Uses the scheduled end time. */
+export function finalizeNpcAction(playerId: string, action: any, completionTime: string, plan: any) {
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
+  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
+  if (!save || !character || !personal || !rawNpc || !relationship) throw new GameError("Action not found.", 404);
+  const npc = npcForPlayer(rawNpc, playerId);
+  const now = completionTime;
+  const npcId = String(action.npc_id);
+  const channel: "phone" | "face_to_face" = action.channel === "face_to_face" ? "face_to_face" : "phone";
+  const npcFirst = String(npc.name).split(" ")[0] || "They";
+  const playerFirst = String(character.preferred_name || character.first_name || "The player");
+  const params = actionParams(action.params);
+  const actor: "player" | "both" = params.actor === "both" ? "both" : "player";
+  const label = String(action.label);
+  const condition = params.condition ? String(params.condition) : null;
+  const agreementId = action.agreement_id ? String(action.agreement_id) : null;
+  let spoke = false;
+
+  const wasInProgress = Boolean(action.completes_at || action.started_at);
+
+  // Mid-action refusal: conditions may have changed while it ran.
+  if (wasInProgress) {
+    const refusalReason = midActionRefusalReason(playerId, action, String(save.now ?? completionTime));
+    if (refusalReason) {
+      const log = `${npcFirst} stopped: ${label} · ${clockText(completionTime)}`;
+      declineNpcAction(playerId, action, {
+        now: completionTime,
+        reason: refusalReason,
+        log,
+        rememberText: `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(completionTime)} Stopped: ${label}. ${refusalReason}`,
+      });
+      void flushPendingActionReplies(playerId).catch(() => {});
+      const state = getState(playerId);
+      const relNow = state.relationships.find((r: any) => r.npc_id === npcId);
+      return {
+        ok: false as const,
+        status: "refused" as const,
+        message: log,
+        receipt: log,
+        cost: 0,
+        moved: false,
+        locationId: String(character.location_id),
+        together: Boolean(relNow && relNow.current_location === state.character.location_id),
+        state,
+      };
+    }
+  }
+
+  // Use the stored plan's values, but do not advance the clock again.
+  const finalPlan = { ...plan, durationMinutes: 0 };
+
   const fromLocation = String(character.location_id);
   let clock = now;
-  if (plan.moving) {
-    // Use the normal world move, so fares, opening hours and work fines still apply.
+  if (finalPlan.moving) {
     try {
-      visitLocation(playerId, plan.locationId);
+      visitLocation(playerId, finalPlan.locationId);
     } catch (error) {
-      if (error instanceof GameError) return fail("unavailable", error.message);
+      if (error instanceof GameError) throw error;
       throw error;
     }
     clock = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? clock);
   }
-  if (plan.purchaseCost > 0) {
+  if (finalPlan.purchaseCost > 0) {
     postTransaction({
       playerId,
       accountId: String(personal.id),
-      amount: -plan.purchaseCost,
+      amount: -finalPlan.purchaseCost,
       type: "npc_action",
       description: `${label} - ${npc.name}`,
       reference: `act-${String(action.id).slice(0, 8)}-buy`,
       idempotencyKey: `npc-action-${String(action.id)}-buy`,
       timestamp: clock,
     });
-  } else if (plan.transferAmount > 0) {
+  } else if (finalPlan.transferAmount > 0) {
     postTransaction({
       playerId,
       accountId: String(personal.id),
-      amount: -plan.transferAmount,
+      amount: -finalPlan.transferAmount,
       type: /gift/i.test(String(action.kind)) ? "gift" : "transfer_out",
       description: `${label} - ${npc.name}`,
       reference: `act-${String(action.id).slice(0, 8)}-pay`,
       idempotencyKey: `npc-action-${String(action.id)}-pay`,
       timestamp: clock,
     });
-    if (npcId === "npc-kemi") run("UPDATE kemi_accounts SET balance = balance + ? WHERE player_id = ?", plan.transferAmount, playerId);
+    if (npcId === "npc-kemi") run("UPDATE kemi_accounts SET balance = balance + ? WHERE player_id = ?", finalPlan.transferAmount, playerId);
     rememberNpc(
       playerId,
       npcId,
-      `On ${clock.slice(0, 10)} the player sent me ${fmtNaira(plan.transferAmount)}. Purpose: ${label}.`,
+      `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(clock)} Sent ${fmtNaira(finalPlan.transferAmount)}. Purpose: ${label}.`,
       "money",
       4,
       clock,
@@ -8774,16 +9263,33 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     postNpcMessage(
       playerId,
       npcId,
-      `I got the ${fmtNaira(plan.transferAmount)}. Thank you.`,
+      `I got the ${fmtNaira(finalPlan.transferAmount)}. Thank you.`,
       clock,
       { provider: "scripted", kind: "action_paid", actionId: action.id },
       channel,
       clock,
     );
+    spoke = true;
   }
-  if (plan.durationMinutes > 0) clock = advanceWorldClock(playerId, clock, plan.durationMinutes);
+  if (finalPlan.purchaseCost > 0 && (finalPlan.params?.item_category === "food" || /eat|meal|dinner|lunch|breakfast/i.test(`${finalPlan.type} ${finalPlan.label}`))) {
+    const ch = one("SELECT energy, food FROM characters WHERE player_id = ?", playerId);
+    run(
+      "UPDATE characters SET energy = ?, food = ? WHERE player_id = ?",
+      Math.min(100, Number(ch?.energy ?? 100) + 8),
+      Math.min(100, Number(ch?.food ?? 100) + 25),
+      playerId,
+    );
+  }
+  if (/intimate|romance|kiss|flirt/i.test(`${finalPlan.type} ${finalPlan.label}`)) {
+    const ch = one("SELECT energy FROM characters WHERE player_id = ?", playerId);
+    run(
+      "UPDATE characters SET energy = ? WHERE player_id = ?",
+      Math.max(0, Number(ch?.energy ?? 100) - 25),
+      playerId,
+    );
+  }
 
-  const destLocation = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? plan.locationId);
+  const destLocation = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? finalPlan.locationId);
   if (actor === "both") {
     run(
       `INSERT INTO npc_overrides (player_id, npc_id, location_id, activity, until, created_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -8798,25 +9304,27 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
   }
 
   const parts: string[] = [];
-  if (plan.purchaseCost > 0) {
-    const itemName = plan.item ?? "item";
+  if (finalPlan.purchaseCost > 0) {
+    const itemName = finalPlan.item ?? "item";
     const itemText =
-      actor === "both" && plan.quantity === 1
+      actor === "both" && finalPlan.quantity === 1
         ? `two ${itemName.endsWith("s") ? itemName : `${itemName}s`}`
-        : `${plan.quantity > 1 ? `${plan.quantity} × ` : ""}${itemName}${actor === "both" ? " for two" : ""}`;
-    parts.push(`Paid ${fmtNaira(plan.purchaseCost)} for ${itemText}${actor === "both" ? ` with ${npcFirst}` : ""}`);
+        : `${finalPlan.quantity > 1 ? `${finalPlan.quantity} × ` : ""}${itemName}${actor === "both" ? " for two" : ""}`;
+    parts.push(`Paid ${fmtNaira(finalPlan.purchaseCost)} for ${itemText}${actor === "both" ? ` with ${npcFirst}` : ""}`);
   }
-  if (plan.transferAmount > 0) {
-    parts.push(`${/gift/i.test(String(action.kind)) ? "Gave" : "Paid"} ${fmtNaira(plan.transferAmount)} to ${npcFirst}: ${label.toLowerCase()}`);
+  if (finalPlan.transferAmount > 0) {
+    parts.push(`${/gift/i.test(String(action.kind)) ? "Gave" : "Paid"} ${fmtNaira(finalPlan.transferAmount)} to ${npcFirst}: ${label.toLowerCase()}`);
   }
-  if (plan.moving) {
-    parts.push(`${actor === "both" ? "Went" : "Moved"} to ${locationName(destLocation)}${actor === "both" ? ` with ${npcFirst}` : ""}${plan.fare > 0 ? ` · fare ${fmtNaira(plan.fare)}` : ""}`);
+  if (finalPlan.moving) {
+    parts.push(`${actor === "both" ? "Went" : "Moved"} to ${locationName(destLocation)}${actor === "both" ? ` with ${npcFirst}` : ""}${finalPlan.fare > 0 ? ` · fare ${fmtNaira(finalPlan.fare)}` : ""}`);
+  } else if (finalPlan.fare > 0) {
+    parts.push(`Delivery fee ${fmtNaira(finalPlan.fare)}`);
   }
   if (parts.length === 0) parts.push(`${label}${actor === "both" ? ` with ${npcFirst}` : ""}`);
   const receipt = `${parts.join("; ")} · ${clockText(clock)}`;
 
-  // The NPC remembers the kept agreement, and so does every NPC who was there.
-  rememberNpc(playerId, npcId, `Kept agreement: ${receipt}`, "action", 4, clock);
+  rememberNpc(playerId, npcId, `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(clock)} Kept agreement.`, "action", 4, clock);
+  maybeLeakAffairToKemi(playerId, npcId, rawNpc, label, clock);
   let witnessCount = 0;
   const witnessRows = many("SELECT * FROM npcs WHERE death_date IS NULL AND COALESCE(extra, 0) = 0 AND id != ?", npcId);
   for (const row of witnessRows) {
@@ -8825,7 +9333,7 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     const wid = npcKey(witness);
     if (!one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, wid)) continue;
     if (npcLocationAt(witness, clock) !== destLocation) continue;
-    rememberNpc(playerId, wid, `Saw it myself on ${clock.slice(0, 10)}: ${playerFirst} and ${npcFirst} - ${receipt}`, "witness", 3, clock);
+    rememberNpc(playerId, wid, `[in person] ${shortDate(clock)} Witnessed: ${receipt}`, "witness", 3, clock);
     witnessCount += 1;
   }
 
@@ -8854,11 +9362,11 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     receipt,
     JSON.stringify({
       ok: true,
-      cost: plan.totalCost,
-      fare: plan.fare,
-      purchaseCost: plan.purchaseCost,
-      transferAmount: plan.transferAmount,
-      moved: plan.moving,
+      cost: finalPlan.totalCost,
+      fare: finalPlan.fare,
+      purchaseCost: finalPlan.purchaseCost,
+      transferAmount: finalPlan.transferAmount,
+      moved: finalPlan.moving,
       from: fromLocation,
       locationId: destLocation,
       minutes: Math.max(0, Math.round((Date.parse(clock) - Date.parse(now)) / 60_000)),
@@ -8870,16 +9378,21 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
   const eventId = recordEvent(
     playerId,
     "npc.action",
-    { actionId: action.id, npcId, kind: action.kind, label, cost: plan.totalCost, receipt, locationId: destLocation, witnesses: witnessCount },
+    { actionId: action.id, npcId, kind: action.kind, label, cost: finalPlan.totalCost, receipt, locationId: destLocation, witnesses: witnessCount },
     "player_action",
   );
   run(
     "INSERT INTO audit_log (id, player_id, action, detail, created_at) VALUES (?, ?, 'npc.action', ?, ?)",
     randomUUID(),
     playerId,
-    JSON.stringify({ actionId: action.id, npcId, label, cost: plan.totalCost, receipt, eventId, agreementId, witnesses: witnessCount }),
+    JSON.stringify({ actionId: action.id, npcId, label, cost: finalPlan.totalCost, receipt, eventId, agreementId, witnesses: witnessCount }),
     nowIso(),
   );
+
+  if (!spoke) {
+    queueActionReply(playerId, npcId, String(action.id), channel, "done", label, receipt, null);
+    void flushPendingActionReplies(playerId).catch(() => {});
+  }
 
   const state = getState(playerId);
   const relNow = state.relationships.find((r: any) => r.npc_id === npcId);
@@ -8888,13 +9401,109 @@ export function executeNpcAction(playerId: string, rawActionId: unknown) {
     status: "done" as const,
     message: receipt,
     receipt,
-    cost: plan.totalCost,
+    cost: finalPlan.totalCost,
     balance: ledgerBalance(playerId, String(personal.id)),
-    moved: plan.moving,
+    moved: finalPlan.moving,
     locationId: destLocation,
     together: Boolean(relNow && relNow.current_location === state.character.location_id),
     state,
   };
+}
+
+export async function completeNpcAction(playerId: string, rawActionId: unknown) {
+  tickPlayerTime(playerId);
+  syncNpcSchedules();
+  if (typeof rawActionId !== "string" || rawActionId.length < 4) throw new GameError("Choose an action.");
+  const action = one("SELECT * FROM npc_actions WHERE id = ? AND player_id = ?", rawActionId, playerId);
+  if (!action) throw new GameError("Action not found.", 404);
+  if (action.status === "done") {
+    return {
+      ok: true as const,
+      status: "duplicate" as const,
+      message: String(action.receipt ?? "This action is already done."),
+      receipt: String(action.receipt ?? ""),
+      duplicate: true,
+      moved: false,
+      cost: 0,
+      together: null,
+      locationId: String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? ""),
+      state: getState(playerId),
+    };
+  }
+  if (action.status !== "in_progress") throw new GameError("This action is no longer available.");
+  const storedPlan = action.plan ? (typeof action.plan === "string" ? JSON.parse(action.plan) : action.plan) : actionParams(action.params);
+  const completesAt = action.completes_at ? String(action.completes_at) : String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? "");
+  // Refuse mid-action if conditions changed.
+  const reason = midActionRefusalReason(playerId, action, String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? completesAt));
+  if (reason) {
+    const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? completesAt);
+    const log = `${String(action.label)} stopped: ${reason}`;
+    declineNpcAction(playerId, action, { now, reason, log, channel: action.channel === "face_to_face" ? "face_to_face" : "phone" });
+    await flushPendingActionReplies(playerId);
+    const state = getState(playerId);
+    const relNow = state.relationships.find((r: any) => r.npc_id === action.npc_id);
+    return {
+      ok: false as const,
+      status: "refused" as const,
+      message: log,
+      receipt: log,
+      cost: 0,
+      moved: false,
+      locationId: String(state.character.location_id),
+      together: Boolean(relNow && relNow.current_location === state.character.location_id),
+      state,
+    };
+  }
+  // Advance the clock to the scheduled end time.
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const now = String(save?.now ?? "");
+  if (Date.parse(completesAt) > Date.parse(now)) {
+    const minutes = Math.max(1, Math.round((Date.parse(completesAt) - Date.parse(now)) / 60_000));
+    advanceWorldClock(playerId, now, minutes);
+  }
+  // Mark the row done-pending by clearing in_progress; finalize uses stored plan.
+  run("UPDATE npc_actions SET status = 'proposed' WHERE id = ? AND status = 'in_progress'", action.id);
+  const result = finalizeNpcAction(playerId, action, completesAt, storedPlan);
+  await flushPendingActionReplies(playerId);
+  result.state = getState(playerId);
+  return result;
+}
+
+/** Settle any in-progress actions whose end time has passed. */
+function settleInProgressActions(playerId: string, now: string) {
+  const rows = many(
+    "SELECT * FROM npc_actions WHERE player_id = ? AND status = 'in_progress' AND completes_at IS NOT NULL AND completes_at <= ?",
+    playerId,
+    now,
+  );
+  for (const action of rows) {
+    const storedPlan = action.plan ? (typeof action.plan === "string" ? JSON.parse(action.plan) : action.plan) : actionParams(action.params);
+    const completesAt = String(action.completes_at);
+    try {
+      run("UPDATE npc_actions SET status = 'proposed' WHERE id = ? AND status = 'in_progress'", action.id);
+      finalizeNpcAction(playerId, action, completesAt, storedPlan);
+    } catch (error) {
+      console.error("Settle in-progress action failed:", error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+/** Actions currently running: started but not yet complete. */
+function inProgressActionsFor(playerId: string): Record<string, unknown>[] {
+  return many(
+    "SELECT id, npc_id, channel, kind, label, params, started_at, completes_at, created_at FROM npc_actions WHERE player_id = ? AND status = 'in_progress' ORDER BY started_at DESC LIMIT 20",
+    playerId,
+  ).map((row) => ({
+    id: String(row.id),
+    npc_id: String(row.npc_id),
+    channel: String(row.channel),
+    kind: String(row.kind),
+    label: String(row.label),
+    params: actionParams(row.params),
+    started_at: row.started_at ? String(row.started_at) : null,
+    completes_at: row.completes_at ? String(row.completes_at) : null,
+    created_at: String(row.created_at),
+  }));
 }
 
 /** Live action buttons and recent receipts for the player's chat screens. */
@@ -8913,18 +9522,36 @@ function npcActionsFor(playerId: string): Record<string, unknown>[] {
   }));
 }
 
-function actionReceiptsFor(playerId: string): Record<string, unknown>[] {
+function dayStampUtc(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** Receipts in the live chat: the last 48 game hours. Older ones are archived. */
+const ACTION_RECEIPT_LIVE_HOURS = 48;
+
+function actionReceiptsFor(playerId: string, now: string): Record<string, unknown>[] {
+  const cutoff = addMinutes(now, -ACTION_RECEIPT_LIVE_HOURS * 60);
+  const today = String(now).slice(0, 10);
   return many(
-    "SELECT id, npc_id, channel, label, receipt, executed_at FROM npc_actions WHERE player_id = ? AND status IN ('done', 'declined') AND receipt IS NOT NULL ORDER BY executed_at DESC LIMIT 30",
+    "SELECT id, npc_id, channel, label, receipt, executed_at FROM npc_actions WHERE player_id = ? AND status IN ('done', 'declined') AND receipt IS NOT NULL AND archived_at IS NULL AND executed_at >= ? ORDER BY executed_at DESC LIMIT 30",
     playerId,
-  ).map((row) => ({
-    id: String(row.id),
-    npc_id: String(row.npc_id),
-    channel: String(row.channel),
-    label: String(row.label),
-    receipt: String(row.receipt),
-    created_at: String(row.executed_at),
-  }));
+    cutoff,
+  ).map((row) => {
+    const receipt = String(row.receipt);
+    const executedAt = String(row.executed_at);
+    // A log from another game day carries that date, like an older chat line.
+    const shown = executedAt.slice(0, 10) !== today ? `${dayStampUtc(executedAt)} · ${receipt}` : receipt;
+    return {
+      id: String(row.id),
+      npc_id: String(row.npc_id),
+      channel: String(row.channel),
+      label: String(row.label),
+      receipt: shown,
+      created_at: executedAt,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -9079,20 +9706,10 @@ export function transferToPerson(playerId: string, identifier: unknown, amountRa
     channel,
     now,
   );
-  const coverageNote =
-    agreedAmount !== null && coverage !== "none"
-      ? `Agreed amount ${fmtNaira(agreedAmount)}; the money ${
-          coverage === "full"
-            ? "covers it fully"
-            : coverage === "partial"
-              ? `is ${fmtNaira(Math.max(0, Math.round(agreedAmount - rounded)))} short`
-              : `is ${fmtNaira(Math.max(0, Math.round(rounded - agreedAmount)))} more than agreed`
-        }.`
-      : "No amount was agreed in advance.";
   rememberNpc(
     playerId,
     npc.id,
-    `On ${now.slice(0, 10)} the player sent me ${fmtNaira(rounded)}. Purpose: ${purpose ?? "not stated"}. ${coverageNote}`,
+    `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Sent ${fmtNaira(rounded)}. ${purpose ? `Purpose: ${purpose}` : "No stated purpose"}.`,
     "money",
     4,
     now,
@@ -9415,10 +10032,6 @@ export function repayLoan(playerId: string, loanId: unknown, mode: unknown = "fu
       : `${loanMoney(amount)} paid. ${loanMoney(Math.max(0, loanTotal(loan) - paid))} remains.`,
     state: getState(playerId),
   };
-}
-
-export function listLoans(playerId: string) {
-  return many("SELECT * FROM loans WHERE player_id = ? ORDER BY disbursed_at DESC", playerId);
 }
 
 // ---------------------------------------------------------------------------
@@ -9863,6 +10476,24 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
         if (lastMsg && lastMsg.sender === "npc" && nowMs - Date.parse(String(lastMsg.created_at)) < 2 * 3600000) continue;
         // Never jump in while the player is waiting for an answer.
         if (lastMsg && lastMsg.sender === "player") continue;
+        // Two NPC messages in a row with no reply from the player is the limit.
+        // The person stops starting chats until the player answers.
+        const lastPlayer = one(
+          "SELECT created_at FROM messages WHERE player_id = ? AND npc_id = ? AND channel = 'phone' AND sender = 'player' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+          playerId,
+          rel.npc_id,
+        );
+        const lastReplyAt = lastPlayer ? String(lastPlayer.created_at) : null;
+        const unanswered = Number(
+          one(
+            "SELECT COUNT(*) AS n FROM messages WHERE player_id = ? AND npc_id = ? AND channel = 'phone' AND sender = 'npc' AND (? IS NULL OR created_at > ?)",
+            playerId,
+            rel.npc_id,
+            lastReplyAt,
+            lastReplyAt,
+          )?.n ?? 0,
+        );
+        if (unanswered >= 2) continue;
         // After a day without a started chat this contact always tries once.
         // Between 8 and 24 hours, only some ticks try, so it feels natural.
         if (hoursSince < 24 && Math.random() > 0.25) continue;
@@ -9890,6 +10521,7 @@ export function scheduleNpcInitiatedMessages(playerId: string, now: string): voi
           JSON.stringify({ proposedAction: actionMeta, referencedFacts: result.referencedFacts, uncertainty: result.uncertainty, safetyFlags: result.safetyFlags, fallback: false, provider: result.provider, model: result.model, latencyMs: result.latencyMs }),
           "phone",
         );
+        consumeRaisedAffairClue(playerId, String(rel.npc_id), result.dialogue, now);
         run(
           "UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ? AND npc_id = ?",
           now,

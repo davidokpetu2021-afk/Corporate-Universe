@@ -29,7 +29,7 @@ const HELP_ROWS: { action: string; keys: string[] }[] = [
 ];
 
 export default function Layout() {
-  const { state, liveNow, error, offline, clearError, markRead } = useGame();
+  const { state, liveNow, error, offline, clearError, markRead, refresh } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
   const [sheet, setSheet] = useState<"help" | "palette" | null>(null);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -215,6 +215,15 @@ export default function Layout() {
             {new Date(liveNow).toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", timeZone: "UTC" })} · {clock(liveNow)} · Day {gameDay(liveNow)}
           </span>
         </div>
+        <button
+          className="btn btn-sm btn-ghost"
+          onClick={() => void refresh()}
+          aria-label="Refresh the game"
+          title="Refresh (reload current state)"
+          style={{ paddingInline: 6 }}
+        >
+          <LineIcon name="refresh" size={19} />
+        </button>
         <button
           className="btn btn-sm btn-ghost"
           onClick={openPalette}

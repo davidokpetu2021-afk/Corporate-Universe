@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../../../state/GameContext";
-import { Banner, Card } from "../../../components/Bits";
+import { Banner, Card, CopyButton } from "../../../components/Bits";
 import { naira, shortDate } from "../../../lib/format";
 
 export function BankApp() {
@@ -73,8 +73,11 @@ export function BankApp() {
               <span className="small muted">Wallet cover to {shortDate(state.robbery.insuranceUntil ?? "")}</span>
             </span>
           ) : null}
-          <span className="small mono" style={{ color: "var(--muted-2)" }}>
-            Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
+          <span className="copy-value small" style={{ color: "var(--muted-2)" }}>
+            <span className="mono">
+              Account {a.account_number ? `${a.account_number.slice(0, 3)} ${a.account_number.slice(3, 6)} ${a.account_number.slice(6)}` : "—"}
+            </span>
+            {a.account_number ? <CopyButton value={a.account_number} label="account number" /> : null}
           </span>
         </Card>
       ))}

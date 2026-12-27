@@ -36,6 +36,30 @@ export const gameDay = (iso: string): number => {
 export const clock = (iso: string): string =>
   new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
+/** Calendar day in game time, for chat date bars. */
+export const dayKey = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+};
+
+/** WhatsApp-style date label: Today, Yesterday, or a short dated day. */
+export function chatDayLabel(iso: string, nowIso: string): string {
+  const day = dayKey(iso);
+  const today = dayKey(nowIso);
+  if (!day) return "";
+  if (day === today) return "Today";
+  const yesterday = new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+  if (day === yesterday) return "Yesterday";
+  const sameYear = day.slice(0, 4) === today.slice(0, 4);
+  return new Date(`${day}T00:00:00.000Z`).toLocaleDateString("en-GB", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+    timeZone: "UTC",
+  });
+}
+
 export const roleTitle = (role: string): string =>
   role.replace(/\b\w/g, (c) => c.toUpperCase());
 

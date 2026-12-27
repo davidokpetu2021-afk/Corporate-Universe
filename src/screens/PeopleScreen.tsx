@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { Avatar, Card, Meter, PageHead } from "../components/Bits";
+import { Avatar, Card, CopyButton, Meter, PageHead } from "../components/Bits";
 
 const METRICS = [
   { key: "trust", label: "Trust" },
@@ -83,7 +83,14 @@ export default function PeopleScreen() {
                     </div>
                     <div className="row between small">
                       <span className="muted">Account</span>
-                      <span className="mono">{p.account_number ?? "—"}</span>
+                      {p.account_number ? (
+                        <span className="copy-value">
+                          <span className="mono">{p.account_number}</span>
+                          <CopyButton value={p.account_number} label="account number" />
+                        </span>
+                      ) : (
+                        <span className="mono">—</span>
+                      )}
                     </div>
                     <div className="col" style={{ gap: 8 }}>
                       {METRICS.map((m) => (

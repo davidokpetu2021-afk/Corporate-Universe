@@ -39,6 +39,7 @@ interface GameContextValue {
   buyTicket: (fixtureId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
   executeAction: (actionId: string) => Promise<ActionOutcome | null>;
+  cancelAction: (actionId: string) => Promise<{ ok: boolean; status: string; message: string; state: GameState } | null>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
   applyToJob: (vacancyId: string) => Promise<string | null>;
@@ -500,6 +501,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       return result;
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const cancelAction = useCallback(async (actionId: string) => {
+    setBusy("action");
+    setError(null);
+    try {
+      const result = await api.cancelAction(actionId);
+      setState(result.state);
+      return result;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That action could not be cancelled.");
       return null;
     } finally {
       setBusy(null);
@@ -1170,6 +1186,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyTicket,
       sendMessage,
       executeAction,
+      cancelAction,
       askForNumber,
       addContact,
       applyToJob,
@@ -1251,6 +1268,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyTicket,
       sendMessage,
       executeAction,
+      cancelAction,
       askForNumber,
       addContact,
       applyToJob,

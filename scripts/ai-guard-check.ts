@@ -1,6 +1,6 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
-import { claimsCompletedState, tiePrompt, vitalsPrompt } from "../server/ai.ts";
+import { actionOffTopic, claimsCompletedState, tiePrompt, vitalsPrompt } from "../server/ai.ts";
 
 const mustBlock = [
   "I have transferred the money to your account.",
@@ -65,4 +65,42 @@ const lowBars = vitalsPrompt({
 } as never);
 assert.match(lowBars, /exhausted, very hungry and hydrated/, "low bars are reported");
 assert.match(kemiPrompt, /do not repeat the same complaint/i, "Kemi must not repeat one complaint");
-console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only.`);
+assert.match(kemiPrompt, /Vary the things you suggest/i, "Kemi must vary her suggestions");
+assert.match(kemiPrompt, /sore back/i, "Kemi must not repeat the back ache gimmick");
+assert.match(kemiPrompt, /clue you noticed/i, "Kemi raises a noticed clue once");
+assert.match(kemiPrompt, /let it go after you ask/i, "the clue is a passing nudge");
+const friendPrompt = tiePrompt({ tie: "friend", npc: { id: "npc-friend-dapo" } } as never);
+assert.match(friendPrompt, /close friend of the player/i, "a friend gets the close friend prompt");
+assert.match(friendPrompt, /give honest advice/i, "a friend gives honest advice");
+
+// A suggested action must match the agreed subject. A wound talk must not offer a meal.
+assert.equal(
+  actionOffTopic(
+    "Eat together eat together meals",
+    "Hold still. Let me put ointment on that wound and bandage it.",
+    "My arm hurts. Can you treat the wound?",
+  ),
+  true,
+  "an eating button after a wound talk is off topic",
+);
+assert.equal(
+  actionOffTopic("Dress the wound", "Let me clean it and add ointment.", "Please bandage my cut."),
+  false,
+  "a button for the agreed care is allowed",
+);
+assert.equal(
+  actionOffTopic("Buy drinks for both of you buy drinks drinks", "One more round?", "Another round, my treat."),
+  false,
+  "a round of drinks matches a drinks button",
+);
+assert.equal(
+  actionOffTopic("Continue eating together eat together", "Yes. Where were we? Let us keep going.", "Tell me about your day.", ["Let us eat together."]),
+  false,
+  "a continuation may draw its subject from the recent talk",
+);
+assert.equal(
+  actionOffTopic("Walk the old market at dawn unusual personal ritual", "Something unusual, then.", "Let us do something strange."),
+  false,
+  "a talk with no clear subject does not block the button",
+);
+console.log(`AI guard check passed: ${mustBlock.length} claims blocked, ${mustPass.length} clean replies allowed, spouse rules Kemi-only, action topic guard works.`);
