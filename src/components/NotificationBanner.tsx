@@ -3,8 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { useGame } from "../state/GameContext";
 import { noticePopupsEnabled } from "../lib/noticePrefs";
 import type { Notification } from "../types";
+import { CalendarReminderActions } from "./CalendarReminderActions";
 
 const BANNER_MS = 5000;
+const REMINDER_MS = 12000;
 
 /**
  * Native-phone style banner for important events.
@@ -16,6 +18,7 @@ export function NotificationBanner() {
   const { state, markRead, clearError } = useGame();
   const navigate = useNavigate();
   const [current, setCurrent] = useState<Notification | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const shown = useRef<Set<string>>(new Set());
   const openedAt = useRef<string>(new Date().toISOString());
 
@@ -55,12 +58,15 @@ export function NotificationBanner() {
     return () => window.removeEventListener("notice-prefs", onPrefs);
   }, []);
 
-  // Keep the banner for six real seconds, then remove it. The record stays.
+  // Keep the banner for a few real seconds, then remove it. The record stays.
+  // A Calendar reminder stays longer so the player can edit the slot or cancel.
+  // It never closes while the edit or cancel sheet is open.
   useEffect(() => {
-    if (!current) return;
-    const timer = setTimeout(() => setCurrent(null), BANNER_MS);
+    if (!current || sheetOpen) return;
+    const ms = current.calendar_event_id ? REMINDER_MS : BANNER_MS;
+    const timer = setTimeout(() => setCurrent(null), ms);
     return () => clearTimeout(timer);
-  }, [current]);
+  }, [current, sheetOpen]);
 
   if (!current) return null;
 
@@ -74,11 +80,19 @@ export function NotificationBanner() {
 
   return (
     <div className="notif-banner" role="status" aria-live="polite">
-      <button className="notif-banner-main" onClick={open}>
-        <span className="notif-banner-app">{current.sender || current.app}</span>
-        <span className="notif-banner-title">{current.title}</span>
-        <span className="notif-banner-body">{current.body}</span>
-      </button>
+      <div className="notif-banner-content">
+        <button className="notif-banner-main" onClick={open}>
+          <span className="notif-banner-app">{current.sender || current.app}</span>
+          <span className="notif-banner-title">{current.title}</span>
+          <span className="notif-banner-body">{current.body}</span>
+        </button>
+        <CalendarReminderActions
+          notification={current}
+          variant="banner"
+          onOpenChange={setSheetOpen}
+          onDone={() => setCurrent(null)}
+        />
+      </div>
       <button
         className="notif-banner-close"
         aria-label="Dismiss notification"

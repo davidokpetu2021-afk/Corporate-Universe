@@ -226,6 +226,12 @@ export const api = {
     request<{ ok: boolean; status: string; message: string; state: GameState }>("/api/npc-actions/cancel", { playerKey: getPlayerKey(), actionId }),
   cancelCalendarEvent: (eventId: string) =>
     request<{ message: string; state: GameState }>("/api/calendar/cancel", { playerKey: getPlayerKey(), eventId }),
+  rescheduleCalendarEvent: (eventId: string, slot: { startAt: string; minutes: number }) =>
+    request<{ message: string; state: GameState }>("/api/calendar/reschedule", {
+      playerKey: getPlayerKey(),
+      eventId,
+      slot,
+    }),
   applyToJob: (vacancyId: string) =>
     request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),
   submitInterview: (applicationId: string, answers: string[]) =>

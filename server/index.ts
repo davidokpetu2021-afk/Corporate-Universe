@@ -34,6 +34,7 @@ import {
   executeNpcAction,
   cancelNpcAction,
   cancelCalendarEvent,
+  rescheduleCalendarEvent,
   flushPendingActionReplies,
   threadArchive,
   clearChat,
@@ -717,6 +718,11 @@ app.post("/api/npc-actions/cancel", asyncRoute(async (req, res) => {
 app.post("/api/calendar/cancel", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(cancelCalendarEvent(player.id as string, req.body?.eventId));
+}));
+
+app.post("/api/calendar/reschedule", asyncRoute(async (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(rescheduleCalendarEvent(player.id as string, req.body?.eventId, req.body?.slot));
 }));
 
 app.get("/api/messages/archive", (req, res) => {

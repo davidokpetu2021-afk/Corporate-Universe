@@ -3,6 +3,7 @@ import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
 import { Card, Empty, PageHead } from "../components/Bits";
 import { appLabel, relativeTime } from "../lib/format";
+import { CalendarReminderActions } from "../components/CalendarReminderActions";
 import type { Notification } from "../types";
 
 export default function NotificationsScreen() {
@@ -130,6 +131,7 @@ export default function NotificationsScreen() {
                 </span>
               </div>
               {n.body && n.body !== n.title ? <p className="card-text">{n.body}</p> : null}
+              <CalendarReminderActions notification={n} variant="card" />
               <div className="row between small">
                 <span className="muted">{active === "life" ? "Life event" : appLabel(n.app)}</span>
                 {!n.read ? (

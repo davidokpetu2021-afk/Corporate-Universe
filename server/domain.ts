@@ -1304,8 +1304,8 @@ export function notify(
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
   const stamp = save?.now ? String(save.now) : nowIso();
   run(
-    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at)
-     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO notifications (id, player_id, app, title, body, event_id, read, created_at, sender, attachment, action, priority, banner_at, calendar_event_id)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     playerId,
     app,
@@ -1318,6 +1318,7 @@ export function notify(
     extra?.action ?? defaultNotificationAction(app),
     extra?.priority ?? "normal",
     stamp,
+    extra?.calendarEventId ?? null,
   );
   return id;
 }
@@ -9194,7 +9195,7 @@ export function serviceCalendarReminders(playerId: string, now: string): void {
         `Reminder: ${String(row.title)}`,
         `${kindText} is coming up soon: ${when}. That is within 3 game days and within 3 game hours of the start. ${String(row.detail ?? "")}`.trim(),
         null,
-        { sender: "Calendar", action: "/phone/calendar" },
+        { sender: "Calendar", action: "/phone/calendar", calendarEventId: String(row.id), priority: "high" },
       );
       addFlag(dayFlag);
       addFlag(hourFlag);
@@ -9206,7 +9207,7 @@ export function serviceCalendarReminders(playerId: string, now: string): void {
           `Reminder: ${String(row.title)}`,
           `${kindText} coming up in 3 game days or less: ${when}. ${String(row.detail ?? "")}`.trim(),
           null,
-          { sender: "Calendar", action: "/phone/calendar" },
+          { sender: "Calendar", action: "/phone/calendar", calendarEventId: String(row.id), priority: "high" },
         );
         addFlag(dayFlag);
       }
@@ -9217,12 +9218,58 @@ export function serviceCalendarReminders(playerId: string, now: string): void {
           `Reminder: ${String(row.title)}`,
           `${kindText} starts within 3 game hours: ${when}. ${String(row.detail ?? "")}`.trim(),
           null,
-          { sender: "Calendar", action: "/phone/calendar" },
+          { sender: "Calendar", action: "/phone/calendar", calendarEventId: String(row.id), priority: "high" },
         );
         addFlag(hourFlag);
       }
     }
   }
+}
+
+/** Move a booking or meeting to a new slot. Reminders start again for the new time. */
+export function rescheduleCalendarEvent(playerId: string, rawEventId: unknown, rawSlot: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof rawEventId !== "string" || rawEventId.length < 4) throw new GameError("Choose an event.");
+  const event = one("SELECT * FROM calendar_events WHERE id = ? AND player_id = ?", rawEventId, playerId);
+  if (!event) throw new GameError("Event not found.", 404);
+  if (event.status !== "scheduled") throw new GameError("This event is no longer scheduled.");
+  if (event.type !== "booking" && event.type !== "meeting") {
+    throw new GameError("Only a booking or a meeting has a slot to change.");
+  }
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso());
+  const nowMs = Date.parse(now);
+  const slot = rawSlot && typeof rawSlot === "object" ? (rawSlot as Record<string, unknown>) : {};
+  const startMs = typeof slot.startAt === "string" ? Date.parse(slot.startAt) : NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(nowMs)) throw new GameError("Choose a new time.");
+  if (startMs <= nowMs) throw new GameError("Choose a time in the future.");
+  if (startMs > nowMs + 30 * 86400000) throw new GameError("Choose a time within 30 game days.");
+  const startIso = new Date(startMs).toISOString();
+  const oldMinutes = Number(/About (\d+) min/.exec(String(event.detail ?? ""))?.[1] ?? 0) || 60;
+  const rawMin = Number(slot.minutes);
+  const minutes =
+    Number.isFinite(rawMin) && rawMin > 0 ? Math.max(15, Math.min(480, Math.round(rawMin))) : oldMinutes;
+  let detail = String(event.detail ?? "");
+  if (/About \d+ min/.test(detail)) detail = detail.replace(/About \d+ min/, `About ${minutes} min`);
+  else detail = detail.replace(/ Reminders come/, ` About ${minutes} min. Reminders come`);
+  run(
+    "UPDATE calendar_events SET start_time = ?, detail = ?, reminder_flags = '' WHERE id = ? AND status = 'scheduled'",
+    startIso,
+    detail,
+    event.id,
+  );
+  if (event.source_id) {
+    const action = one("SELECT params FROM npc_actions WHERE id = ? AND player_id = ?", event.source_id, playerId);
+    if (action) {
+      const params = actionParams(action.params);
+      params.record_start_at = startIso;
+      params.record_minutes = minutes;
+      run("UPDATE npc_actions SET params = ? WHERE id = ?", JSON.stringify(params), event.source_id);
+    }
+  }
+  return {
+    message: `Moved: ${String(event.title)} to ${startIso.slice(0, 10)} at ${clockText(startIso)}`,
+    state: getState(playerId),
+  };
 }
 
 /** Cancel a calendar event. A linked chat booking is cancelled with it. */

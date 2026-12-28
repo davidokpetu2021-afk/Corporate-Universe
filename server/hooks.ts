@@ -11,6 +11,8 @@ export interface NotificationExtra {
   action?: string;
   /** High priority notifications get a banner immediately. */
   priority?: "normal" | "high";
+  /** Calendar entry that this notification is about, so the player can act on it. */
+  calendarEventId?: string;
 }
 
 export interface GameHooks {

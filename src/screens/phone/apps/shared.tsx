@@ -69,7 +69,7 @@ function addDaysIso(dayIso: string, days: number, hm: string): string {
 }
 
 /** Time choices for a booking or meeting, in the same game-time format the Calendar shows. */
-function slotOptions(nowIso: string | undefined, current?: string | null): { value: string; label: string }[] {
+export function slotOptions(nowIso: string | undefined, current?: string | null): { value: string; label: string }[] {
   const baseMs = nowIso && Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now();
   const base = new Date(baseMs).toISOString();
   const day = base.slice(0, 10);

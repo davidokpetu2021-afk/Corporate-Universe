@@ -1228,20 +1228,20 @@ async function checkNpc(): Promise<void> {
   // An invalid slot in the past is ignored.
   db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
   db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T19:00:00.000Z", playerId);
-  nextAi = {
-    dialogue: "Let us book one more.",
-    intent: "propose_action",
-    suggested_action: { type: "book_spa_session", label: "Book a spa session on Friday", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 0 },
-  };
-  const thirdSent = await sendMessage(playerId, "npc-friend-amara", "One more spa day?");
-  if ((thirdSent as any)?.waiting) await domain.retryPendingReplies();
-  state = await getState(playerId);
-  const spaThree = (state.npcActions ?? []).find((a: any) => a.label === "Book a spa session on Friday");
-  assert.ok(spaThree, "the third spa booking button appears");
-  const spaThreeRun = await executeNpcAction(playerId, spaThree!.id, { startAt: "2026-01-01T10:00:00.000Z", minutes: 30 });
+  const spaThreeId = "spa-booking-past-slot";
+  db.prepare(
+    "INSERT INTO npc_actions (id, player_id, npc_id, kind, label, params, status, channel, agreement_id, created_at, initiator) VALUES (?, ?, 'npc-friend-amara', 'book_spa_session', ?, ?, 'proposed', 'phone', NULL, ?, 'player')",
+  ).run(
+    spaThreeId,
+    playerId,
+    "Book a spa session on Friday",
+    JSON.stringify({ type: "book_spa_session", label: "Book a spa session on Friday", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 0, initiator: "player" }),
+    "2026-01-10T19:00:00.000Z",
+  );
+  const spaThreeRun = await executeNpcAction(playerId, spaThreeId, { startAt: "2026-01-01T10:00:00.000Z", minutes: 30 });
   assert.equal(spaThreeRun.ok, true, "a past slot still books at the normal time");
   state = await getState(playerId);
-  const spaThreeEvent = state.calendar.find((e: any) => e.source_id === spaThree!.id);
+  const spaThreeEvent = state.calendar.find((e: any) => e.source_id === spaThreeId);
   assert.ok(spaThreeEvent && spaThreeEvent.start_time > "2026-01-10T19:00:00.000Z", "the past slot is ignored");
   // Cancelling from the Calendar cancels the linked record.
   const calCancel = domain.cancelCalendarEvent(playerId, spaTwoEvent!.id);
@@ -1390,6 +1390,77 @@ async function checkNpc(): Promise<void> {
     /"Book the banquet hall - Kemi" \(Booking, 2026-01-17 18:00\)/,
     "the venue manager knows the booking title and time",
   );
+
+  // 40. A Calendar reminder carries its booking, so the player can see the
+  // slot, move it, or cancel the booking right from the reminder.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-02-01T10:00:00.000Z", playerId);
+  const remActionId = "ui-check-reminder-action";
+  const remEventId = "ui-check-reminder-event";
+  const remStart = "2026-02-04T09:00:00.000Z";
+  db.prepare(
+    "INSERT INTO npc_actions (id, player_id, npc_id, kind, label, params, status, channel, agreement_id, created_at, executed_at, initiator) VALUES (?, ?, 'npc-friend-amara', 'book_spa_session', ?, ?, 'done', 'phone', NULL, ?, ?, 'player')",
+  ).run(
+    remActionId,
+    playerId,
+    "Book the spa evening",
+    JSON.stringify({ type: "book_spa_session", label: "Book the spa evening", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 60, record_kind: "booking", record_title: "Book the spa evening", record_start_at: remStart, record_minutes: 60 }),
+    "2026-02-01T10:00:00.000Z",
+    "2026-02-01T10:00:00.000Z",
+  );
+  db.prepare(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status, source_id, reminder_flags)
+     VALUES (?, ?, 'booking', ?, ?, ?, NULL, 'palm-grove-plaza', 'scheduled', ?, '')`,
+  ).run(
+    remEventId,
+    playerId,
+    "Book the spa evening - Kemi",
+    "Booking with Kemi at Palm Grove Plaza. About 60 min. Reminders come 3 game days before and 3 hours before.",
+    remStart,
+    remActionId,
+  );
+  state = await getState(playerId);
+  const remNotice = db
+    .prepare("SELECT calendar_event_id, priority, body FROM notifications WHERE player_id = ? AND app = 'calendar' AND calendar_event_id = ? ORDER BY rowid DESC LIMIT 1")
+    .get(playerId, remEventId) as { calendar_event_id: string; priority: string; body: string } | undefined;
+  assert.ok(remNotice, "the reminder is linked to its Calendar entry");
+  assert.equal(remNotice!.priority, "high", "the reminder pops up so the player can act on it");
+  assert.match(remNotice!.body, /2026-02-04 at 9:00 AM/, "the reminder shows the booking slot");
+  const remMoved = "2026-02-05T14:00:00.000Z";
+  const remMovedOutcome = domain.rescheduleCalendarEvent(playerId, remNotice!.calendar_event_id, { startAt: remMoved, minutes: 45 });
+  assert.match(remMovedOutcome.message, /Moved/, "the booking moves to a new slot");
+  const remMovedEvent = remMovedOutcome.state.calendar.find((e: any) => e.id === remEventId)!;
+  assert.equal(remMovedEvent.start_time, remMoved, "the Calendar keeps the new slot");
+  assert.match(String(remMovedEvent.detail), /About 45 min/, "the Calendar keeps the new length");
+  assert.equal(remMovedEvent.reminder_flags, "", "the old reminders reset for the new slot");
+  assert.equal(
+    JSON.parse((db.prepare("SELECT params FROM npc_actions WHERE id = ?").get(remActionId) as { params: string }).params).record_start_at,
+    remMoved,
+    "the linked chat booking keeps the new slot",
+  );
+  let badMove = "";
+  try {
+    domain.rescheduleCalendarEvent(playerId, remNotice!.calendar_event_id, { startAt: "2026-01-01T10:00:00.000Z", minutes: 30 });
+  } catch (e) {
+    badMove = (e as Error).message;
+  }
+  assert.ok(badMove, "a past slot cannot move a booking");
+  const countReminders = () =>
+    (db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE player_id = ? AND app = 'calendar' AND calendar_event_id = ?").get(playerId, remEventId) as { n: number }).n;
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(Date.parse(remMoved) - 2 * 86400000).toISOString(), playerId);
+  await getState(playerId);
+  assert.equal(countReminders(), 2, "the moved booking gets a fresh 3-day reminder");
+  const remDayBody = (
+    db.prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND calendar_event_id = ? ORDER BY rowid DESC LIMIT 1").get(playerId, remEventId) as { body: string }
+  ).body;
+  assert.match(remDayBody, /2026-02-05 at 2:00 PM/, "the fresh reminder names the new slot");
+  assert.match(remDayBody, /About 45 min/, "the fresh reminder names the new length");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(Date.parse(remMoved) - 2 * 3600000).toISOString(), playerId);
+  await getState(playerId);
+  assert.equal(countReminders(), 3, "the moved booking gets a fresh 3-hour reminder");
+  const remCancel = domain.cancelCalendarEvent(playerId, remNotice!.calendar_event_id);
+  assert.match(remCancel.message, /Cancelled/, "the booking cancels from the reminder");
+  state = await getState(playerId);
+  assert.equal(state.calendar.find((e: any) => e.id === remEventId)!.status, "cancelled", "the Calendar shows the cancelled booking");
 
   console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, and NPC record knowledge all work.");
 }

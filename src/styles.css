@@ -2021,6 +2021,28 @@ p {
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   animation: notif-drop 0.22s ease-out;
 }
+.notif-banner-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.notif-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.notif-banner-actions .btn {
+  font-size: 11.5px;
+  padding: 4px 9px;
+}
+.cal-reminder-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
 .notif-banner-main {
   display: flex;
   flex-direction: column;

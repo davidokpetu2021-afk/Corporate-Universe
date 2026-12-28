@@ -627,6 +627,8 @@ export interface Notification {
   banner_at?: string | null;
   /** Extra repeats grouped into this notice. 1 repeat shows as ×2. */
   repeat_count?: number;
+  /** Calendar entry behind a Calendar reminder. */
+  calendar_event_id?: string | null;
 }
 
 export interface Post {

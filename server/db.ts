@@ -1081,6 +1081,7 @@ ensureColumn("notifications", "action", "TEXT");
 ensureColumn("notifications", "priority", "TEXT NOT NULL DEFAULT 'normal'");
 ensureColumn("notifications", "banner_at", "TEXT");
 ensureColumn("notifications", "repeat_count", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("notifications", "calendar_event_id", "TEXT");
 ensureColumn("pending_replies", "real_created_at", "TEXT");
 
 // Move older notice rows to the phone apps and links that replaced the old
