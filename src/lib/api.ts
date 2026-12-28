@@ -220,6 +220,8 @@ export const api = {
     request<ActionOutcome>("/api/npc-actions/execute", { playerKey: getPlayerKey(), actionId }),
   cancelAction: (actionId: string) =>
     request<{ ok: boolean; status: string; message: string; state: GameState }>("/api/npc-actions/cancel", { playerKey: getPlayerKey(), actionId }),
+  cancelCalendarEvent: (eventId: string) =>
+    request<{ message: string; state: GameState }>("/api/calendar/cancel", { playerKey: getPlayerKey(), eventId }),
   applyToJob: (vacancyId: string) =>
     request<{ message: string; state: GameState }>("/api/applications", { playerKey: getPlayerKey(), vacancyId }),
   submitInterview: (applicationId: string, answers: string[]) =>

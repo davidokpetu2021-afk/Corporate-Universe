@@ -33,6 +33,7 @@ import {
   sendMessage,
   executeNpcAction,
   cancelNpcAction,
+  cancelCalendarEvent,
   flushPendingActionReplies,
   threadArchive,
   clearChat,
@@ -711,6 +712,11 @@ app.post("/api/npc-actions/cancel", asyncRoute(async (req, res) => {
   // A stopped running action gets a short follow-up reply when possible.
   if (result.status === "cancelled") void flushPendingActionReplies(player.id as string).catch(() => {});
   res.json(result);
+}));
+
+app.post("/api/calendar/cancel", asyncRoute(async (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(cancelCalendarEvent(player.id as string, req.body?.eventId));
 }));
 
 app.get("/api/messages/archive", (req, res) => {

@@ -897,6 +897,13 @@ CREATE TABLE IF NOT EXISTS pending_action_replies (
 `);
 ensureColumn("pending_action_replies", "done_at", "TEXT");
 ensureColumn("pending_action_replies", "claimed_at", "TEXT");
+// Set once when a scripted line is posted while AI is off. The row stays
+// pending so the AI follow-up and its suggested action land when AI is back.
+ensureColumn("pending_action_replies", "scripted_at", "TEXT");
+// A booking, meeting or contract from chat links to its chat action and keeps
+// its own reminder flags (3 game days before, then 3 hours before).
+ensureColumn("calendar_events", "source_id", "TEXT");
+ensureColumn("calendar_events", "reminder_flags", "TEXT NOT NULL DEFAULT ''");
 
 // Tango (the PG code word for sex) history. Each id is a hash of the player,
 // the NPC and the moment, so the server can find the last time it happened.

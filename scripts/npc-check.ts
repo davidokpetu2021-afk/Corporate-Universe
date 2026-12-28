@@ -20,6 +20,7 @@ async function checkNpc(): Promise<void> {
   delete process.env.AI_FALLBACK_MODEL;
 
   let nextAi: Record<string, unknown> = {};
+  let failAi = false;
   let lastSystemPrompt = "";
   let aiCalls = 0;
   let finishPrompts: string[] = [];
@@ -39,6 +40,9 @@ async function checkNpc(): Promise<void> {
       lastAiPayload = {};
     }
     aiCalls += 1;
+    if (failAi) {
+      return { ok: false, status: 503, json: async () => ({}) } as Response;
+    }
     const content = JSON.stringify({
       dialogue: "Fine. Let us do that.",
       intent: "propose_action",
@@ -1111,7 +1115,136 @@ async function checkNpc(): Promise<void> {
     "the first talk records a relationship row",
   );
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd and NPC visibility without contacts all work.");
+  // 35. A suggested action that waits for AI lands when AI comes back, and a
+  // temporary AI outage does not fail the action response.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("DELETE FROM pending_replies WHERE player_id = ?").run(playerId);
+  db.prepare("DELETE FROM pending_action_replies WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T12:00:00.000Z", playerId);
+  db.prepare("UPDATE characters SET location_id = 'old-town-market' WHERE player_id = ?").run(playerId);
+  failAi = true;
+  nextAi = {
+    dialogue: "Book us a spa session, then.",
+    intent: "propose_action",
+    suggested_action: { type: "book_spa_session", label: "Book a spa session at Palm Grove Salon & Spa", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 0 },
+  };
+  const downReply = await sendMessage(playerId, "npc-kemi", "Shall we book a spa session?");
+  assert.equal(Boolean((downReply as any)?.aiPending), true, "the message waits while AI is down");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.label === "Book a spa session at Palm Grove Salon & Spa"),
+    false,
+    "no suggestion button exists before the AI answers",
+  );
+  failAi = false;
+  const retriedAfterAi = await domain.retryPendingReplies();
+  assert.ok(retriedAfterAi >= 1, "the queued message is delivered when AI is back");
+  state = await getState(playerId);
+  const spaAction = (state.npcActions ?? []).find((a: any) => a.label === "Book a spa session at Palm Grove Salon & Spa");
+  assert.ok(spaAction, "the suggested action follows when AI comes back");
+  assert.equal(spaAction!.params.record_kind, "booking", "the spa action is marked as a booking");
+
+  // 36. A booking lands in the Calendar, sends 3-day and 3-hour reminders and
+  // cancels there when cancelled.
+  const spaRun = await executeNpcAction(playerId, spaAction!.id);
+  assert.equal(spaRun.ok, true, "the spa booking executes");
+  state = await getState(playerId);
+  let spaEvent = state.calendar.find((e: any) => e.source_id === spaAction!.id);
+  assert.ok(spaEvent, "the booking is logged in the Calendar");
+  assert.equal(spaEvent!.type, "booking", "the Calendar entry is a booking");
+  assert.equal(spaEvent!.status, "scheduled", "the booking is scheduled");
+  assert.ok(spaEvent!.start_time > state.save.now, "the booking sits in the future");
+  const startMs = Date.parse(String(spaEvent!.start_time));
+  // Two days before the session: the 3-day reminder fires once.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(startMs - 2 * 86400000).toISOString(), playerId);
+  await getState(playerId);
+  const dayNotices = db
+    .prepare("SELECT title, body FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game days%' AND title LIKE 'Reminder: Book a spa session%'")
+    .all(playerId) as { title: string; body: string }[];
+  assert.equal(dayNotices.length, 1, "one 3-day calendar reminder fires");
+  assert.match(dayNotices[0].title, /Reminder: Book a spa session/, "the 3-day reminder names the booking");
+  await getState(playerId);
+  const dayAgain = db
+    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game days%' AND title LIKE 'Reminder: Book a spa session%'")
+    .get(playerId) as { n: number };
+  assert.equal(dayAgain.n, 1, "the 3-day reminder does not repeat");
+  // Two hours before the session: the 3-hour reminder fires once.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(startMs - 2 * 3600000).toISOString(), playerId);
+  await getState(playerId);
+  const hourNotices = db
+    .prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game hours%' AND title LIKE 'Reminder: Book a spa session%'")
+    .all(playerId) as { body: string }[];
+  assert.equal(hourNotices.length, 1, "one 3-hour calendar reminder fires");
+  // Cancelling from the Calendar cancels the linked record.
+  const calCancel = domain.cancelCalendarEvent(playerId, spaEvent!.id);
+  assert.match(calCancel.message, /Cancelled/, "the calendar event cancels");
+  state = await getState(playerId);
+  spaEvent = state.calendar.find((e: any) => e.id === spaEvent!.id)!;
+  assert.equal(spaEvent.status, "cancelled", "the Calendar shows the booking as cancelled");
+
+  // A chat cancellation also cancels the calendar entry.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T12:00:00.000Z", playerId);
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  nextAi = {
+    dialogue: "Let us book the meeting room.",
+    intent: "propose_action",
+    suggested_action: { type: "schedule_meeting", label: "Schedule a meeting with Kemi", actor: "both", location_id: "old-town-market", duration_minutes: 30 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Can we schedule a meeting?");
+  state = await getState(playerId);
+  const meetingAction = (state.npcActions ?? []).find((a: any) => a.label === "Schedule a meeting with Kemi");
+  assert.ok(meetingAction, "the meeting button appears");
+  assert.equal(meetingAction!.params.record_kind, "meeting", "the meeting is marked for the Calendar");
+  const meetStart = await executeNpcAction(playerId, meetingAction!.id);
+  assert.equal(meetStart.status, "in_progress", "the timed meeting starts");
+  state = await getState(playerId);
+  const meetEvent = state.calendar.find((e: any) => e.source_id === meetingAction!.id);
+  assert.ok(meetEvent && meetEvent.type === "meeting", "the meeting is logged in the Calendar");
+  domain.cancelNpcAction(playerId, meetingAction!.id);
+  state = await getState(playerId);
+  assert.equal(
+    state.calendar.find((e: any) => e.source_id === meetingAction!.id)!.status,
+    "cancelled",
+    "cancelling the chat action cancels the Calendar meeting",
+  );
+
+  // 37. NPCs know the live records of their own world: adoption home, spouse
+  // household and shop spending.
+  db.prepare("DELETE FROM adoptions WHERE player_id = ?").run(playerId);
+  db.prepare(
+    "INSERT INTO adoptions (id, player_id, stage, started_at, stage_at, wait_until, approved, note) VALUES ('facts-adoption', ?, 'social_worker', ?, ?, ?, NULL, ?)",
+  ).run(playerId, "2026-01-01T09:00:00.000Z", "2026-01-02T09:00:00.000Z", "2026-07-01T09:00:00.000Z", "Checks complete. A social worker is assigned.");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T12:00:00.000Z", playerId);
+  state = await getState(playerId);
+  const caregiverRel = state.relationships.find((r: any) => r.npc_id === "npc-orphanage-caregiver");
+  assert.ok(caregiverRel, "the adoption home caregiver is a contact");
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(caregiverRel!.current_location, playerId);
+  await sendMessage(playerId, "npc-orphanage-caregiver", "How is my adoption going?", "face_to_face");
+  assert.match(lastSystemPrompt, /adoption case at Hope Harbour: stage "Social worker assessment"/, "the adoption caregiver reads the real adoption record");
+  assert.match(lastSystemPrompt, /child: no child matched yet/, "the caregiver knows no child is matched yet");
+
+  db.prepare("INSERT INTO player_assets (id, player_id, property_id, kind, name, price, value, status, acquired_at) VALUES ('facts-car', ?, 'prop-city-hatchback', 'car', 'City hatchback', 1200000, 1200000, 'owned', ?)").run(playerId, "2026-01-03T09:00:00.000Z");
+  const ownedCars = db.prepare("SELECT COUNT(*) AS n FROM player_assets WHERE player_id = ? AND kind = 'car' AND status = 'owned'").get(playerId) as { n: number };
+  const kemiRel = state.relationships.find((r: any) => r.npc_id === "npc-kemi");
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(kemiRel!.current_location, playerId);
+  await sendMessage(playerId, "npc-kemi", "How many cars do we have?", "face_to_face");
+  assert.match(lastSystemPrompt, new RegExp(`Cars the player owns: ${ownedCars.n}\\b`), "the wife knows the real number of cars");
+  assert.match(lastSystemPrompt, /Items the player bought recently|Cars the player owns/, "the wife knows the household record");
+
+  db.prepare("DELETE FROM game_events WHERE player_id = ? AND type = 'commerce.purchase'").run(playerId);
+  const purchaseEvent = db.prepare("INSERT INTO game_events (id, player_id, type, payload, source, visibility, created_at) VALUES (?, ?, 'commerce.purchase', ?, 'player_action', 'player', ?)");
+  purchaseEvent.run("vendor-buy-1", playerId, JSON.stringify({ businessId: "biz-pgp-salon", category: "spa treatment", quantity: 1, total: 20000 }), "2026-01-10T09:00:00.000Z");
+  purchaseEvent.run("vendor-buy-2", playerId, JSON.stringify({ businessId: "biz-pgp-salon", category: "spa treatment", quantity: 1, total: 20000 }), "2026-01-10T10:00:00.000Z");
+  purchaseEvent.run("vendor-buy-3", playerId, JSON.stringify({ businessId: "biz-pgp-salon", category: "haircut", quantity: 1, total: 5000 }), "2026-01-10T11:00:00.000Z");
+  state = await getState(playerId);
+  const vendorRel = state.relationships.find((r: any) => r.npc_id === "npc-staff-pgp-salon");
+  assert.ok(vendorRel, "the salon assistant exists as a contact");
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(vendorRel!.current_location, playerId);
+  await sendMessage(playerId, "npc-staff-pgp-salon", "Do you remember me?", "face_to_face");
+  assert.match(lastSystemPrompt, /record at this shop: 3 purchases/, "the vendor knows the player's purchase count");
+  assert.match(lastSystemPrompt, /Spending spree noted/, "the vendor notes a spending spree");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings and reminders, and NPC record knowledge all work.");
 }
 
 if (mode === "child") {

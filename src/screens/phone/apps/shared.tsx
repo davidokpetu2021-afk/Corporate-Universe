@@ -79,6 +79,7 @@ export function ActionPanel({
   onStop?: (action: NpcAction) => void;
 }) {
   // One live suggestion per thread, and at most one running action.
+  const [approval, setApproval] = useState<NpcAction | null>(null);
   const running = inProgress[0];
   const action = actions[0];
   if (!running && !action) return null;
@@ -154,11 +155,71 @@ export function ActionPanel({
               type="button"
               className="action-btn"
               disabled={disabled}
-              onClick={() => onAct(action)}
+              onClick={() => {
+                // A booking, meeting or contract gets a details pop-up first.
+                if (p.record_kind) {
+                  setApproval(action);
+                  return;
+                }
+                onAct(action);
+              }}
             >
               <span className="action-label">{action.label}</span>
               {notes.length > 0 ? <span className="action-meta">{notes.join(" · ")}</span> : null}
             </button>
+          </div>
+        );
+      })() : null}
+      {approval ? (() => {
+        const p = approval.params ?? {};
+        const kind = String(p.record_kind ?? "booking");
+        const kindName = kind === "contract" ? "contract" : kind === "meeting" ? "meeting" : "booking";
+        const when = p.record_start_at
+          ? `${String(p.record_start_at).slice(0, 10)} at ${String(p.record_start_at).slice(11, 16)} game time`
+          : "";
+        const cost = Number(p.total_cost ?? 0);
+        const minutes = Number(p.record_minutes ?? p.duration_minutes ?? 0) || 0;
+        return (
+          <div className="sheet-backdrop" onClick={() => setApproval(null)}>
+            <div
+              className="sheet"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Approve this ${kindName}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sheet-head">
+                <h3 className="card-title">Approve {kindName}</h3>
+                <div className="sheet-actions">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setApproval(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              <span style={{ fontWeight: 650 }}>{approval.label}</span>
+              <div className="col" style={{ gap: 4 }}>
+                {p.location_name ? <span className="small muted">Place: {String(p.location_name)}</span> : null}
+                {when ? <span className="small muted">Time: {when}</span> : null}
+                {minutes > 0 ? <span className="small muted">Length: about {minutes} min</span> : null}
+                {cost > 0 ? <span className="small muted">Cost: ₦{Math.round(cost).toLocaleString("en-NG")}</span> : null}
+                <span className="small muted">
+                  After you approve, this goes into your Calendar. Reminders come 3 game days before and 3 hours
+                  before. Cancel it in the chat or in the Calendar to remove it.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-accent"
+                disabled={disabled}
+                onClick={() => {
+                  const chosen = approval;
+                  setApproval(null);
+                  if (chosen) onAct(chosen);
+                }}
+              >
+                Approve and log to Calendar
+              </button>
+            </div>
           </div>
         );
       })() : null}

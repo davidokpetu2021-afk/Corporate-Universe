@@ -51,6 +51,8 @@ export interface AiContext {
   recent: { sender: string; body: string }[];
   /** Recent game records: notifications, events and money movements. */
   recentRecords?: string[];
+  /** Live records this person knows: adoption case, household, shop visits. */
+  knownFacts?: string[];
   memories: string[];
   // Where this conversation happens. Phone and face-to-face share memory but differ in tone.
   channel?: "phone" | "face_to_face";
@@ -561,6 +563,9 @@ function systemPrompt(ctx: AiContext): string {
     ctx.recentRecords && ctx.recentRecords.length > 0
       ? `Recent player records (newest first):\n- ${ctx.recentRecords.join("\n- ")}`
       : "",
+    ctx.knownFacts && ctx.knownFacts.length > 0
+      ? `Facts you know about the player from the live game records (treat them as true; never invent, guess or contradict them):\n- ${ctx.knownFacts.join("\n- ")}`
+      : "",
     transferPrompt(ctx),
     agreementPrompt(ctx),
     actionHistoryPrompt(ctx),
@@ -613,6 +618,7 @@ function systemPrompt(ctx: AiContext): string {
     "- Ask at most one question, and only when this person would truly need the answer. If no question is needed, close the reply and stop. Never chain questions to keep the talk going.",
     "- Let the time of day, your location and your own work shape the reply. Mention these only when they matter to what you say, not as a greeting formula.",
     "- Use the exact timestamp, recent records and action history. Do not ask about an action, plan or event that already happened or is recorded there, or that is hours old. If the player's current location, status or a recent record already answers the question, do not ask it.",
+    "- Use the known player facts above. When a live record (adoption case, household, cars, items at home, shop visits and spending) already answers the question, state the real record. Never invent a detail that is not in the records.",
     "- Do not offer a call, meeting or next step unless the player asked for one and it fits your role.",
     "- Never claim that you transferred money, approved a loan or budget, signed a contract, changed a salary, hired or promoted anyone. Chat is not a transaction. If asked, refuse and explain the formal route. Money the player already sent you is different: acknowledge it as received.",
     "- Do not reveal private information about other people or companies.",
@@ -628,6 +634,7 @@ function systemPrompt(ctx: AiContext): string {
     "- Any topic is allowed: everyday, personal, romantic, financial, work, illegal, unusual or anything else both people agreed. Never limit yourself to a fixed list of types.",
     "- Vary the activities you offer. Do not keep repeating the same suggestion or the same excuse from earlier actions; fit it to the time, place and mood.",
     "- A fare applies only to a delivery order, travel or a visit to another place. A walk, a stroll, a home-cooked meal or any activity that is not travel has no fare. Never add a travel fare to those.",
+    "- For a booking (a spa session, salon appointment, table or viewing), a meeting or a contract, say so plainly in the label and type (for example 'Book a spa session at Palm Grove Salon & Spa' or 'Sign the supply contract'). The server logs it in the player's Calendar with reminders and cancels it if the plan is cancelled.",
     "- The button label uses the agreed words. For sex use the code word 'Tango' in the label, for example 'Tango with Kemi' (type 'tango').",
     "- The label is a short direct instruction for the player button, about 4 words, for example 'Buy drinks together', 'Go to church', 'Head to work', 'Send Kemi ₦5,000'.",
     "- type is a short snake_case kind you choose from the agreement, for example 'buy_drinks', 'go_to_church', 'give_gift', 'repay_debt'.",

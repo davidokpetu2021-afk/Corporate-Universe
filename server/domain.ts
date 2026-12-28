@@ -4378,6 +4378,7 @@ export function getState(playerId: string) {
   ensureStarterTenancy(playerId, String(save.now));
   settlePendingLoans(playerId, save.now as string);
   serviceLoans(playerId, save.now as string);
+  serviceCalendarReminders(playerId, save.now as string);
   applyBankMaintenance(playerId, save.now as string);
   attemptRobbery(playerId, save.now as string);
   processPoliceReports(playerId, save.now as string);
@@ -7741,6 +7742,121 @@ export function dialogueContext(
     ? ((one("SELECT headquarters FROM companies WHERE id = ?", empNow.company_id)?.headquarters as string | undefined) ?? null)
     : null;
 
+  // Live records the person is expected to know: their own world (adoption
+  // home, shop counter) and the household the player shares with close ties.
+  const knownFacts: string[] = [];
+  const npcRoleText = `${String(npc.role ?? "")} ${String(npc.bio ?? "")}`.toLowerCase();
+  const npcPlaceNow = npcLocationAt(viewNpc, now);
+  if (
+    npcPlaceNow === "hope-harbour-orphanage" ||
+    String(npc.location_id ?? "") === "hope-harbour-orphanage" ||
+    /orphanage|adoption|children'?s home|nanny|caregiver/.test(npcRoleText)
+  ) {
+    const adoption = adoptionOverview(playerId);
+    if (adoption.adoption) {
+      const a = adoption.adoption;
+      const child = a.childName
+        ? `${String(a.childName)}${a.childAge !== null && a.childAge !== undefined ? ` (age ${String(a.childAge)})` : ""}`
+        : "no child matched yet";
+      knownFacts.push(
+        `Player's adoption case at Hope Harbour: stage "${String(a.stageLabel)}"; child: ${child}` +
+          `${a.waitUntil ? `; earliest court date ${String(a.waitUntil).slice(0, 10)}` : ""}` +
+          `${a.courtAt ? `; court date ${String(a.courtAt).slice(0, 10)}` : ""}` +
+          `${a.approved === true ? "; approved by the court" : a.approved === false ? "; refused by the court" : "; the court has not decided yet"}.` +
+          `${a.note ? ` Record note: ${String(a.note)}` : ""}`,
+      );
+    } else {
+      knownFacts.push("Player has no open adoption case at Hope Harbour.");
+    }
+    if (adoption.past.length > 0) {
+      knownFacts.push(
+        `Past adoption cases: ${adoption.past
+          .map((p: any) => `${String(p.child_name ?? "no child")} - ${Number(p.approved) === 1 ? "approved" : "refused"}`)
+          .join("; ")}.`,
+      );
+    }
+  }
+  const householdTie = ["spouse", "wife", "husband", "partner", "family", "mother", "father", "sibling"].includes(tieKind);
+  if (householdTie) {
+    const owned = many("SELECT kind, name FROM player_assets WHERE player_id = ? AND status = 'owned'", playerId);
+    const cars = owned.filter((r) => String(r.kind) === "car").map((r) => String(r.name));
+    const homes = owned.filter((r) => String(r.kind) === "house").map((r) => String(r.name));
+    const others = owned
+      .filter((r) => String(r.kind) !== "car" && String(r.kind) !== "house")
+      .map((r) => `${String(r.name)} (${String(r.kind)})`);
+    knownFacts.push(`Cars the player owns: ${cars.length}${cars.length ? ` (${cars.join(", ")})` : " (none)"}.`);
+    knownFacts.push(`Homes the player owns: ${homes.length}${homes.length ? ` (${homes.join(", ")})` : " (none)"}.`);
+    if (others.length > 0) knownFacts.push(`Other property the player owns: ${others.join(", ")}.`);
+    const bought = many(
+      "SELECT payload FROM game_events WHERE player_id = ? AND type = 'commerce.purchase' ORDER BY created_at DESC LIMIT 60",
+      playerId,
+    )
+      .map((r) => {
+        try {
+          return JSON.parse(String(r.payload)) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      })
+      .filter((p): p is Record<string, unknown> => Boolean(p));
+    if (bought.length > 0) {
+      const counts = new Map<string, number>();
+      for (const b of bought) {
+        const cat = String(b.category ?? "items");
+        counts.set(cat, (counts.get(cat) ?? 0) + 1);
+      }
+      knownFacts.push(
+        `Items the player bought recently: ${[...counts.entries()]
+          .slice(0, 6)
+          .map(([k, v]) => `${v} × ${k}`)
+          .join(", ")}.`,
+      );
+    }
+  }
+  // Shop and salon staff know a customer's visits and spending.
+  const bizRows = many("SELECT id, name, centre_id FROM businesses WHERE status = 'active'");
+  const vendorPlaces = new Set(
+    bizRows
+      .filter(
+        (b) =>
+          npcRoleText.includes(String(b.name).toLowerCase()) ||
+          (String(npc.location_id ?? "") === String(b.centre_id) &&
+            /shop|assistant|vendor|salon|stylist|cashier|barista|trader|staff|attendant|clerk|waiter|manager|owner|keeper/.test(npcRoleText)),
+      )
+      .map((b) => String(b.id)),
+  );
+  if (vendorPlaces.size > 0) {
+    const purchases = many(
+      "SELECT payload, created_at FROM game_events WHERE player_id = ? AND type = 'commerce.purchase' ORDER BY created_at DESC LIMIT 200",
+      playerId,
+    )
+      .map((r) => {
+        try {
+          return { ...(JSON.parse(String(r.payload)) as Record<string, unknown>), at: String(r.created_at) };
+        } catch {
+          return null;
+        }
+      })
+      .filter((r): r is Record<string, unknown> & { at: string } => Boolean(r && vendorPlaces.has(String(r.businessId))));
+    if (purchases.length === 0) {
+      knownFacts.push("Player has not bought anything from this shop yet. Do not invent a purchase history.");
+    } else {
+      const total = purchases.reduce((sum, p) => sum + Number(p.total ?? 0), 0);
+      const nowMs = Date.parse(now);
+      const week = purchases.filter((p) => nowMs - Date.parse(p.at) <= 7 * 86400000);
+      const weekTotal = week.reduce((sum, p) => sum + Number(p.total ?? 0), 0);
+      const perDay = new Map<string, number>();
+      for (const p of purchases) perDay.set(p.at.slice(0, 10), (perDay.get(p.at.slice(0, 10)) ?? 0) + 1);
+      const peakDay = Math.max(...perDay.values());
+      const spree = peakDay >= 3 || week.length >= 5;
+      knownFacts.push(
+        `Player's record at this shop: ${purchases.length} purchase${purchases.length === 1 ? "" : "s"}, ${fmtNaira(total)} in total, last visit ${String(purchases[0].at).slice(0, 10)}. ` +
+          `In the last 7 game days: ${week.length} purchase${week.length === 1 ? "" : "s"}, ${fmtNaira(weekTotal)}. ` +
+          (spree ? `Spending spree noted: up to ${peakDay} purchase${peakDay === 1 ? "" : "s"} in one day.` : "No spending spree yet."),
+      );
+    }
+  }
+
   return {
     npc: {
       id: npcKey(npc),
@@ -7793,6 +7909,7 @@ export function dialogueContext(
       body: `${m.channel === "face_to_face" ? "[in person] " : "[phone] "}${m.body}`,
     })),
     recentRecords,
+    knownFacts,
     memories: memories.map((m) => m.summary as string),
     now,
     transfers: transferRows.map((t) => ({
@@ -8548,7 +8665,25 @@ interface ResolvedPlan {
   totalCost: number;
   condition: string | null;
   requiresTrust: number | null;
+  recordKind: RecordKind | null;
+  recordStartAt: string | null;
+  recordMinutes: number | null;
   params: Record<string, unknown>;
+}
+
+type RecordKind = "booking" | "meeting" | "contract";
+
+/** A booking, a meeting or a contract in an action becomes a real calendar entry. */
+export function detectRecordKind(rawType: unknown, rawLabel: unknown): RecordKind | null {
+  const text = `${String(rawType ?? "").replace(/_/g, " ")} ${String(rawLabel ?? "")}`.toLowerCase();
+  if (/\b(contract|lease agreement|tenancy agreement|service agreement|sign (?:a |the )?(?:deal|agreement|papers?|contract))\b/.test(text)) {
+    return "contract";
+  }
+  if (/\b(meeting|conference|board meeting|schedule (?:a )?(?:call|meeting)|call with)\b/.test(text)) return "meeting";
+  if (/\b(book|booking|reserve|reservation|spa|massage|facial|salon|session|appointment|viewing|consultation|table for|slot|treatment)\b/.test(text)) {
+    return "booking";
+  }
+  return null;
 }
 
 /** Turn a model action into real prices, travel and time. No invented costs. */
@@ -8590,6 +8725,17 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
     requiresRaw === null || requiresRaw === undefined || !Number.isFinite(Number(requiresRaw))
       ? null
       : Math.max(0, Math.min(100, Math.round(Number(requiresRaw))));
+  // Bookings and meetings sit in the near future. A contract starts now.
+  const recordKind = detectRecordKind(type, label);
+  const recordMinutes =
+    recordKind === "booking"
+      ? Math.max(15, Math.round(durationMinutes || 60))
+      : recordKind === "meeting"
+        ? Math.max(15, Math.round(durationMinutes || 30))
+        : recordKind === "contract"
+          ? Math.max(0, Math.round(durationMinutes))
+          : 0;
+  const recordStartAt = recordKind === "booking" || recordKind === "meeting" ? addMinutes(now, 60) : recordKind ? now : null;
   const params: Record<string, unknown> = {
     actor,
     location_id: target,
@@ -8608,6 +8754,10 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
     amount: raw.amount ?? null,
     condition,
     requires_trust: requiresTrust,
+    record_kind: recordKind,
+    record_title: recordKind ? label : null,
+    record_start_at: recordStartAt,
+    record_minutes: recordKind ? recordMinutes : null,
   };
   return {
     type,
@@ -8624,6 +8774,9 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
     totalCost,
     condition,
     requiresTrust,
+    recordKind,
+    recordStartAt,
+    recordMinutes: recordKind ? recordMinutes : null,
     params,
   };
 }
@@ -8853,6 +9006,93 @@ function advanceWorldClock(playerId: string, fromIso: string, minutes: number): 
  * the agreement ledger, records a receipt and tells witnesses. A second click
  * returns the same receipt and never charges again.
  */
+/**
+ * Calendar reminders for bookings, meetings and contracts: one 3 game days
+ * before the start, then one 3 hours before. Each reminder fires once.
+ */
+export function serviceCalendarReminders(playerId: string, now: string): void {
+  const nowMs = Date.parse(now);
+  if (!Number.isFinite(nowMs)) return;
+  const rows = many(
+    "SELECT id, type, title, detail, start_time, reminder_flags FROM calendar_events WHERE player_id = ? AND status = 'scheduled' AND type IN ('booking','meeting','contract') ORDER BY start_time ASC",
+    playerId,
+  );
+  for (const row of rows) {
+    const startMs = Date.parse(String(row.start_time));
+    if (!Number.isFinite(startMs) || startMs <= nowMs) continue;
+    const flags = String(row.reminder_flags ?? "")
+      .split(",")
+      .filter(Boolean);
+    const key = String(row.start_time).slice(0, 16);
+    const addFlag = (flag: string) => {
+      flags.push(flag);
+      run("UPDATE calendar_events SET reminder_flags = ? WHERE id = ?", flags.join(","), row.id);
+    };
+    const msLeft = startMs - nowMs;
+    const dayFlag = `d3@${key}`;
+    const hourFlag = `h3@${key}`;
+    const when = `${String(row.start_time).slice(0, 10)} at ${clockText(String(row.start_time))}`;
+    const kindText = recordKindText(row.type);
+    if (!flags.includes(dayFlag)) {
+      if (msLeft <= 3 * 3600000) {
+        // Too close for a separate 3-day notice; the 3-hour one covers it.
+        addFlag(dayFlag);
+      } else if (msLeft <= 3 * 86400000) {
+        notify(
+          playerId,
+          "calendar",
+          `Reminder: ${String(row.title)}`,
+          `${kindText} coming up in 3 game days or less: ${when}. ${String(row.detail ?? "")}`.trim(),
+          null,
+          { sender: "Calendar", action: "/phone/calendar" },
+        );
+        addFlag(dayFlag);
+      }
+    }
+    if (!flags.includes(hourFlag) && msLeft <= 3 * 3600000) {
+      notify(
+        playerId,
+        "calendar",
+        `Reminder: ${String(row.title)}`,
+        `${kindText} starts within 3 game hours: ${when}. ${String(row.detail ?? "")}`.trim(),
+        null,
+        { sender: "Calendar", action: "/phone/calendar" },
+      );
+      addFlag(hourFlag);
+    }
+  }
+}
+
+/** Cancel a calendar event. A linked chat booking is cancelled with it. */
+export function cancelCalendarEvent(playerId: string, rawEventId: unknown) {
+  tickPlayerTime(playerId);
+  if (typeof rawEventId !== "string" || rawEventId.length < 4) throw new GameError("Choose an event.");
+  const event = one("SELECT * FROM calendar_events WHERE id = ? AND player_id = ?", rawEventId, playerId);
+  if (!event) throw new GameError("Event not found.", 404);
+  if (event.status !== "scheduled") throw new GameError("This event is no longer scheduled.");
+  if (event.source_id) {
+    const action = one("SELECT * FROM npc_actions WHERE id = ? AND player_id = ?", event.source_id, playerId);
+    if (action && (action.status === "proposed" || action.status === "in_progress")) {
+      try {
+        cancelNpcAction(playerId, String(action.id));
+      } catch {
+        run(
+          "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ? WHERE id = ? AND status IN ('proposed','in_progress')",
+          String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? nowIso()),
+          `Cancelled from Calendar: ${String(event.title)}`,
+          action.id,
+        );
+      }
+    }
+  }
+  run(
+    "UPDATE calendar_events SET status = 'cancelled', detail = detail || ? WHERE id = ? AND status = 'scheduled'",
+    " (Cancelled from Calendar)",
+    event.id,
+  );
+  return { message: `Cancelled: ${String(event.title)}`, state: getState(playerId) };
+}
+
 export function cancelNpcAction(playerId: string, rawActionId: unknown) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
@@ -8885,6 +9125,7 @@ export function cancelNpcAction(playerId: string, rawActionId: unknown) {
       channel,
       rememberText: `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Stopped: ${label}.`,
     });
+    cancelCalendarForAction(playerId, String(action.id), "Stopped by player");
     return { ok: true as const, status: "cancelled" as const, message: `You stopped: ${label}`, state: getState(playerId) };
   }
   if (action.initiator !== "npc") throw new GameError("Only actions the other person suggested can be cancelled this way.");
@@ -8895,6 +9136,7 @@ export function cancelNpcAction(playerId: string, rawActionId: unknown) {
     JSON.stringify({ ok: false, reason: "player_cancelled" }),
     action.id,
   );
+  cancelCalendarForAction(playerId, String(action.id), "Declined by player");
   const agreementId = action.agreement_id ? String(action.agreement_id) : null;
   if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Player declined", now, agreementId);
   postNpcMessage(playerId, npcId, `"Fair enough, ${playerFirst}. We will leave it."`, now, { provider: "scripted", kind: "action_cancelled", actionId: action.id }, channel, now);
@@ -8933,7 +9175,7 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
     if (reason) {
       const log = `${String(action.label)} stopped: ${reason}`;
       declineNpcAction(playerId, action, { now, reason, log, channel: action.channel === "face_to_face" ? "face_to_face" : "phone" });
-      await flushPendingActionReplies(playerId);
+      await flushActionRepliesSoon(playerId);
       return {
         ok: false as const,
         status: "refused" as const,
@@ -9216,6 +9458,7 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
       action.id,
     );
     if (isTangoAction(plan.type, plan.label)) recordTango(playerId, npcId, now);
+    syncActionCalendar(playerId, action, plan, now, String(npc.name), String(character.location_id));
     return {
       ok: true as const,
       status: "in_progress" as const,
@@ -9231,7 +9474,7 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
   }
 
   const result = finalizeNpcAction(playerId, action, now, plan);
-  await flushPendingActionReplies(playerId);
+  await flushActionRepliesSoon(playerId);
   result.state = getState(playerId);
   return result;
 }
@@ -9378,6 +9621,7 @@ function declineNpcAction(playerId: string, action: any, opts: {
   );
   const agreementId = action.agreement_id ? String(action.agreement_id) : null;
   if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", opts.reason, opts.now, agreementId);
+  cancelCalendarForAction(playerId, String(action.id), "Cancelled");
   if (opts.rememberText) rememberNpc(playerId, String(action.npc_id), opts.rememberText, "action", 3, opts.now);
   queueActionReply(playerId, String(action.npc_id), String(action.id), channel, "refused", String(action.label), null, detail);
 }
@@ -9411,6 +9655,75 @@ function queueActionReply(
     receipt,
     detail,
     nowIso(),
+  );
+}
+
+const RECORD_KIND_LABEL: Record<string, string> = { booking: "Booking", meeting: "Meeting", contract: "Contract" };
+
+function recordKindText(kind: unknown): string {
+  return RECORD_KIND_LABEL[String(kind ?? "")] ?? "";
+}
+
+/** Add or update the calendar entry for a booking, meeting or contract action. */
+function syncActionCalendar(
+  playerId: string,
+  action: any,
+  plan: any,
+  at: string,
+  npcName: string,
+  destLocation: string,
+): void {
+  const params = actionParams(action.params);
+  const kind = String(plan?.recordKind ?? params.record_kind ?? "");
+  if (!kind) return;
+  const title = `${String(action.label)}${npcName ? ` - ${npcName}` : ""}`;
+  let startAt = String(plan?.recordStartAt ?? params.record_start_at ?? at);
+  // Travel can push the clock past a slot planned before the move. Keep a
+  // booking or meeting one hour ahead of the moment it lands in the records.
+  if (
+    (kind === "booking" || kind === "meeting") &&
+    (!Number.isFinite(Date.parse(startAt)) || Date.parse(startAt) <= Date.parse(at))
+  ) {
+    startAt = addMinutes(at, 60);
+  }
+  const minutes = Number(plan?.recordMinutes ?? params.record_minutes ?? 0) || 0;
+  const detail =
+    `${recordKindText(kind)} with ${npcName} at ${locationName(destLocation)}.` +
+    `${minutes > 0 ? ` About ${minutes} min.` : ""} Reminders come 3 game days before and 3 hours before.`;
+  const existing = one("SELECT id FROM calendar_events WHERE player_id = ? AND source_id = ?", playerId, action.id);
+  if (existing) {
+    run(
+      "UPDATE calendar_events SET type = ?, title = ?, detail = ?, start_time = ?, location_id = ? WHERE id = ? AND status = 'scheduled'",
+      kind,
+      title,
+      detail,
+      startAt,
+      destLocation,
+      existing.id,
+    );
+  } else {
+    run(
+      `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status, source_id, reminder_flags)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 'scheduled', ?, '')`,
+      randomUUID(),
+      playerId,
+      kind,
+      title,
+      detail,
+      startAt,
+      destLocation,
+      action.id,
+    );
+  }
+}
+
+/** Cancel the calendar entry linked to a chat action. */
+function cancelCalendarForAction(playerId: string, actionId: string, note = "Cancelled"): void {
+  run(
+    "UPDATE calendar_events SET status = 'cancelled', detail = detail || ? WHERE player_id = ? AND source_id = ? AND status = 'scheduled'",
+    ` (${note})`,
+    playerId,
+    actionId,
   );
 }
 
@@ -9496,28 +9809,34 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
         ? `We had to stop: ${item.label}. ${item.reason ?? ""}`.trim()
         : `We just finished: ${item.label}${item.minutes ? ` after about ${item.minutes} min` : ""}. ${item.receipt ?? ""}`.trim();
     if (!aiEnabled) {
-      const line = items
-        .map((item) =>
-          item.kind === "refused"
-            ? `${npcFirst}: Let us leave it there. ${item.reason ?? ""}`.trim()
-            : `${npcFirst}: ${item.label} is done. ${item.receipt ?? ""}`.trim(),
-        )
-        .join(" ");
-      postNpcMessage(
-        pid,
-        npcId,
-        line,
-        now,
-        {
-          provider: "scripted",
-          kind: items.some((item) => item.kind === "refused") ? "action_refused" : "action_done",
-          actionId: actionId ?? undefined,
-        },
-        channel,
-        now,
-      );
-      for (const row of claimed) run("UPDATE pending_action_replies SET done_at = ? WHERE id = ?", now, row.id);
-      delivered += 1;
+      // AI is off. Post one short scripted line so the player sees the result,
+      // but keep the row pending. When AI is back, the follow-up reply and its
+      // suggested action follow from the same queued row.
+      const unscripted = claimed.filter((row) => !row.scripted_at);
+      if (unscripted.length > 0) {
+        const line = items
+          .map((item) =>
+            item.kind === "refused"
+              ? `${npcFirst}: Let us leave it there. ${item.reason ?? ""}`.trim()
+              : `${npcFirst}: ${item.label} is done. ${item.receipt ?? ""}`.trim(),
+          )
+          .join(" ");
+        postNpcMessage(
+          pid,
+          npcId,
+          line,
+          now,
+          {
+            provider: "scripted",
+            kind: items.some((item) => item.kind === "refused") ? "action_refused" : "action_done",
+            actionId: actionId ?? undefined,
+          },
+          channel,
+          now,
+        );
+        for (const row of unscripted) run("UPDATE pending_action_replies SET scripted_at = ? WHERE id = ?", nowIso(), row.id);
+      }
+      release();
       continue;
     }
     if (!takeAiBudget(pid)) {
@@ -9544,6 +9863,26 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
     delivered += 1;
   }
   return delivered;
+}
+
+/**
+ * Deliver action follow-ups without holding up the action response. When the AI
+ * is slow or down, the background sweep delivers the reply and its suggested
+ * action when the model is back.
+ */
+async function flushActionRepliesSoon(playerId: string, waitMs = 6000): Promise<void> {
+  const job = flushPendingActionReplies(playerId)
+    .then(() => undefined)
+    .catch((error) => console.error("Action reply flush failed:", error instanceof Error ? error.message : error));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    job,
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, waitMs);
+      (timer as { unref?: () => void }).unref?.();
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
 }
 
 /** Finish an action that is in progress. Uses the scheduled end time. */
@@ -9674,6 +10013,9 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
   }
 
   const destLocation = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? finalPlan.locationId);
+  if (finalPlan.recordKind) {
+    syncActionCalendar(playerId, action, finalPlan, clock, String(npc.name), destLocation);
+  }
   if (actor === "both") {
     run(
       `INSERT INTO npc_overrides (player_id, npc_id, location_id, activity, until, created_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -9824,7 +10166,7 @@ export async function completeNpcAction(playerId: string, rawActionId: unknown) 
     const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? completesAt);
     const log = `${String(action.label)} stopped: ${reason}`;
     declineNpcAction(playerId, action, { now, reason, log, channel: action.channel === "face_to_face" ? "face_to_face" : "phone" });
-    await flushPendingActionReplies(playerId);
+    await flushActionRepliesSoon(playerId);
     const state = getState(playerId);
     const relNow = state.relationships.find((r: any) => r.npc_id === action.npc_id);
     return {
@@ -9849,7 +10191,7 @@ export async function completeNpcAction(playerId: string, rawActionId: unknown) 
   // Mark the row done-pending by clearing in_progress; finalize uses stored plan.
   run("UPDATE npc_actions SET status = 'proposed' WHERE id = ? AND status = 'in_progress'", action.id);
   const result = finalizeNpcAction(playerId, action, completesAt, storedPlan);
-  await flushPendingActionReplies(playerId);
+  await flushActionRepliesSoon(playerId);
   result.state = getState(playerId);
   return result;
 }

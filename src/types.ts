@@ -601,6 +601,9 @@ export interface CalendarEvent {
   deadline: string | null;
   location_id: string | null;
   status: string;
+  /** Chat action that booked this event, when it came from one. */
+  source_id?: string | null;
+  reminder_flags?: string | null;
 }
 
 export interface NotificationAttachment {
@@ -721,6 +724,10 @@ export interface NpcAction {
     total_cost?: number;
     condition?: string | null;
     requires_trust?: number | null;
+    record_kind?: "booking" | "meeting" | "contract" | null;
+    record_title?: string | null;
+    record_start_at?: string | null;
+    record_minutes?: number | null;
   };
   created_at: string;
   initiator?: "player" | "npc";
