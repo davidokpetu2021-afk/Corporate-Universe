@@ -339,7 +339,15 @@ export default function TalkScreen() {
         </div>
       ) : null}
 
-      <ActionPanel actions={together ? actions : []} disabled={busy !== null || !together} onAct={(action) => void act(action)} onCancel={(action) => void cancel(action)} />
+      <ActionPanel
+        actions={together ? actions : []}
+        inProgress={together ? runningInProgress : []}
+        disabled={busy !== null || !together}
+        now={state.save.now}
+        onAct={(action) => void act(action)}
+        onCancel={(action) => void cancel(action)}
+        onStop={(action) => void cancel(action)}
+      />
 
       <form
         className="composer"

@@ -7635,6 +7635,7 @@ export function dialogueContext(
       rivalry: Number(relationship.rivalry),
     },
     tie: (relationship.kind as string) ?? "colleague",
+    tango: tangoStateFor(playerId, npcKey(npc), now),
     moment: momentAt(now, character.location_id, npcLocationAt(viewNpc, now), npcActivityAt(viewNpc, now)),
     channel: channelKey,
     recent: recent.map((m) => ({
@@ -8161,6 +8162,50 @@ function rememberNpc(playerId: string, npcId: string, summary: string, memoryTyp
   );
 }
 
+// Tango is the PG code word for sex. It can happen at most twice in one game
+// day and never on two days in a row. The memory row id is a hash of the
+// player, the NPC and the moment, so the server can find the last time it
+// happened from the same inputs.
+const TANGO_MAX_PER_DAY = 2;
+function tangoHash(text: string): string {
+  let hash = 2166136261;
+  for (const ch of text) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return `${hash.toString(16)}-${text.length}`;
+}
+function isTangoAction(kind: unknown, label: unknown): boolean {
+  const text = `${String(kind ?? "")} ${String(label ?? "")}`.replace(/_/g, " ").toLowerCase();
+  return /\btango(?:s|ing)?\b/.test(text) || /\b(?:sex|make love|lovemaking|sleep together)\b/.test(text);
+}
+function tangoStateFor(playerId: string, npcId: string, now: string) {
+  const rows = many(
+    "SELECT happened_at FROM tango_memory WHERE player_id = ? AND npc_id = ? ORDER BY happened_at DESC LIMIT 12",
+    playerId,
+    npcId,
+  );
+  const today = String(now).slice(0, 10);
+  const todayCount = rows.filter((r) => String(r.happened_at).slice(0, 10) === today).length;
+  const last = rows[0] ? String(rows[0].happened_at) : null;
+  const lastDay = last ? last.slice(0, 10) : null;
+  const yesterday = last
+    ? new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10)
+    : null;
+  const allowed = todayCount < TANGO_MAX_PER_DAY && (!lastDay || lastDay !== yesterday);
+  return { allowed, todayCount, lastDay, maxPerDay: TANGO_MAX_PER_DAY };
+}
+function recordTango(playerId: string, npcId: string, at: string): void {
+  run(
+    "INSERT OR IGNORE INTO tango_memory (id, player_id, npc_id, day, happened_at) VALUES (?, ?, ?, ?, ?)",
+    tangoHash(`${playerId}|${npcId}|${at}`),
+    playerId,
+    npcId,
+    String(at).slice(0, 10),
+    at,
+  );
+}
+
 /** Expire overdue agreements, stale action buttons and finished NPC visits. */
 function expireNpcState(playerId: string, now: string) {
   if (!now) return;
@@ -8188,6 +8233,18 @@ function expireNpcState(playerId: string, now: string) {
            SELECT 1 FROM agreements a WHERE a.id = npc_actions.agreement_id AND a.status IN ('expired', 'broken'))))`,
     playerId,
     addMinutes(now, -24 * 60),
+  );
+  // Only the newest button stays on each thread. Older live proposals are cleared.
+  run(
+    `UPDATE npc_actions SET status = 'expired'
+     WHERE player_id = ? AND status = 'proposed'
+       AND EXISTS (
+         SELECT 1 FROM npc_actions newer
+         WHERE newer.player_id = npc_actions.player_id AND newer.npc_id = npc_actions.npc_id
+           AND newer.channel = npc_actions.channel AND newer.status = 'proposed'
+           AND (newer.created_at > npc_actions.created_at
+             OR (newer.created_at = npc_actions.created_at AND newer.rowid > npc_actions.rowid)))`,
+    playerId,
   );
   run("DELETE FROM npc_overrides WHERE player_id = ? AND until < ?", playerId, now);
   // An affair clue is a passing nudge. Drop it after its short life.
@@ -8436,6 +8493,8 @@ function createProposedAction(
     }
     validUntil = running.completes_at ? String(running.completes_at) : null;
   }
+  // Tango (sex) is limited to two per game day and never two days in a row.
+  if (isTangoAction(raw.type, raw.label) && !tangoStateFor(playerId, npcId, now).allowed) return null;
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
   const plan = resolveActionPlan(playerId, raw, now, String(character?.location_id ?? DEFAULT_HOME));
   const old = many(
@@ -8628,8 +8687,9 @@ export function cancelNpcAction(playerId: string, rawActionId: unknown) {
   if (typeof rawActionId !== "string" || rawActionId.length < 4) throw new GameError("Choose an action.");
   const action = one("SELECT * FROM npc_actions WHERE id = ? AND player_id = ?", rawActionId, playerId);
   if (!action) throw new GameError("Action not found.", 404);
-  if (action.status !== "proposed") throw new GameError("This action is no longer available.");
-  if (action.initiator !== "npc") throw new GameError("Only actions the other person suggested can be cancelled this way.");
+  if (action.status !== "proposed" && action.status !== "in_progress") {
+    throw new GameError("This action is no longer available.");
+  }
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
   const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
@@ -8641,6 +8701,21 @@ export function cancelNpcAction(playerId: string, rawActionId: unknown) {
   const channel: "phone" | "face_to_face" = action.channel === "face_to_face" ? "face_to_face" : "phone";
   const npcId = String(action.npc_id);
   const label = String(action.label);
+  // A running action can always be stopped with the cancel x.
+  if (action.status === "in_progress") {
+    const log = `${playerFirst} stopped: ${label} · ${clockText(now)}`;
+    declineNpcAction(playerId, action, {
+      now,
+      reason: `${playerFirst} stopped it`,
+      log,
+      resultReason: "player_stopped",
+      detail: `${playerFirst} stopped it`,
+      channel,
+      rememberText: `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(now)} Stopped: ${label}.`,
+    });
+    return { ok: true as const, status: "cancelled" as const, message: `You stopped: ${label}`, state: getState(playerId) };
+  }
+  if (action.initiator !== "npc") throw new GameError("Only actions the other person suggested can be cancelled this way.");
   run(
     "UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?",
     now,
@@ -8911,9 +8986,11 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
         { type: plan.type, label: plan.label },
       );
     if (!continues) return fail("unavailable", `Finish or stop "${String(running.label)}" first.`);
+    // The continuation stays inside the original time bracket. It never adds
+    // its minutes on top of the attempt.
     const runningEnd = running.completes_at ? String(running.completes_at) : now;
-    const base = Date.parse(runningEnd) > Date.parse(now) ? runningEnd : now;
-    const newEnd = addMinutes(base, Math.max(1, plan.durationMinutes));
+    const newEnd =
+      Date.parse(runningEnd) > Date.parse(now) ? runningEnd : addMinutes(now, Math.max(1, plan.durationMinutes));
     run("UPDATE npc_actions SET completes_at = ? WHERE id = ?", newEnd, running.id);
     run(
       "UPDATE npc_actions SET status = 'done', executed_at = ?, receipt = NULL, result = ? WHERE id = ?",
@@ -8963,6 +9040,7 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
       JSON.stringify(plan),
       action.id,
     );
+    if (isTangoAction(plan.type, plan.label)) recordTango(playerId, npcId, now);
     return {
       ok: true as const,
       status: "in_progress" as const,
@@ -9004,7 +9082,7 @@ function affairClueCutoff(now: string): string {
 function maybeLeakAffairToKemi(playerId: string, npcId: string, npc: Row, label: string, now: string) {
   if (npcId === "npc-kemi") return;
   if (String(npc.gender ?? "") !== "female") return;
-  const romantic = /\b(intimate|intimacy|romance|romantic|kiss|kisses|kissing|flirt|flirting|cuddle|cuddling|massage|date|dinner date|affair|night together|bed)\b/i.test(label);
+  const romantic = /\b(intimate|intimacy|romance|romantic|kiss|kisses|kissing|flirt|flirting|cuddle|cuddling|massage|date|dinner date|affair|night together|bed|tango|tangos|tangoing|sex)\b/i.test(label);
   if (!romantic) return;
   if (Math.random() > 0.35) return;
   const recent = one(
@@ -9077,7 +9155,7 @@ function midActionRefusalReason(playerId: string, action: any, now: string): str
   if (requiresTrust !== null && Number.isFinite(requiresTrust) && Number(relationship.trust) < requiresTrust) {
     return `${npcFirst} no longer trusts you enough for this.`;
   }
-  if (/intimate|romance|kiss|flirt/i.test(`${String(action.kind ?? "")} ${String(action.label ?? "")}`) && heavilyPregnant(playerId, String(action.npc_id))) {
+  if (/intimate|romance|kiss|flirt|tango|sex/i.test(`${String(action.kind ?? "")} ${String(action.label ?? "")}`) && heavilyPregnant(playerId, String(action.npc_id))) {
     return `${npcFirst} is too far along for that right now.`;
   }
   if (actor === "both" && relationshipAllTimeLow({ trust: Number(relationship.trust), respect: Number(relationship.respect), loyalty: Number(relationship.loyalty) })) {
@@ -9215,19 +9293,33 @@ export async function flushPendingActionReplies(playerId?: string): Promise<numb
     );
     const now = String(save.now);
     const context = dialogueContext(pid, npc, relationship, character, employment, channel, now);
-    const items = claimed.map((row) => ({
-      label: String(row.label ?? ""),
-      receipt: row.receipt ? String(row.receipt) : null,
-      kind: (row.kind === "refused" ? "refused" : "done") as "done" | "refused",
-      reason: row.detail ? String(row.detail) : null,
-    }));
+    const items = claimed.map((row) => {
+      // Tell the NPC how long the action took, so the follow-up fits its time.
+      let minutes: number | null = null;
+      if (row.action_id) {
+        const a = one("SELECT started_at, completes_at FROM npc_actions WHERE id = ?", row.action_id);
+        if (a && a.started_at && a.completes_at) {
+          minutes = Math.max(
+            1,
+            Math.round((Date.parse(String(a.completes_at)) - Date.parse(String(a.started_at))) / 60_000),
+          );
+        }
+      }
+      return {
+        label: String(row.label ?? ""),
+        receipt: row.receipt ? String(row.receipt) : null,
+        kind: (row.kind === "refused" ? "refused" : "done") as "done" | "refused",
+        reason: row.detail ? String(row.detail) : null,
+        minutes,
+      };
+    });
     context.justFinishedAction = items[0];
     context.alsoFinishedActions = items.slice(1);
     const npcFirst = String(npc.name).split(" ")[0] || "They";
     const describe = (item: (typeof items)[number]) =>
       item.kind === "refused"
         ? `We had to stop: ${item.label}. ${item.reason ?? ""}`.trim()
-        : `We just finished: ${item.label}. ${item.receipt ?? ""}`.trim();
+        : `We just finished: ${item.label}${item.minutes ? ` after about ${item.minutes} min` : ""}. ${item.receipt ?? ""}`.trim();
     if (!aiEnabled) {
       const line = items
         .map((item) =>
@@ -9394,7 +9486,7 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
       playerId,
     );
   }
-  if (/intimate|romance|kiss|flirt/i.test(`${finalPlan.type} ${finalPlan.label}`)) {
+  if (/intimate|romance|kiss|flirt|tango|sex/i.test(`${finalPlan.type} ${finalPlan.label}`)) {
     const ch = one("SELECT energy FROM characters WHERE player_id = ?", playerId);
     run(
       "UPDATE characters SET energy = ? WHERE player_id = ?",
@@ -9439,6 +9531,8 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
 
   rememberNpc(playerId, npcId, `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(clock)} Kept agreement.`, "action", 4, clock);
   maybeLeakAffairToKemi(playerId, npcId, rawNpc, label, clock);
+  // Timed Tango was recorded at its start; a quick Tango is recorded here.
+  if (!wasInProgress && isTangoAction(action.kind, label)) recordTango(playerId, npcId, clock);
   let witnessCount = 0;
   const witnessRows = many("SELECT * FROM npcs WHERE death_date IS NULL AND COALESCE(extra, 0) = 0 AND id != ?", npcId);
   for (const row of witnessRows) {
@@ -9623,10 +9717,20 @@ function inProgressActionsFor(playerId: string): Record<string, unknown>[] {
 
 /** Live action buttons and recent receipts for the player's chat screens. */
 function npcActionsFor(playerId: string): Record<string, unknown>[] {
-  return many(
+  const rows = many(
     "SELECT id, npc_id, channel, kind, label, params, created_at FROM npc_actions WHERE player_id = ? AND status = 'proposed' ORDER BY created_at DESC LIMIT 20",
     playerId,
-  ).map((row) => ({
+  );
+  // One live button per chat thread. The newest proposal wins.
+  const seen = new Set<string>();
+  return rows
+    .filter((row) => {
+      const key = `${String(row.npc_id)}|${String(row.channel ?? "phone")}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((row) => ({
     id: String(row.id),
     npc_id: String(row.npc_id),
     channel: String(row.channel),

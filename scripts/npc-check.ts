@@ -861,7 +861,7 @@ async function checkNpc(): Promise<void> {
     .all(playerId) as { id: string; completes_at: string }[];
   assert.equal(stillRunning.length, 1, "only one attempt runs at a time");
   assert.equal(stillRunning[0].id, runningEat!.id, "the continuation folds into the running attempt");
-  assert.ok(Date.parse(stillRunning[0].completes_at) > Date.parse(runningBefore.completes_at), "the continuation adds its time to the attempt");
+  assert.equal(stillRunning[0].completes_at, runningBefore.completes_at, "the continuation stays inside the original time bracket");
   const queuedCont = db.prepare("SELECT COUNT(*) AS n FROM pending_action_replies WHERE player_id = ? AND done_at IS NULL").get(playerId) as { n: number };
   assert.equal(queuedCont.n, 0, "a folded continuation queues no extra reply");
 
@@ -929,6 +929,81 @@ async function checkNpc(): Promise<void> {
   );
   const contAgainRow = db.prepare("SELECT status FROM npc_actions WHERE id = ?").get(contAgain!.id) as { status: string };
   assert.equal(contAgainRow.status, "expired", "the expired suggestion is closed");
+
+  // 31. A running action can be stopped with the cancel x, and Tango is limited
+  // to two per game day and never on two days in a row.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("DELETE FROM tango_memory WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T19:00:00.000Z", playerId);
+  nextAi = {
+    dialogue: "Let us eat first.",
+    intent: "propose_action",
+    suggested_action: { type: "eat_together", label: "Eat together", actor: "both", location_id: "old-town-market", item: "meals", quantity: 1, duration_minutes: 30 },
+  };
+  await sendMessage(playerId, "npc-kemi", "I am hungry. Let us eat together.");
+  state = await getState(playerId);
+  const stopMeal = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && (a.channel ?? "phone") === "phone" && a.label === "Eat together");
+  assert.ok(stopMeal, "a timed meal button shows");
+  await executeNpcAction(playerId, stopMeal!.id);
+  const stopped = domain.cancelNpcAction(playerId, stopMeal!.id);
+  assert.equal(stopped.status, "cancelled", "a running action can be cancelled");
+  const stoppedRow = db.prepare("SELECT status, receipt FROM npc_actions WHERE id = ?").get(stopMeal!.id) as { status: string; receipt: string | null };
+  assert.equal(stoppedRow.status, "declined", "the stopped action is closed");
+  assert.match(String(stoppedRow.receipt), /stopped/i, "the stopped action logs a receipt");
+  assert.equal(
+    ((await getState(playerId)).inProgressActions ?? []).some((a: any) => a.id === stopMeal!.id),
+    false,
+    "the stopped action leaves the running list",
+  );
+
+  // Tango: max twice per game day, never on two days in a row.
+  const tangoSuggestion = {
+    dialogue: "Come here, let us tango.",
+    intent: "propose_action",
+    suggested_action: { type: "tango", label: "Tango with Amara", actor: "both", location_id: null, duration_minutes: 0 },
+  };
+  const sendTangoDay = async (body: string, day: string) => {
+    // Keep random NPC-initiated chats out of this narrow check.
+    db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run(`${day}T19:00:00.000Z`, playerId);
+    nextAi = tangoSuggestion;
+    const sent = await sendMessage(playerId, "npc-friend-amara", body);
+    if (sent && (sent as { waiting?: boolean }).waiting) await domain.retryPendingReplies();
+  };
+  await sendTangoDay("Let us tango.", "2026-01-10");
+  state = await getState(playerId);
+  const tango1 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara");
+  assert.ok(tango1, "the first Tango of the day is offered");
+  assert.ok(lastSystemPrompt.includes("PG code word for sex"), "the prompt knows Tango is the code word for sex");
+  await executeNpcAction(playerId, tango1!.id);
+  await sendTangoDay("One more tango?", "2026-01-10");
+  state = await getState(playerId);
+  const tango2 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara");
+  assert.ok(tango2, "the second Tango of the day is offered");
+  await executeNpcAction(playerId, tango2!.id);
+  await sendTangoDay("Tango again?", "2026-01-10");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    false,
+    "no third Tango in one game day",
+  );
+  // Next day: never two days in a row.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-11T19:00:00.000Z", playerId);
+  await sendTangoDay("Tango today?", "2026-01-11");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    false,
+    "Tango does not happen on two days in a row",
+  );
+  // One rest day later it can return.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-12T19:00:00.000Z", playerId);
+  await sendTangoDay("Tango today?", "2026-01-12");
+  state = await getState(playerId);
+  assert.ok(
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    "Tango returns after a rest day",
+  );
 
   console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt and the one follow-up reply all work.");
 }

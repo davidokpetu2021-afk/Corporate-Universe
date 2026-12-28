@@ -63,19 +63,66 @@ export function parseMeta(raw: string | null): MessageMeta | null {
  */
 export function ActionPanel({
   actions,
+  inProgress = [],
   disabled,
+  now,
   onAct,
   onCancel,
+  onStop,
 }: {
   actions: NpcAction[];
+  inProgress?: NpcAction[];
   disabled: boolean;
+  now?: string;
   onAct: (action: NpcAction) => void;
   onCancel?: (action: NpcAction) => void;
+  onStop?: (action: NpcAction) => void;
 }) {
-  if (actions.length === 0) return null;
+  // One live suggestion per thread, and at most one running action.
+  const running = inProgress[0];
+  const action = actions[0];
+  if (!running && !action) return null;
+  const cancelStyle = {
+    position: "absolute" as const,
+    top: 2,
+    right: 2,
+    zIndex: 2,
+    background: "transparent",
+    border: "none",
+    cursor: "pointer",
+    fontSize: 12,
+    lineHeight: 1,
+    padding: 2,
+  };
+  const left = running?.completes_at && now
+    ? Math.max(0, Math.round((Date.parse(running.completes_at) - Date.parse(now)) / 60_000))
+    : 0;
   return (
     <div className="action-panel">
-      {actions.map((action) => {
+      {running ? (
+        <div key={`running-${running.id}`} className="action-btn-wrap" style={{ position: "relative" }}>
+          {onStop ? (
+            <button
+              type="button"
+              className="action-cancel"
+              aria-label="Stop this action"
+              disabled={disabled}
+              onClick={(e) => {
+                e.stopPropagation();
+                onStop(running);
+              }}
+              style={cancelStyle}
+            >
+              ×
+            </button>
+          ) : null}
+          <div className="action-btn action-running" role="status">
+            <span className="action-label">{running.label}</span>
+            <span className="action-meta">In progress{left > 0 ? ` · ≈${left} min left` : ""}</span>
+          </div>
+        </div>
+      ) : null}
+      {action ? (() => {
         const p = action.params ?? {};
         const cost = Number(p.total_cost ?? 0);
         const notes: string[] = [];
@@ -98,7 +145,7 @@ export function ActionPanel({
                   e.stopPropagation();
                   onCancel(action);
                 }}
-                style={{ position: "absolute", top: 2, right: 2, zIndex: 2, background: "transparent", border: "none", cursor: "pointer", fontSize: 12, lineHeight: 1, padding: 2 }}
+                style={cancelStyle}
               >
                 ×
               </button>
@@ -114,7 +161,7 @@ export function ActionPanel({
             </button>
           </div>
         );
-      })}
+      })() : null}
     </div>
   );
 }

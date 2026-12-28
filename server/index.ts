@@ -705,10 +705,13 @@ app.post("/api/npc-actions/execute", asyncRoute(async (req, res) => {
   res.json(await executeNpcAction(player.id as string, req.body?.actionId));
 }));
 
-app.post("/api/npc-actions/cancel", (req, res) => {
+app.post("/api/npc-actions/cancel", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  res.json(cancelNpcAction(player.id as string, req.body?.actionId));
-});
+  const result = cancelNpcAction(player.id as string, req.body?.actionId);
+  // A stopped running action gets a short follow-up reply when possible.
+  if (result.status === "cancelled") void flushPendingActionReplies(player.id as string).catch(() => {});
+  res.json(result);
+}));
 
 app.get("/api/messages/archive", (req, res) => {
   const player = requirePlayer(req.query.key);

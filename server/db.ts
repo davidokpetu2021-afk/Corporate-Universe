@@ -898,6 +898,18 @@ CREATE TABLE IF NOT EXISTS pending_action_replies (
 ensureColumn("pending_action_replies", "done_at", "TEXT");
 ensureColumn("pending_action_replies", "claimed_at", "TEXT");
 
+// Tango (the PG code word for sex) history. Each id is a hash of the player,
+// the NPC and the moment, so the server can find the last time it happened.
+db.exec(`
+CREATE TABLE IF NOT EXISTS tango_memory (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  day TEXT NOT NULL,
+  happened_at TEXT NOT NULL
+);
+`);
+
 // ---------------------------------------------------------------------------
 // Personal business ownership (section 12) and BOARDROOM (section 13).
 // These tables keep the formation file, licences, premises and the decisions

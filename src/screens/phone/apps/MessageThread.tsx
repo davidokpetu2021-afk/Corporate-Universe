@@ -5,7 +5,8 @@ import { Avatar, Banner, CopyButton, Empty } from "../../../components/Bits";
 import { clock } from "../../../lib/format";
 import { api } from "../../../lib/api";
 import { LineIcon } from "../../../components/Icons";
-import { relationshipText, ThreadArchive, threadEntries } from "./shared";
+import type { NpcAction } from "../../../types";
+import { ActionPanel, relationshipText, ThreadArchive, threadEntries } from "./shared";
 
 /** Number of message bubbles that sit below the visible part of the list. */
 function countBelowFold(el: HTMLElement): number {
@@ -20,7 +21,7 @@ function countBelowFold(el: HTMLElement): number {
 export function MessageThread() {
   const { npcId } = useParams();
   const state = useGameState();
-  const { sendMessage, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
+  const { sendMessage, executeAction, cancelAction, busy, error, refresh, typingNpcs, hiddenMessageIds } = useGame();
   const [draft, setDraft] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const [showScrollDown, setShowScrollDown] = useState(false);
@@ -42,6 +43,12 @@ export function MessageThread() {
     (state.messages ?? []).some((m) => m.npc_id === npcId && (m.channel ?? "phone") === "face_to_face");
   const pending = (state.pendingReplies ?? []).find(
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "phone",
+  );
+  const actions = (state.npcActions ?? []).filter(
+    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "phone",
+  );
+  const inProgress = (state.inProgressActions ?? []).filter(
+    (a) => a.npc_id === npcId && (a.channel ?? "phone") === "phone",
   );
   const typing = Boolean(typingNpcs[typingKeyFor(npcId ?? "", "phone")]);
   const lastMessage = [...thread].reverse().find((entry) => entry.kind === "message");
@@ -100,6 +107,18 @@ export function MessageThread() {
     if (!text || busy !== null) return;
     setDraft("");
     await sendMessage(rel.npc_id, text);
+    scrollDown();
+  };
+
+  const act = async (action: NpcAction) => {
+    if (busy !== null) return;
+    await executeAction(action.id);
+    scrollDown();
+  };
+
+  const cancel = async (action: NpcAction) => {
+    if (busy !== null) return;
+    await cancelAction(action.id);
     scrollDown();
   };
 
@@ -228,6 +247,16 @@ export function MessageThread() {
 
       {toolError ? <Banner tone="bad">{toolError}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
+
+      <ActionPanel
+        actions={actions}
+        inProgress={inProgress}
+        disabled={busy !== null}
+        now={state.save.now}
+        onAct={(action) => void act(action)}
+        onCancel={(action) => void cancel(action)}
+        onStop={(action) => void cancel(action)}
+      />
 
       <form
         className="wa-composer composer"
