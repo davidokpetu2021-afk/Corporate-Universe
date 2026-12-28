@@ -351,6 +351,32 @@ export function characterAge(character: Row, iso: string): number {
   return Number.isFinite(year) ? year - birth : base;
 }
 
+/** Make sure a real NPC has a relationship row for this player. */
+function ensureNpcRelationship(playerId: string, npcId: string): Row | undefined {
+  const existing = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (existing) return existing;
+  const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
+  if (!rawNpc) return undefined;
+  const seed = NPCS.find((n) => n.id === npcId);
+  const base = seed?.base ?? { trust: 6, respect: 18, loyalty: 0, affection: 4, fear: 0, rivalry: 0, influence: 10 };
+  run(
+    `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 'stranger', 0)`,
+    randomUUID(),
+    playerId,
+    npcId,
+    base.trust,
+    base.respect,
+    base.loyalty,
+    base.affection,
+    base.fear,
+    base.rivalry,
+    base.influence,
+    nowIso(),
+  );
+  return one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+}
+
 /** Ask a person, face to face, for their number. Senior people refuse. */
 export function askForNumber(playerId: string, npcId: unknown) {
   if (typeof npcId !== "string") throw new GameError("Choose a person.");
@@ -358,7 +384,7 @@ export function askForNumber(playerId: string, npcId: unknown) {
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
   if (!save) throw new GameError("Save not found.", 404);
   const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
-  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  const relationship = rawNpc ? ensureNpcRelationship(playerId, npcId) : undefined;
   if (!rawNpc || !relationship) throw new GameError("Person not found.", 404);
   const npc = npcForPlayer(rawNpc, playerId);
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
@@ -4712,12 +4738,86 @@ export function getState(playerId: string) {
     };
   })();
 
+  // Real people at the player's current place. A relationship row is not
+  // needed for an NPC to be seen: anyone in the building appears here.
+  const hereId = String(character.location_id);
+  const linkedNpcIds = new Set(relationships.map((r: any) => String(r.npc_id)));
+  const unlinkedHere: any[] = [];
+  for (const rawNpc of many("SELECT * FROM npcs")) {
+    const npcId = String(rawNpc.id);
+    if (linkedNpcIds.has(npcId) || rawNpc.death_date) continue;
+    const person = npcForPlayer(rawNpc, playerId);
+    const routine = npcRoutine(person, String(save.now));
+    if (routine.location !== hereId) continue;
+    const avail = npcAvailability(person, String(save.now));
+    const seed = NPCS.find((n) => n.id === npcId);
+    const base = seed?.base ?? { trust: 6, respect: 18, loyalty: 0, affection: 4, fear: 0, rivalry: 0, influence: 10 };
+    const role = String(person.role ?? "");
+    const company = person.company_id ? one("SELECT name FROM companies WHERE id = ?", person.company_id) : null;
+    unlinkedHere.push({
+      id: `seen-${npcId}`,
+      player_id: playerId,
+      npc_id: npcId,
+      name: person.name,
+      role,
+      age: person.age,
+      personality: person.personality,
+      bio: person.bio,
+      location_id: person.location_id,
+      neighbourhood_id: person.neighbourhood_id ?? null,
+      school_id: person.school_id ?? null,
+      education_level: person.education_level ?? null,
+      health_facility_id: person.health_facility_id ?? null,
+      religion: person.religion ?? null,
+      religious_institution_id: person.religious_institution_id ?? null,
+      sport_facility_id: person.sport_facility_id ?? null,
+      sport_interest: person.sport_interest ?? null,
+      civic_institution_id: person.civic_institution_id ?? null,
+      corporate_location_id: person.corporate_location_id ?? null,
+      company_id: person.company_id ?? null,
+      company_name: (company?.name as string) ?? null,
+      knowledge_scope: String(person.knowledge_scope ?? ""),
+      rank: npcRank(role),
+      phone: null,
+      is_contact: false,
+      can_talk: npcRank(role) <= myRank + 3,
+      current_location: routine.location,
+      current_activity: routine.activity,
+      account_number: accountNumberFor(npcId),
+      online: avail.online,
+      busy: avail.busy,
+      online_label: avail.label,
+      next_online: avail.nextOnline,
+      birth_date: person.birth_date ?? null,
+      life_stage: person.life_stage ?? null,
+      life_stage_label: person.life_stage ? lifeStageFor(Number(person.age ?? 30)).label : null,
+      gender: person.gender ?? null,
+      stamina: Number(person.stamina ?? 100),
+      household_label: person.household_label ?? null,
+      deceased: false,
+      stage: "stranger",
+      last_npc_message_at: null,
+      extra: Number(person.extra ?? 0) === 1,
+      trust: base.trust,
+      respect: base.respect,
+      loyalty: base.loyalty,
+      affection: base.affection,
+      fear: base.fear,
+      rivalry: base.rivalry,
+      influence: base.influence,
+      summary: "",
+      updated_at: String(save.now),
+      kind: "stranger",
+    });
+  }
+  const locationPeople = [
+    ...relationships.filter((r: any) => r.current_location === hereId && !r.deceased),
+    ...unlinkedHere,
+  ];
   // Fake crowd for the place the player is standing in right now.
-  const presentHere = relationships.filter(
-    (r: any) => r.current_location === String(character.location_id) && !r.deceased,
-  ).length;
+  const presentHere = locationPeople.length;
   const locationCrowd = locationCrowdAt(
-    String(character.location_id),
+    hereId,
     String(save.now),
     presentHere,
     isHoliday(String(save.now)),
@@ -4739,6 +4839,7 @@ export function getState(playerId: string) {
     payroll,
     companies,
     relationships,
+    locationPeople,
     locationCrowd,
     transactions,
     calendar: events,
@@ -7942,7 +8043,10 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   const channelKey = channel === "face_to_face" ? "face_to_face" : "phone";
 
   const rawNpc = one("SELECT * FROM npcs WHERE id = ?", npcId);
-  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  const relationship =
+    rawNpc && channelKey === "face_to_face"
+      ? ensureNpcRelationship(playerId, npcId)
+      : one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
   if (!rawNpc || !relationship) throw new GameError("Contact not found.", 404);
   const npc = npcForPlayer(rawNpc, playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
@@ -8860,7 +8964,10 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
   const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
-  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
+  const relationship =
+    rawNpc && action.channel === "face_to_face"
+      ? ensureNpcRelationship(playerId, String(action.npc_id))
+      : one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
   if (!save || !character || !personal || !rawNpc || !relationship) throw new GameError("Action not found.", 404);
   const npc = npcForPlayer(rawNpc, playerId);
   const now = String(save.now);
@@ -9445,7 +9552,10 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
   const personal = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const rawNpc = one("SELECT * FROM npcs WHERE id = ?", action.npc_id);
-  const relationship = one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
+  const relationship =
+    rawNpc && action.channel === "face_to_face"
+      ? ensureNpcRelationship(playerId, String(action.npc_id))
+      : one("SELECT * FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, action.npc_id);
   if (!save || !character || !personal || !rawNpc || !relationship) throw new GameError("Action not found.", 404);
   const npc = npcForPlayer(rawNpc, playerId);
   const now = completionTime;

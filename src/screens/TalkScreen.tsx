@@ -31,7 +31,9 @@ export default function TalkScreen() {
   const [toolError, setToolError] = useState<string | null>(null);
   const [runningAction, setRunningAction] = useState<{ label: string; minutes: number } | null>(null);
 
-  const rel = state.relationships.find((r) => r.npc_id === npcId);
+  const rel =
+    state.relationships.find((r) => r.npc_id === npcId) ??
+    state.locationPeople?.find((p) => p.npc_id === npcId);
   const pending = (state.pendingReplies ?? []).find(
     (p) => p.npc_id === npcId && (p.channel ?? "phone") === "face_to_face",
   );

@@ -308,10 +308,10 @@ export default function LocationScreen() {
     );
   }
 
-  // Everyone in the building: managers, staff, clients and cleaners.
-  const nearbyPeople = state.relationships
-    .filter((r) => r.current_location === location.id)
-    .sort((a, b) =>
+  // Everyone in the building, contact or not.
+  const nearbyPeople = [
+    ...(state.locationPeople ?? state.relationships.filter((r) => r.current_location === location.id)),
+  ].sort((a, b) =>
       Number(b.is_contact) - Number(a.is_contact) ||
       Number(b.can_talk) - Number(a.can_talk) ||
       a.rank - b.rank ||

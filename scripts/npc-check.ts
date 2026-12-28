@@ -1085,7 +1085,33 @@ async function checkNpc(): Promise<void> {
   assert.equal(liveCrowd!.total, realHere + liveCrowd!.people.length, "total people counts real contacts plus fake crowd");
   assert.ok(liveCrowd!.crowd >= Math.ceil(liveCrowd!.total * 0.55), "fake crowd is at least 55% of the place");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour and the fake crowd all work.");
+  // 34. A real NPC can be seen and talked to in person without a contact row.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-11T09:00:00.000Z", playerId);
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run("gracefield-community-church", playerId);
+  db.prepare("DELETE FROM relationships WHERE player_id = ? AND npc_id = 'npc-venue-gracefield-pastor'").run(playerId);
+  state = await getState(playerId);
+  const seenPastor = (state.locationPeople ?? []).find((p: any) => p.npc_id === "npc-venue-gracefield-pastor");
+  assert.ok(seenPastor, "a real NPC in the building is seen without a contact row");
+  assert.equal(seenPastor!.is_contact, false, "seeing the NPC does not make them a phone contact");
+  assert.ok(
+    state.locationCrowd!.total > state.locationCrowd!.people.length,
+    "the real NPC counts toward the place total",
+  );
+  const callsBeforeSeen = aiCalls;
+  const seenReply = await sendMessage(
+    playerId,
+    "npc-venue-gracefield-pastor",
+    "Good morning, may I speak with you?",
+    "face_to_face",
+  );
+  assert.ok(aiCalls > callsBeforeSeen, "an in-person talk works without a contact row");
+  assert.ok((seenReply as any)?.reply, "the NPC answers the player in person");
+  assert.ok(
+    db.prepare("SELECT id FROM relationships WHERE player_id = ? AND npc_id = 'npc-venue-gracefield-pastor'").get(playerId),
+    "the first talk records a relationship row",
+  );
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd and NPC visibility without contacts all work.");
 }
 
 if (mode === "child") {

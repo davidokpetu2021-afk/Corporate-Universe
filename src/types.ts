@@ -1370,6 +1370,7 @@ export interface GameState {
   employment: Employment | null;
   companies: Company[];
   relationships: Relationship[];
+  locationPeople?: Relationship[];
   locationCrowd?: LocationCrowd;
   transactions: Transaction[];
   calendar: CalendarEvent[];
