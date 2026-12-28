@@ -15,7 +15,7 @@ async function checkNpc(): Promise<void> {
   process.env.AI_API_KEY = "test-npc-key";
   process.env.AI_BASE_URL = "https://ai.test/v1";
   process.env.AI_MODEL = "test-model";
-  process.env.AI_MAX_MESSAGES_PER_HOUR = "300";
+  process.env.AI_MAX_MESSAGES_PER_HOUR = "1000";
   delete process.env.AI_FALLBACK_API_KEY;
   delete process.env.AI_FALLBACK_MODEL;
 
@@ -24,9 +24,11 @@ async function checkNpc(): Promise<void> {
   let aiCalls = 0;
   let finishPrompts: string[] = [];
   let lastAiPayload: Record<string, unknown> = {};
+  const promptLog: string[] = [];
   globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as { messages?: { role?: string; content?: string }[] };
     lastSystemPrompt = body.messages?.find((m) => m.role === "system")?.content ?? "";
+    promptLog.push(lastSystemPrompt);
     if (/An action with the player just finished|Several actions with the player just ended together/.test(lastSystemPrompt)) {
       finishPrompts.push(lastSystemPrompt);
     }
@@ -1005,7 +1007,85 @@ async function checkNpc(): Promise<void> {
     "Tango returns after a rest day",
   );
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt and the one follow-up reply all work.");
+  // 32. Busy NPCs: phone messages wait, in-person talks still get a hurried
+  // answer, and a busy person only offers a short stretch of time.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("DELETE FROM pending_replies WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-13T10:00:00.000Z", playerId);
+  db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run("2026-01-13T10:00:00.000Z", playerId);
+  state = await getState(playerId);
+  const busyRel = state.relationships.find(
+    (r: any) => r.busy && !r.extra && r.online !== false && r.current_location && r.npc_id !== "npc-kemi",
+  );
+  assert.ok(busyRel, "someone is busy at work on a Tuesday morning");
+  nextAi = { dialogue: "Busy now, talk later.", intent: "inform", suggested_action: null };
+  const phoneBusy = await sendMessage(playerId, busyRel!.npc_id, "Are you free to talk?");
+  assert.equal(Boolean((phoneBusy as any)?.waiting), true, "a busy NPC stalls a phone message");
+  db.prepare("DELETE FROM pending_replies WHERE player_id = ?").run(playerId);
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(busyRel!.current_location, playerId);
+  db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run("2026-01-13T10:00:00.000Z", playerId);
+  nextAi = { dialogue: "I am working. Make it quick, I have to get back.", intent: "inform", suggested_action: null };
+  const callsBeforeBusy = aiCalls;
+  const promptStart = promptLog.length;
+  const faceBusy = await sendMessage(playerId, busyRel!.npc_id, "Can I ask you something?", "face_to_face");
+  assert.ok(aiCalls > callsBeforeBusy, "a busy NPC still answers in person");
+  assert.equal(Boolean((faceBusy as any)?.waiting), false, "a busy NPC does not stall an in-person talk");
+  assert.ok((faceBusy as any)?.reply, "the busy NPC sends a reply in person right away");
+  const busyPrompt = promptLog.slice(promptStart).find((p) => /busy with work right now/i.test(p)) ?? "";
+  assert.ok(busyPrompt, "the busy prompt reaches the AI in person");
+  assert.match(busyPrompt, /hurried/i, "the busy prompt asks for a hurried reply");
+  assert.match(busyPrompt, /get (?:straight )?back to (?:your task|work)/i, "the busy prompt sends the NPC back to work");
+  assert.match(busyPrompt, /15 minutes or less/i, "a busy NPC only offers a short stretch");
+  assert.ok(
+    /spare one short stretch|keep the reply hurried/i.test(busyPrompt),
+    "the busy prompt chooses between a short stretch and a quick brush-off",
+  );
+
+  // 33. The fake crowd fills every open location: at least 10 people, fake
+  // crowd at least 55% of the total, dynamic peaks, and empty when closed.
+  const crowdMod = await import("../server/crowd.ts");
+  const worldMod = await import("../server/world.ts");
+  const mallSatPeak = crowdMod.locationCrowdAt("meridian-galleria", "2026-01-10T18:30:00.000Z", 1);
+  const mallTueQuiet = crowdMod.locationCrowdAt("meridian-galleria", "2026-01-13T10:00:00.000Z", 1);
+  assert.equal(mallSatPeak.open, true, "the mall is open on Saturday evening");
+  assert.ok(mallSatPeak.total >= 10, "a busy mall holds at least 10 people");
+  assert.ok(mallSatPeak.total > mallTueQuiet.total, "the mall crowd grows at the weekend peak");
+  const parkSat = crowdMod.locationCrowdAt("cedar-green-park", "2026-01-10T17:00:00.000Z", 0);
+  const parkTue = crowdMod.locationCrowdAt("cedar-green-park", "2026-01-13T10:00:00.000Z", 0);
+  assert.ok(parkSat.total >= 10 && parkSat.total > parkTue.total, "the park gets busier on a weekend afternoon");
+  const churchSun = crowdMod.locationCrowdAt("gracefield-community-church", "2026-01-11T09:00:00.000Z", 1);
+  const churchWed = crowdMod.locationCrowdAt("gracefield-community-church", "2026-01-14T10:00:00.000Z", 1);
+  assert.ok(churchSun.total >= 25, "Sunday morning service draws a large church crowd");
+  assert.ok(churchSun.total > churchWed.total, "the church crowd peaks at Sunday service");
+  const mosqueFri = crowdMod.locationCrowdAt("unity-neighbourhood-mosque", "2026-01-09T12:30:00.000Z", 1);
+  const mosqueTue = crowdMod.locationCrowdAt("unity-neighbourhood-mosque", "2026-01-13T15:30:00.000Z", 1);
+  assert.ok(mosqueFri.total >= 25, "Friday Jumu'ah draws a large mosque crowd");
+  assert.ok(mosqueFri.total > mosqueTue.total, "the mosque crowd peaks at Friday midday");
+  const withReal = crowdMod.locationCrowdAt("meridian-galleria", "2026-01-10T14:00:00.000Z", 4);
+  assert.ok(withReal.crowd >= Math.ceil(4 * 11 / 9), "fake crowd is at least 55% even when real contacts are there");
+  assert.ok(withReal.crowd >= Math.ceil(withReal.total * 0.55), "fake crowd is at least 55% of everyone shown");
+  const mallLater = crowdMod.locationCrowdAt("meridian-galleria", "2026-01-10T14:00:00.000Z", 4);
+  assert.notEqual(mallSatPeak.people[0]?.id, mallLater.people[0]?.id, "the crowd changes through the day");
+  const mallClosed = crowdMod.locationCrowdAt("meridian-galleria", "2026-01-10T03:00:00.000Z", 0);
+  assert.equal(mallClosed.open, false, "the mall is closed at 3am");
+  assert.equal(mallClosed.people.length, 0, "a closed place has no crowd");
+  for (const loc of worldMod.LOCATIONS as { id: string }[]) {
+    const weekend = worldMod.locationOpenAt(loc.id, "2026-01-10T14:00:00.000Z", false);
+    if (!weekend) continue;
+    const c = crowdMod.locationCrowdAt(loc.id, "2026-01-10T14:00:00.000Z", 0);
+    assert.ok(c.total >= 10, `open location ${loc.id} holds at least 10 people`);
+  }
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T14:00:00.000Z", playerId);
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run("meridian-galleria", playerId);
+  state = await getState(playerId);
+  const liveCrowd = state.locationCrowd;
+  assert.ok(liveCrowd && liveCrowd.open, "the state carries the crowd for the current place");
+  const realHere = state.relationships.filter((r: any) => r.current_location === "meridian-galleria").length;
+  assert.ok(liveCrowd!.total >= 10, "the current place shows at least 10 people");
+  assert.equal(liveCrowd!.total, realHere + liveCrowd!.people.length, "total people counts real contacts plus fake crowd");
+  assert.ok(liveCrowd!.crowd >= Math.ceil(liveCrowd!.total * 0.55), "fake crowd is at least 55% of the place");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour and the fake crowd all work.");
 }
 
 if (mode === "child") {

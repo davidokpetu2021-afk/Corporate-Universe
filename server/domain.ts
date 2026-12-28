@@ -3,6 +3,7 @@ import { db } from "./db.ts";
 import { monthlySpendingFromRows, weeklySummaryFor } from "./weekly.ts";
 import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
+import { locationCrowdAt } from "./crowd.ts";
 import {
   buildInterviewQuestions,
   negotiationSucceeds,
@@ -2608,6 +2609,7 @@ ensureBisiDistance();
 ensureListings();
 ensureSocialNpcRelationships();
 ensurePlayerFriends();
+ensureMissingNpcRelationships();
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
 // Every existing character lives alone with Kemi in a free Ogene Villa flat.
 for (const row of many("SELECT player_id FROM characters")) {
@@ -2664,6 +2666,34 @@ function ensurePlayerFriends(): void {
         seed.base.rivalry,
         seed.base.influence,
         "Grew up together in Lekota.",
+        nowIso(),
+      );
+    }
+  }
+}
+
+/** Give existing players a relationship row for any NPC added after their save. */
+function ensureMissingNpcRelationships(): void {
+  for (const p of many("SELECT player_id FROM characters")) {
+    const playerId = String(p.player_id);
+    const have = new Set(
+      many("SELECT npc_id FROM relationships WHERE player_id = ?", playerId).map((r) => String(r.npc_id)),
+    );
+    for (const seed of NPCS) {
+      if (have.has(seed.id)) continue;
+      run(
+        `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, stage, phone_shared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'stranger', 0)`,
+        randomUUID(),
+        playerId,
+        seed.id,
+        seed.base.trust,
+        seed.base.respect,
+        seed.base.loyalty,
+        seed.base.affection,
+        seed.base.fear,
+        seed.base.rivalry,
+        seed.base.influence,
         nowIso(),
       );
     }
@@ -4682,6 +4712,17 @@ export function getState(playerId: string) {
     };
   })();
 
+  // Fake crowd for the place the player is standing in right now.
+  const presentHere = relationships.filter(
+    (r: any) => r.current_location === String(character.location_id) && !r.deceased,
+  ).length;
+  const locationCrowd = locationCrowdAt(
+    String(character.location_id),
+    String(save.now),
+    presentHere,
+    isHoliday(String(save.now)),
+  );
+
   return {
     player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
     save: {
@@ -4698,6 +4739,7 @@ export function getState(playerId: string) {
     payroll,
     companies,
     relationships,
+    locationCrowd,
     transactions,
     calendar: events,
     notifications: notifications.map(formatNotificationRow),
@@ -7636,7 +7678,14 @@ export function dialogueContext(
     },
     tie: (relationship.kind as string) ?? "colleague",
     tango: tangoStateFor(playerId, npcKey(npc), now),
-    moment: momentAt(now, character.location_id, npcLocationAt(viewNpc, now), npcActivityAt(viewNpc, now)),
+    moment: (() => {
+      const avail = npcAvailability(viewNpc, now);
+      return {
+        ...momentAt(now, character.location_id, npcLocationAt(viewNpc, now), npcActivityAt(viewNpc, now)),
+        busy: avail.busy,
+        accommodating: avail.busy && busyAccommodates(playerId, npcKey(npc), now),
+      };
+    })(),
     channel: channelKey,
     recent: recent.map((m) => ({
       sender: m.sender as string,
@@ -7982,9 +8031,9 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   const delay = replyDelayMinutes(npc, availability, now, channelKey);
   const deliverAt = addMinutes(now, delay);
 
-  // An asleep or busy person does not answer now. The message waits in the
-  // queue and one combined reply comes when the person is free again.
-  if (availability.asleep || availability.busy) {
+  // Phone chat waits while the person sleeps or works. In person, a busy
+  // person still answers, but hurriedly (see the busy prompt in ai.ts).
+  if (availability.asleep || (availability.busy && channelKey === "phone")) {
     run(
       `INSERT INTO messages (id, player_id, npc_id, sender, body, created_at, channel, deliver_at) VALUES (?, ?, ?, 'player', ?, ?, ?, ?)`,
       randomUUID(),
@@ -8204,6 +8253,17 @@ function recordTango(playerId: string, npcId: string, at: string): void {
     String(at).slice(0, 10),
     at,
   );
+}
+
+/** True when a busy person can spare one short stretch of time in this hour. */
+function busyAccommodates(playerId: string, npcId: string, now: string): boolean {
+  let hash = 2166136261;
+  const text = `busy|${playerId}|${npcId}|${String(now).slice(0, 13)}`;
+  for (const ch of text) {
+    hash ^= ch.charCodeAt(0);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash % 100 < 35;
 }
 
 /** Expire overdue agreements, stale action buttons and finished NPC visits. */
@@ -8495,6 +8555,14 @@ function createProposedAction(
   }
   // Tango (sex) is limited to two per game day and never two days in a row.
   if (isTangoAction(raw.type, raw.label) && !tangoStateFor(playerId, npcId, now).allowed) return null;
+  // A busy person in person can only spare a short stretch of time.
+  if (channel === "face_to_face") {
+    const npcRow = one("SELECT * FROM npcs WHERE id = ?", npcId);
+    if (npcRow && npcAvailability(npcForPlayer(npcRow, playerId), now).busy) {
+      const minutes = Number(raw.duration_minutes ?? 0) || 15;
+      raw = { ...raw, duration_minutes: Math.min(minutes, 15) };
+    }
+  }
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
   const plan = resolveActionPlan(playerId, raw, now, String(character?.location_id ?? DEFAULT_HOME));
   const old = many(

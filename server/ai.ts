@@ -43,6 +43,10 @@ export interface AiContext {
     afterHours: boolean;
     workHours: boolean;
     activity?: string;
+    /** True while the NPC is at work or in the middle of a task. */
+    busy?: boolean;
+    /** True when a busy NPC can spare one short stretch before going back to work. */
+    accommodating?: boolean;
   };
   recent: { sender: string; body: string }[];
   /** Recent game records: notifications, events and money movements. */
@@ -388,10 +392,18 @@ function momentPrompt(ctx: AiContext): string {
       : `You and the player are in the same place: ${ctx.moment.playerLocation}.`
     : `You are at ${ctx.moment.npcLocation}. The player is at ${ctx.moment.playerLocation}. You are not together, so this is a remote chat. Do not say the player is beside you.`;
   const activity = ctx.moment.activity ? `You are currently: ${ctx.moment.activity}.` : "";
+  const busy = ctx.moment.busy
+    ? ctx.channel === "face_to_face"
+      ? ctx.moment.accommodating
+        ? "You are busy with work right now. The player is in front of you: answer hurriedly, and you may spare one short stretch of your time before you must get back to work."
+        : "You are busy with work right now. The player is in front of you: answer in a hurried line and get straight back to your task."
+      : "You are busy right now. Keep this to a quick line."
+    : "";
   return [
     `Right now: ${ctx.moment.period}, ${ctx.moment.time}, ${ctx.moment.day}.${ctx.now ? ` Exact timestamp: ${ctx.now}.` : ""} Use this exact time to judge how old past actions, records and messages are.`,
     where,
     activity,
+    busy,
     ctx.moment.workHours
       ? "This is within work hours (08:00-17:00). You are on duty, so be brief and work-focused."
       : ctx.moment.afterHours
@@ -554,6 +566,14 @@ function systemPrompt(ctx: AiContext): string {
     actionHistoryPrompt(ctx),
     inProgressActionPrompt(ctx),
     justFinishedActionPrompt(ctx),
+    ctx.moment.busy && ctx.channel === "face_to_face"
+      ? ctx.moment.accommodating
+        ? "- You are busy with work. The player is in front of you. Give a hurried reply, and sometimes you can allow a short stretch of your time (about 10-15 minutes at most) if the ask is quick. Always say plainly that you must get back to work soon. Do not offer a long activity now."
+        : "- You are busy with work. The player is in front of you. Keep the reply hurried and very short, do not stop what you are doing, and do not offer an activity now. Turn back to your task in your reply."
+      : "",
+    ctx.moment.busy && ctx.channel === "face_to_face"
+      ? "- While you are busy, any action button must be short (about 15 minutes or less), and your line must say you only have a small stretch before you return to work."
+      : "",
     ctx.places && ctx.places.length > 0 ? `Places you can use in an action (exact id = name): ${ctx.places.join("; ")}` : "",
     ctx.home || ctx.workplace
       ? `Player's home: ${ctx.home ?? "unknown"}; player's workplace: ${ctx.workplace ?? "none"}. Use these exact ids for go-home or go-to-work actions.`

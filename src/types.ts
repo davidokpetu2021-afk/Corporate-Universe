@@ -1338,6 +1338,21 @@ export interface WeeklySummary {
   windowDays: number;
 }
 
+export interface CrowdPerson {
+  id: string;
+  name: string;
+  role: string;
+  activity: string;
+}
+
+export interface LocationCrowd {
+  location_id: string;
+  open: boolean;
+  total: number;
+  crowd: number;
+  people: CrowdPerson[];
+}
+
 export interface GameState {
   business?: BusinessInfo;
   boardroom?: BoardroomInfo;
@@ -1355,6 +1370,7 @@ export interface GameState {
   employment: Employment | null;
   companies: Company[];
   relationships: Relationship[];
+  locationCrowd?: LocationCrowd;
   transactions: Transaction[];
   calendar: CalendarEvent[];
   notifications: Notification[];

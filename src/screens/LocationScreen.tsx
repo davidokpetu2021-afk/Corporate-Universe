@@ -317,6 +317,10 @@ export default function LocationScreen() {
       a.rank - b.rank ||
       a.name.localeCompare(b.name),
     );
+  // Fake crowd: people passing through who cannot be talked to.
+  const crowd =
+    state.character.location_id === location.id && state.locationCrowd?.open ? state.locationCrowd.people : [];
+  const totalHere = nearbyPeople.length + crowd.length;
   const nearbyCompanies = state.companies.filter((c) => c.headquarters === location.id);
   const openRoles = state.vacancies.filter((v) => v.location_id === location.id);
   const personal = state.accounts.find((a) => a.kind === "personal");
@@ -387,14 +391,14 @@ export default function LocationScreen() {
         summary={
           state.character.location_id !== location.id
             ? "Not here"
-            : nearbyPeople.length === 0
+            : totalHere === 0
               ? "No one"
-              : `${nearbyPeople.length} ${nearbyPeople.length === 1 ? "person" : "people"}`
+              : `${totalHere} ${totalHere === 1 ? "person" : "people"}`
         }
       >
         {state.character.location_id !== location.id ? (
           <span className="small muted">Travel here to meet people.</span>
-        ) : nearbyPeople.length === 0 ? (
+        ) : totalHere === 0 ? (
           <p className="card-text">No one is in this building now.</p>
         ) : (
           <div className="list">
@@ -425,6 +429,22 @@ export default function LocationScreen() {
                 </button>
               );
             })}
+            {crowd.length > 0 ? (
+              <span className="small muted" style={{ marginTop: 4 }}>
+                Passing through — you cannot talk to these people.
+              </span>
+            ) : null}
+            {crowd.map((c) => (
+              <div key={c.id} className="list-item">
+                <div className="grow col">
+                  <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
+                  <span className="small muted">
+                    {c.role} · {c.activity}
+                  </span>
+                </div>
+                <span className="pill">Crowd</span>
+              </div>
+            ))}
           </div>
         )}
       </Collapse>

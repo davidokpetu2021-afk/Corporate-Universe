@@ -3202,6 +3202,82 @@ for (const s of EXTRA_SPECS) {
   NPC_ROUTINES[s.id] = { kind: s.kind };
 }
 
+// One keeper at each venue that used to stand empty. The fake crowd around
+// them is generated at runtime in crowd.ts and cannot be talked to.
+const VENUE_KEEPERS: {
+  id: string;
+  name: string;
+  role: string;
+  locationId: string;
+  neighbourhoodId: string;
+  kind: NpcRoutineKind;
+  bio: string;
+  religion?: string;
+}[] = [
+  { id: "npc-venue-gracefield-pastor", name: "Samuel Adeyemi", role: "Pastor, Gracefield Community Church", locationId: "gracefield-community-church", neighbourhoodId: "new-market-gardens", kind: "religious", bio: "Leads the Gracefield congregation and keeps the church doors open.", religion: "christian" },
+  { id: "npc-venue-unity-pastor", name: "Daniel Okafor", role: "Pastor, Unity Christian Assembly", locationId: "unity-christian-assembly", neighbourhoodId: "unity-park", kind: "religious", bio: "Pastor of Unity Christian Assembly. Knows almost every family in the street.", religion: "christian" },
+  { id: "npc-venue-cedar-chaplain", name: "Grace Adebayo", role: "Chaplain, Cedar Heights Chapel", locationId: "cedar-heights-chapel", neighbourhoodId: "cedar-heights", kind: "religious", bio: "Runs the small chapel in Cedar Heights.", religion: "christian" },
+  { id: "npc-venue-railway-pastor", name: "Peter Nwosu", role: "Pastor, Railway Community Church", locationId: "railway-community-church", neighbourhoodId: "railway-quarters", kind: "religious", bio: "Serves the Railway Quarters congregation.", religion: "christian" },
+  { id: "npc-venue-unity-imam", name: "Suleiman Bello", role: "Imam, Unity Neighbourhood Mosque", locationId: "unity-neighbourhood-mosque", neighbourhoodId: "unity-park", kind: "religious", bio: "Leads prayers at the Unity neighbourhood mosque.", religion: "muslim" },
+  { id: "npc-venue-railway-imam", name: "Abdulrahman Sanni", role: "Imam, Railway Community Mosque", locationId: "railway-community-mosque", neighbourhoodId: "railway-quarters", kind: "religious", bio: "Imam of the Railway Community Mosque.", religion: "muslim" },
+  { id: "npc-venue-riverside-imam", name: "Musa Abdullahi", role: "Imam, Riverside Community Mosque", locationId: "riverside-community-mosque", neighbourhoodId: "riverside-community", kind: "religious", bio: "Imam at the Riverside Community Mosque.", religion: "muslim" },
+  { id: "npc-venue-meridian-hotel-mgr", name: "Ifeoma Balogun", role: "Manager, Meridian Grand Hotel", locationId: "meridian-grand-hotel", neighbourhoodId: "cedar-heights", kind: "office", bio: "Runs the front desk and rooms at Meridian Grand Hotel." },
+  { id: "npc-venue-lagoon-hotel-mgr", name: "Chinedu Ojo", role: "Manager, Lagoon View Hotel", locationId: "lagoon-view-hotel", neighbourhoodId: "unity-park", kind: "office", bio: "Manages Lagoon View Hotel and its waterfront rooms." },
+  { id: "npc-venue-cedar-hotel-mgr", name: "Halima Umar", role: "Manager, Cedar Court Hotel", locationId: "cedar-court-hotel", neighbourhoodId: "cedar-heights", kind: "office", bio: "Manages Cedar Court Hotel." },
+  { id: "npc-venue-unity-suites-mgr", name: "Tunde Fashola", role: "Manager, Unity Park Suites", locationId: "unity-park-suites", neighbourhoodId: "unity-park", kind: "office", bio: "Runs Unity Park Suites." },
+  { id: "npc-venue-palm-clinic-nurse", name: "Adanna Eze", role: "Clinic Officer, Palm Grove Private Clinic", locationId: "palm-grove-private-clinic", neighbourhoodId: "palm-grove-estate", kind: "medical", bio: "Receives patients at Palm Grove Private Clinic." },
+  { id: "npc-venue-maternity-midwife", name: "Ngozi Uche", role: "Midwife, Railway Maternity Clinic", locationId: "railway-maternity-clinic", neighbourhoodId: "railway-quarters", kind: "medical", bio: "Midwife at the Railway Maternity Clinic." },
+  { id: "npc-venue-occupational-nurse", name: "Emmanuel Effiong", role: "Occupational Nurse, Industrial Occupational Health Centre", locationId: "industrial-occupational-health", neighbourhoodId: "riverside-community", kind: "medical", bio: "Checks factory workers at the occupational health centre." },
+  { id: "npc-venue-unity-pharmacist", name: "Amina Sule", role: "Pharmacist, Unity Pharmacy", locationId: "unity-pharmacy", neighbourhoodId: "unity-park", kind: "medical", bio: "Dispenses medicine at Unity Pharmacy." },
+  { id: "npc-venue-botanical-guide", name: "Bello Yakubu", role: "Guide, Metropolitan Botanical Garden", locationId: "metropolitan-botanical-garden", neighbourhoodId: "palm-grove-estate", kind: "retail", bio: "Welcomes visitors and gives garden tours." },
+  { id: "npc-venue-promenade-vendor", name: "Funmi Adeleke", role: "Kiosk vendor, Lagoonfront Promenade", locationId: "lagoonfront-promenade", neighbourhoodId: "cedar-heights", kind: "retail", bio: "Sells drinks and snacks on the promenade." },
+  { id: "npc-venue-arcade-manager", name: "Kelechi Ndukwe", role: "Arcade manager, Central Arcade", locationId: "central-arcade", neighbourhoodId: "unity-park", kind: "office", bio: "Runs the shops and stalls inside Central Arcade." },
+  { id: "npc-venue-old-market-chair", name: "Obinna Eze", role: "Market chair, Old Town Market", locationId: "old-town-market", neighbourhoodId: "new-market-gardens", kind: "retail", bio: "Chairs the Old Town Market traders." },
+  { id: "npc-venue-railway-market-chair", name: "Nkechi Duru", role: "Market chair, Railway Market Square", locationId: "railway-market-square", neighbourhoodId: "railway-quarters", kind: "retail", bio: "Speaks for the traders at Railway Market Square." },
+  { id: "npc-venue-riverside-market-chair", name: "Yusuf Lawal", role: "Market chair, Riverside Market Square", locationId: "riverside-market-square", neighbourhoodId: "riverside-community", kind: "retail", bio: "Chairs the Riverside Market Square traders." },
+  { id: "npc-venue-unity-arcade-mgr", name: "Bukola Ajayi", role: "Mall manager, Unity Shopping Arcade", locationId: "unity-shopping-arcade", neighbourhoodId: "unity-park", kind: "office", bio: "Manages Unity Shopping Arcade." },
+  { id: "npc-venue-orphanage-matron", name: "Esther Chukwu", role: "Matron, Hope Harbour Children's Home", locationId: "hope-harbour-orphanage", neighbourhoodId: "railway-quarters", kind: "office", bio: "Cares for the children at Hope Harbour." },
+  { id: "npc-venue-registry-clerk", name: "Segun Olawale", role: "Registry officer, Metropolitan Civil Registry", locationId: "metropolitan-civil-registry", neighbourhoodId: "palm-heights", kind: "office", bio: "Records births, marriages and land papers at the registry." },
+  { id: "npc-venue-licensing-clerk", name: "Mary Zubairu", role: "Licensing officer, Metropolitan Licensing & Business Office", locationId: "metropolitan-licensing-business-office", neighbourhoodId: "palm-heights", kind: "office", bio: "Handles business licences at the licensing office." },
+  { id: "npc-venue-police-outpost-sgt", name: "Musa Aliyu", role: "Sergeant, Railway Police Outpost", locationId: "railway-police-outpost", neighbourhoodId: "railway-quarters", kind: "shift", bio: "Keeps the Railway police outpost open." },
+  { id: "npc-venue-sports-club-mgr", name: "Femi Adegoke", role: "Manager, Cedar Heights Sports Club", locationId: "cedar-heights-sports-club", neighbourhoodId: "cedar-heights", kind: "office", bio: "Runs membership and bookings at Cedar Heights Sports Club." },
+  { id: "npc-venue-indoor-sports-mgr", name: "Chiamaka Obi", role: "Manager, Metropolitan Indoor Sports Centre", locationId: "metropolitan-indoor-sports-centre", neighbourhoodId: "palm-heights", kind: "office", bio: "Manages the indoor courts and halls." },
+  { id: "npc-venue-fitness-mgr", name: "Dapo Ige", role: "Manager, Riverside Fitness & Recreation Park", locationId: "riverside-fitness-recreation-park", neighbourhoodId: "riverside-community", kind: "office", bio: "Runs the recreation park and fitness courts." },
+  { id: "npc-venue-school-head", name: "Yetunde Salami", role: "Head teacher, Railway Community Secondary", locationId: "railway-community-secondary", neighbourhoodId: "railway-quarters", kind: "teacher", bio: "Heads Railway Community Secondary School." },
+  { id: "npc-venue-nursery-head", name: "Ruth Danjuma", role: "Head teacher, Little Steps Nursery & Primary", locationId: "little-steps-nursery-primary", neighbourhoodId: "palm-heights", kind: "teacher", bio: "Runs Little Steps Nursery and Primary School." },
+  { id: "npc-venue-trade-centre-mgr", name: "Victor Iroko", role: "Centre manager, Riverside Trade Centre", locationId: "riverside-trade-centre", neighbourhoodId: "riverside-community", kind: "office", bio: "Manages the stalls and halls at Riverside Trade Centre." },
+  { id: "npc-venue-professional-mgr", name: "Blessing Nwosu", role: "Centre manager, City Professional Centre", locationId: "city-professional-centre", neighbourhoodId: "palm-grove-estate", kind: "office", bio: "Manages offices at the City Professional Centre." },
+  { id: "npc-venue-industrial-estate-mgr", name: "Paul Akintola", role: "Estate manager, Industrial Business Estate", locationId: "industrial-business-estate", neighbourhoodId: "railway-quarters", kind: "office", bio: "Runs the Industrial Business Estate." },
+  { id: "npc-venue-emergency-officer", name: "Joseph Umeh", role: "Coordinator, Metropolitan Emergency Coordination Centre", locationId: "metropolitan-emergency-coordination-centre", neighbourhoodId: "palm-heights", kind: "office", bio: "Coordinates emergency responses for the city." },
+];
+
+for (const k of VENUE_KEEPERS) {
+  NPCS.push({
+    id: k.id,
+    name: k.name,
+    role: k.role,
+    companyId: null,
+    age: 38 + (k.name.length % 12),
+    personality: "Steady, helpful with their own work, and short with idle talk.",
+    bio: k.bio,
+    locationId: k.locationId,
+    neighbourhoodId: k.neighbourhoodId,
+    schoolId: null,
+    educationLevel: null,
+    healthFacilityId: null,
+    healthStatus: "healthy",
+    religion: k.religion ?? null,
+    religiousInstitutionId: null,
+    sportFacilityId: null,
+    sportInterest: null,
+    civicInstitutionId: null,
+    corporateLocationId: null,
+    knows: k.bio,
+    base: { trust: 38, respect: 42, loyalty: 20, affection: 22, fear: 2, rivalry: 2, influence: 30 },
+  });
+  NPC_ROUTINES[k.id] = { kind: k.kind, work: k.locationId };
+}
+
 // Meals. Restaurants and hotels sell a fixed menu. Home cooking needs the
 // ingredients, and the shop stock decides what the shopping list can offer.
 export interface MealDef {
