@@ -703,7 +703,7 @@ app.post("/api/messages", asyncRoute(async (req, res) => {
 
 app.post("/api/npc-actions/execute", asyncRoute(async (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
-  res.json(await executeNpcAction(player.id as string, req.body?.actionId));
+  res.json(await executeNpcAction(player.id as string, req.body?.actionId, req.body?.slot));
 }));
 
 app.post("/api/npc-actions/cancel", asyncRoute(async (req, res) => {

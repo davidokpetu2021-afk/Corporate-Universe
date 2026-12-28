@@ -38,7 +38,7 @@ interface GameContextValue {
   trade: (ticker: string, side: "buy" | "sell", quantity: number) => Promise<string | null>;
   buyTicket: (fixtureId: string) => Promise<string | null>;
   sendMessage: (npcId: string, body: string, channel?: "phone" | "face_to_face") => Promise<void>;
-  executeAction: (actionId: string) => Promise<ActionOutcome | null>;
+  executeAction: (actionId: string, slot?: { startAt: string; minutes: number }) => Promise<ActionOutcome | null>;
   cancelAction: (actionId: string) => Promise<{ ok: boolean; status: string; message: string; state: GameState } | null>;
   askForNumber: (npcId: string) => Promise<{ given: boolean; phone: string | null; line: string } | null>;
   addContact: (number: string) => Promise<string | null>;
@@ -490,11 +490,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
-  const executeAction = useCallback(async (actionId: string) => {
+  const executeAction = useCallback(async (actionId: string, slot?: { startAt: string; minutes: number }) => {
     setBusy("action");
     setError(null);
     try {
-      const result = await api.executeAction(actionId);
+      const result = await api.executeAction(actionId, slot);
       setState(result.state);
       // A refusal is logged in the chat, then the NPC comments. Do not repeat it in a banner.
       if (!result.ok && result.status !== "refused") setError(result.message);

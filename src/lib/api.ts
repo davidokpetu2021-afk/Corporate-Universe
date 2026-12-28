@@ -216,8 +216,12 @@ export const api = {
       "/api/contacts/add",
       { playerKey: getPlayerKey(), number },
     ),
-  executeAction: (actionId: string) =>
-    request<ActionOutcome>("/api/npc-actions/execute", { playerKey: getPlayerKey(), actionId }),
+  executeAction: (actionId: string, slot?: { startAt: string; minutes: number }) =>
+    request<ActionOutcome>("/api/npc-actions/execute", {
+      playerKey: getPlayerKey(),
+      actionId,
+      ...(slot ? { slot } : {}),
+    }),
   cancelAction: (actionId: string) =>
     request<{ ok: boolean; status: string; message: string; state: GameState }>("/api/npc-actions/cancel", { playerKey: getPlayerKey(), actionId }),
   cancelCalendarEvent: (eventId: string) =>

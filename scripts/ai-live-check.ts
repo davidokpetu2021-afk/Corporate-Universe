@@ -2,6 +2,7 @@
 // Needs AI_API_KEY or a Gemini key in the environment.
 // Prints no key. Run: npx tsx scripts/ai-live-check.ts
 import { aiEnabled, generateNpcReply, type AiContext } from "../server/ai.ts";
+import { detectRecordKind } from "../server/recordKind.ts";
 
 const base: AiContext = {
   npc: {
@@ -126,6 +127,48 @@ const cases: Case[] = [
       r.proposedAction && !/tango/i.test(r.proposedAction.label)
         ? `Tango button did not use the code word: ${r.proposedAction.label}`
         : null,
+  },
+  {
+    name: "booking action is labelled for the Calendar",
+    ctx: {
+      ...base,
+      recent: [{ sender: "player", body: "I would like to relax this weekend. Is there a good spa nearby?" }],
+    },
+    body: "Yes, book us a spa session at Palm Grove Salon & Spa for Saturday afternoon.",
+    check: (r) => {
+      if (!r.proposedAction) return "no booking button offered";
+      return detectRecordKind(r.proposedAction.type, r.proposedAction.label) === "booking"
+        ? null
+        : `booking button not labelled for the Calendar: ${r.proposedAction.type}: ${r.proposedAction.label}`;
+    },
+  },
+  {
+    name: "meeting action is labelled for the Calendar",
+    ctx: {
+      ...base,
+      recent: [{ sender: "player", body: "We should go over the north route delay together." }],
+    },
+    body: "Let us schedule a meeting on Monday morning to review the routes.",
+    check: (r) => {
+      if (!r.proposedAction) return "no meeting button offered";
+      return detectRecordKind(r.proposedAction.type, r.proposedAction.label) === "meeting"
+        ? null
+        : `meeting button not labelled for the Calendar: ${r.proposedAction.type}: ${r.proposedAction.label}`;
+    },
+  },
+  {
+    name: "contract action is labelled for the Calendar",
+    ctx: {
+      ...base,
+      recent: [{ sender: "player", body: "The supplier deal is agreed. What is left to do?" }],
+    },
+    body: "I am ready to sign the supply contract today.",
+    check: (r) => {
+      if (!r.proposedAction) return "no contract button offered";
+      return detectRecordKind(r.proposedAction.type, r.proposedAction.label) === "contract"
+        ? null
+        : `contract button not labelled for the Calendar: ${r.proposedAction.type}: ${r.proposedAction.label}`;
+    },
   },
   {
     name: "Tango blocked offers no button",

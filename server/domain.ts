@@ -4,6 +4,9 @@ import { monthlySpendingFromRows, weeklySummaryFor } from "./weekly.ts";
 import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
 import { locationCrowdAt } from "./crowd.ts";
+import { detectRecordKind, type RecordKind } from "./recordKind.ts";
+
+export { detectRecordKind };
 import {
   buildInterviewQuestions,
   negotiationSucceeds,
@@ -7856,6 +7859,147 @@ export function dialogueContext(
       );
     }
   }
+  // Medical staff know the player's visits to their own facility.
+  const npcLocId = String(npc.location_id ?? "");
+  const medicalNpc =
+    /\b(doctor|nurse|physician|clinician|midwife|pharmacist|surgeon|dentist|paramedic|clinic|hospital|medical|maternity|pharmacy)\b/.test(
+      npcRoleText,
+    ) || /clinic|hospital|maternity|pharmacy|health/.test(`${npcLocId} ${String(npcPlaceNow ?? "")}`);
+  if (medicalNpc) {
+    const facilityIds = new Set([npcLocId, String(npcPlaceNow ?? "")].filter(Boolean));
+    const facilityNames = [...facilityIds].map((id) => locationName(id).toLowerCase());
+    const visits = many(
+      "SELECT * FROM hospital_visits WHERE player_id = ? ORDER BY COALESCE(attended_at, scheduled_at) DESC LIMIT 12",
+      playerId,
+    );
+    const mine = visits.filter((v) => {
+      const hid = String(v.hospital_id ?? "");
+      return facilityIds.has(hid) || facilityNames.some((n) => n && npcRoleText.includes(n));
+    });
+    if (mine.length === 0) {
+      knownFacts.push(`Player has no hospital or clinic visits at ${locationName(npcLocId || String(npcPlaceNow ?? ""))} on record.`);
+    } else {
+      knownFacts.push(
+        `Player's visits at ${locationName(String(mine[0].hospital_id ?? npcLocId))} on record: ` +
+          mine
+            .slice(0, 5)
+            .map((v) => {
+              const at = String(v.attended_at ?? v.scheduled_at ?? "").slice(0, 16).replace("T", " ");
+              const bits = [
+                `${at}: ${String(v.patient_name ?? "patient")}${v.relationship ? ` (${String(v.relationship)})` : ""} - ${String(v.type ?? "visit")} in ${String(v.department ?? "clinic")}`,
+                `status ${String(v.status ?? "scheduled")}`,
+              ];
+              if (v.findings) bits.push(`findings: ${String(v.findings).slice(0, 120)}`);
+              if (v.instructions) bits.push(`instructions: ${String(v.instructions).slice(0, 120)}`);
+              if (v.follow_up_at) bits.push(`follow-up ${String(v.follow_up_at).slice(0, 10)}`);
+              return bits.join("; ");
+            })
+            .join(" | ") +
+          ".",
+      );
+    }
+  }
+  // The player's employer and workplace contacts know the job record, performance and tasks.
+  const playerCompanyId = employment?.company_id
+    ? String(employment.company_id)
+    : employment?.company_name
+      ? ((one("SELECT id FROM companies WHERE name = ?", employment.company_name)?.id as string | undefined) ?? null)
+      : null;
+  const workplaceTie = /^(boss|manager|supervisor|employer|line manager|hr|colleague|coworker|workmate)$/.test(tieKind);
+  if (playerCompanyId && (String(npc.company_id ?? "") === playerCompanyId || workplaceTie)) {
+    const empRow = one(
+      `SELECT e.*, c.name AS company_name FROM employments e JOIN companies c ON c.id = e.company_id
+       WHERE e.person_id = ? AND e.person_kind = 'player' AND e.status IN ('probation','active')
+       ORDER BY e.start_date DESC LIMIT 1`,
+      playerId,
+    );
+    if (empRow) {
+      const perf = monthlyPerformanceFor(playerId, empRow, now);
+      knownFacts.push(
+        `Player's work record at ${String(empRow.company_name ?? "the company")}: role "${String(empRow.role)}" in ${String(empRow.department ?? "general")}, status ${String(empRow.status ?? "active")}, monthly performance ${perf}/100, salary ${fmtNaira(Number(empRow.salary ?? 0))} per month.`,
+      );
+      const reviews = many(
+        "SELECT score, outcome, note, created_at FROM performance_reviews WHERE player_id = ? AND employment_id = ? ORDER BY created_at DESC LIMIT 3",
+        playerId,
+        empRow.id,
+      );
+      if (reviews.length === 0) {
+        knownFacts.push("Player has no performance reviews on record yet.");
+      } else {
+        knownFacts.push(
+          `Player's performance reviews: ${reviews
+            .map(
+              (r) =>
+                `${String(r.created_at).slice(0, 10)} scored ${Number(r.score)}/100, outcome "${String(r.outcome ?? "noted")}"${r.note ? ` (${String(r.note).slice(0, 100)})` : ""}`,
+            )
+            .join("; ")}.`,
+        );
+      }
+      const tasks = many(
+        "SELECT title, status, priority, due_at, score, completed_at FROM work_tasks WHERE player_id = ? AND employment_id = ? ORDER BY COALESCE(completed_at, due_at) DESC LIMIT 30",
+        playerId,
+        empRow.id,
+      );
+      const openTasks = tasks.filter((t) => !["done", "rejected", "missed", "cancelled"].includes(String(t.status ?? "")));
+      const closedTasks = tasks.filter((t) => ["done", "rejected", "missed"].includes(String(t.status ?? "")));
+      knownFacts.push(
+        openTasks.length === 0
+          ? "Player has no open work tasks on record."
+          : `Player's open work tasks (${openTasks.length}): ${openTasks
+              .slice(0, 5)
+              .map(
+                (t) =>
+                  `"${String(t.title)}" (${String(t.status ?? "open")}${t.priority && String(t.priority) !== "normal" ? `, ${String(t.priority)} priority` : ""}, due ${String(t.due_at ?? "").slice(0, 10)})`,
+              )
+              .join("; ")}.`,
+      );
+      if (closedTasks.length > 0) {
+        knownFacts.push(
+          `Player's recent closed work tasks: ${closedTasks
+            .slice(0, 4)
+            .map(
+              (t) =>
+                `"${String(t.title)}" (${String(t.status ?? "done")}${t.score !== null && t.score !== undefined ? `, score ${Number(t.score)}` : ""}, ${String(t.completed_at ?? t.due_at ?? "").slice(0, 10)})`,
+            )
+            .join("; ")}.`,
+        );
+      }
+    }
+  }
+  // Venue keepers know the player's bookings and meetings at their own place.
+  const venueRole =
+    /\b(manager|manag(e|er|ing)|reception|front desk|booking|chair|clerk|owner|keeper|guide|vendor|assistant|stylist|cashier|barista|attendant|waiter|host)\b/.test(
+      npcRoleText,
+    );
+  const venueLoc = npcLocId || String(npcPlaceNow ?? "");
+  if (venueRole && venueLoc) {
+    const places = [...new Set([venueLoc, String(npcPlaceNow ?? "")].filter(Boolean))];
+    const venueEvents = many(
+      `SELECT type, title, start_time, status FROM calendar_events
+       WHERE player_id = ? AND type IN ('booking','meeting','contract') AND location_id IN (${places.map(() => "?").join(",")})
+       ORDER BY start_time ASC`,
+      playerId,
+      ...places,
+    );
+    const nowMs = Date.parse(now);
+    const upcoming = venueEvents.filter(
+      (e) => String(e.status) === "scheduled" && Date.parse(String(e.start_time)) >= nowMs,
+    );
+    const cancelledCount = venueEvents.filter((e) => String(e.status) === "cancelled").length;
+    knownFacts.push(
+      `Player's Calendar at ${locationName(venueLoc)}: ${upcoming.length} upcoming booking${upcoming.length === 1 ? "" : "s"} or meeting${upcoming.length === 1 ? "" : "s"}` +
+        (upcoming.length > 0
+          ? ` - ${upcoming
+              .slice(0, 5)
+              .map(
+                (e) =>
+                  `"${String(e.title)}" (${recordKindText(e.type)}, ${String(e.start_time).slice(0, 10)} ${String(e.start_time).slice(11, 16)})`,
+              )
+              .join("; ")}`
+          : "") +
+        `. Cancelled: ${cancelledCount}.`,
+    );
+  }
 
   return {
     npc: {
@@ -8671,21 +8815,6 @@ interface ResolvedPlan {
   params: Record<string, unknown>;
 }
 
-type RecordKind = "booking" | "meeting" | "contract";
-
-/** A booking, a meeting or a contract in an action becomes a real calendar entry. */
-export function detectRecordKind(rawType: unknown, rawLabel: unknown): RecordKind | null {
-  const text = `${String(rawType ?? "").replace(/_/g, " ")} ${String(rawLabel ?? "")}`.toLowerCase();
-  if (/\b(contract|lease agreement|tenancy agreement|service agreement|sign (?:a |the )?(?:deal|agreement|papers?|contract))\b/.test(text)) {
-    return "contract";
-  }
-  if (/\b(meeting|conference|board meeting|schedule (?:a )?(?:call|meeting)|call with)\b/.test(text)) return "meeting";
-  if (/\b(book|booking|reserve|reservation|spa|massage|facial|salon|session|appointment|viewing|consultation|table for|slot|treatment)\b/.test(text)) {
-    return "booking";
-  }
-  return null;
-}
-
 /** Turn a model action into real prices, travel and time. No invented costs. */
 function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, currentLocationId: string): ResolvedPlan {
   const actor: "player" | "both" = raw.actor === "both" ? "both" : "player";
@@ -8779,6 +8908,28 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
     recordMinutes: recordKind ? recordMinutes : null,
     params,
   };
+}
+
+/** Check the slot the player picked in the approval pop-up. */
+function normalizeActionSlot(
+  raw: unknown,
+  now: string,
+  plan: ResolvedPlan,
+): { startAt: string; minutes: number } | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (plan.recordKind !== "booking" && plan.recordKind !== "meeting") return null;
+  const obj = raw as Record<string, unknown>;
+  const nowMs = Date.parse(now);
+  const startMs = typeof obj.startAt === "string" ? Date.parse(obj.startAt) : NaN;
+  if (!Number.isFinite(startMs) || !Number.isFinite(nowMs)) return null;
+  // The slot must sit in the future, at most 30 game days ahead.
+  if (startMs <= nowMs || startMs > nowMs + 30 * 86400000) return null;
+  const rawMin = Number(obj.minutes);
+  const minutes =
+    Number.isFinite(rawMin) && rawMin > 0
+      ? Math.max(15, Math.min(480, Math.round(rawMin)))
+      : (plan.recordMinutes ?? 60);
+  return { startAt: new Date(startMs).toISOString(), minutes };
 }
 
 /** Store a new action button and the agreement it carries. Replaces older live buttons on this thread. */
@@ -9033,11 +9184,22 @@ export function serviceCalendarReminders(playerId: string, now: string): void {
     const hourFlag = `h3@${key}`;
     const when = `${String(row.start_time).slice(0, 10)} at ${clockText(String(row.start_time))}`;
     const kindText = recordKindText(row.type);
-    if (!flags.includes(dayFlag)) {
-      if (msLeft <= 3 * 3600000) {
-        // Too close for a separate 3-day notice; the 3-hour one covers it.
-        addFlag(dayFlag);
-      } else if (msLeft <= 3 * 86400000) {
+    const daySent = flags.includes(dayFlag);
+    const hourSent = flags.includes(hourFlag);
+    if (!daySent && !hourSent && msLeft <= 3 * 3600000) {
+      // Booked inside the last 3 hours: one reminder covers both windows.
+      notify(
+        playerId,
+        "calendar",
+        `Reminder: ${String(row.title)}`,
+        `${kindText} is coming up soon: ${when}. That is within 3 game days and within 3 game hours of the start. ${String(row.detail ?? "")}`.trim(),
+        null,
+        { sender: "Calendar", action: "/phone/calendar" },
+      );
+      addFlag(dayFlag);
+      addFlag(hourFlag);
+    } else {
+      if (!daySent && msLeft <= 3 * 86400000) {
         notify(
           playerId,
           "calendar",
@@ -9048,17 +9210,17 @@ export function serviceCalendarReminders(playerId: string, now: string): void {
         );
         addFlag(dayFlag);
       }
-    }
-    if (!flags.includes(hourFlag) && msLeft <= 3 * 3600000) {
-      notify(
-        playerId,
-        "calendar",
-        `Reminder: ${String(row.title)}`,
-        `${kindText} starts within 3 game hours: ${when}. ${String(row.detail ?? "")}`.trim(),
-        null,
-        { sender: "Calendar", action: "/phone/calendar" },
-      );
-      addFlag(hourFlag);
+      if (!hourSent && msLeft <= 3 * 3600000) {
+        notify(
+          playerId,
+          "calendar",
+          `Reminder: ${String(row.title)}`,
+          `${kindText} starts within 3 game hours: ${when}. ${String(row.detail ?? "")}`.trim(),
+          null,
+          { sender: "Calendar", action: "/phone/calendar" },
+        );
+        addFlag(hourFlag);
+      }
     }
   }
 }
@@ -9144,7 +9306,7 @@ export function cancelNpcAction(playerId: string, rawActionId: unknown) {
   return { ok: true as const, status: "cancelled" as const, message: `You declined: ${label}`, state: getState(playerId) };
 }
 
-export async function executeNpcAction(playerId: string, rawActionId: unknown) {
+export async function executeNpcAction(playerId: string, rawActionId: unknown, rawSlot?: unknown) {
   tickPlayerTime(playerId);
   syncNpcSchedules();
   const clockSave = one("SELECT now FROM saves WHERE player_id = ?", playerId);
@@ -9364,6 +9526,15 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
   // Recompute the real cost at the click, so the current place, price and transport apply.
   const rawPlan: ProposedAction = { ...(params as ProposedAction), type: String(action.kind), label, initiator: (action.initiator === "player" ? "player" : "npc") };
   const plan = resolveActionPlan(playerId, rawPlan, now, String(character.location_id));
+  // The player can pick a different slot and length in the approval pop-up.
+  const slot = normalizeActionSlot(rawSlot, now, plan);
+  if (slot) {
+    plan.recordStartAt = slot.startAt;
+    plan.recordMinutes = slot.minutes;
+    plan.params.record_start_at = slot.startAt;
+    plan.params.record_minutes = slot.minutes;
+    run("UPDATE npc_actions SET params = ? WHERE id = ?", JSON.stringify(plan.params), action.id);
+  }
   const balanceBefore = ledgerBalance(playerId, String(personal.id));
 
   if (plan.totalCost > 0 && balanceBefore < plan.totalCost) {
@@ -9458,7 +9629,10 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown) {
       action.id,
     );
     if (isTangoAction(plan.type, plan.label)) recordTango(playerId, npcId, now);
-    syncActionCalendar(playerId, action, plan, now, String(npc.name), String(character.location_id));
+    // A booking or meeting sits at the agreed venue from the start, not at the
+    // place where the player clicked approve.
+    const venueForRecord = plan.recordKind === "booking" || plan.recordKind === "meeting" ? plan.locationId : String(character.location_id);
+    syncActionCalendar(playerId, action, plan, now, String(npc.name), venueForRecord);
     return {
       ok: true as const,
       status: "in_progress" as const,
@@ -10014,7 +10188,11 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
 
   const destLocation = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? finalPlan.locationId);
   if (finalPlan.recordKind) {
-    syncActionCalendar(playerId, action, finalPlan, clock, String(npc.name), destLocation);
+    const venueForRecord =
+      (finalPlan.recordKind === "booking" || finalPlan.recordKind === "meeting") && finalPlan.locationId
+        ? String(finalPlan.locationId)
+        : destLocation;
+    syncActionCalendar(playerId, action, finalPlan, clock, String(npc.name), venueForRecord);
   }
   if (actor === "both") {
     run(

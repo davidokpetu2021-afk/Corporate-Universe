@@ -6,7 +6,7 @@ import { clock } from "../../../lib/format";
 import { api } from "../../../lib/api";
 import { LineIcon } from "../../../components/Icons";
 import type { NpcAction } from "../../../types";
-import { ActionPanel, relationshipText, ThreadArchive, threadEntries } from "./shared";
+import { ActionPanel, relationshipText, ThreadArchive, threadEntries, type ActionSlot } from "./shared";
 
 /** Number of message bubbles that sit below the visible part of the list. */
 function countBelowFold(el: HTMLElement): number {
@@ -110,9 +110,9 @@ export function MessageThread() {
     scrollDown();
   };
 
-  const act = async (action: NpcAction) => {
+  const act = async (action: NpcAction, slot?: ActionSlot) => {
     if (busy !== null) return;
-    await executeAction(action.id);
+    await executeAction(action.id, slot);
     scrollDown();
   };
 
@@ -253,7 +253,7 @@ export function MessageThread() {
         inProgress={inProgress}
         disabled={busy !== null}
         now={state.save.now}
-        onAct={(action) => void act(action)}
+        onAct={(action, slot) => void act(action, slot)}
         onCancel={(action) => void cancel(action)}
         onStop={(action) => void cancel(action)}
       />

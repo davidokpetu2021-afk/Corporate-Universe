@@ -96,6 +96,8 @@ export interface ProposedAction {
   amount?: number | null;
   condition?: string | null;
   requires_trust?: number | null;
+  record_start_at?: string | null;
+  record_minutes?: number | null;
 }
 
 export interface RelationshipDelta {
@@ -634,7 +636,7 @@ function systemPrompt(ctx: AiContext): string {
     "- Any topic is allowed: everyday, personal, romantic, financial, work, illegal, unusual or anything else both people agreed. Never limit yourself to a fixed list of types.",
     "- Vary the activities you offer. Do not keep repeating the same suggestion or the same excuse from earlier actions; fit it to the time, place and mood.",
     "- A fare applies only to a delivery order, travel or a visit to another place. A walk, a stroll, a home-cooked meal or any activity that is not travel has no fare. Never add a travel fare to those.",
-    "- For a booking (a spa session, salon appointment, table or viewing), a meeting or a contract, say so plainly in the label and type (for example 'Book a spa session at Palm Grove Salon & Spa' or 'Sign the supply contract'). The server logs it in the player's Calendar with reminders and cancels it if the plan is cancelled.",
+    "- For a booking (a spa session, salon appointment, table or viewing), a meeting or a contract, say so plainly in the label and type (for example 'Book a spa session at Palm Grove Salon & Spa' or 'Sign the supply contract'). The server logs it in the player's Calendar with reminders and cancels it if the plan is cancelled. The player picks the slot and length in the approval pop-up, so do not promise an exact clock time in the label.",
     "- The button label uses the agreed words. For sex use the code word 'Tango' in the label, for example 'Tango with Kemi' (type 'tango').",
     "- The label is a short direct instruction for the player button, about 4 words, for example 'Buy drinks together', 'Go to church', 'Head to work', 'Send Kemi ₦5,000'.",
     "- type is a short snake_case kind you choose from the agreement, for example 'buy_drinks', 'go_to_church', 'give_gift', 'repay_debt'.",

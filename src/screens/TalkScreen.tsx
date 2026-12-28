@@ -4,7 +4,7 @@ import { typingKeyFor, useGame, useGameState } from "../state/GameContext";
 import { Avatar, Banner, Card, CopyButton, Empty, Meter } from "../components/Bits";
 import type { NpcAction } from "../types";
 import { api } from "../lib/api";
-import { ActionPanel, relationshipText, ThreadArchive, threadEntries } from "./phone/apps/shared";
+import { ActionPanel, relationshipText, ThreadArchive, threadEntries, type ActionSlot } from "./phone/apps/shared";
 
 /** Number of message bubbles that sit below the visible part of the chat. */
 function countBelowFold(el: HTMLElement): number {
@@ -112,11 +112,11 @@ export default function TalkScreen() {
     }
   };
 
-  const act = async (action: NpcAction) => {
+  const act = async (action: NpcAction, slot?: ActionSlot) => {
     if (busy !== null || !together) return;
-    const minutes = Number(action.params?.duration_minutes ?? 0);
+    const minutes = slot?.minutes ?? Number(action.params?.duration_minutes ?? 0);
     setRunningAction({ label: action.label, minutes: minutes > 0 ? minutes : 1 });
-    const result = await executeAction(action.id);
+    const result = await executeAction(action.id, slot);
     setRunningAction(null);
     if (!result) return;
     scrollDown();
@@ -346,13 +346,12 @@ export default function TalkScreen() {
         inProgress={together ? runningInProgress : []}
         disabled={busy !== null || !together}
         now={state.save.now}
-        onAct={(action) => void act(action)}
+                onAct={(action, slot) => void act(action, slot)}
         onCancel={(action) => void cancel(action)}
         onStop={(action) => void cancel(action)}
       />
 
-      <form
-        className="composer"
+      <form className="composer"
         onSubmit={(e) => {
           e.preventDefault();
           void send();

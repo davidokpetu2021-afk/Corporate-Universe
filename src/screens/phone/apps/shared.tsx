@@ -57,6 +57,54 @@ export function parseMeta(raw: string | null): MessageMeta | null {
   }
 }
 
+export interface ActionSlot {
+  startAt: string;
+  minutes: number;
+}
+
+function addDaysIso(dayIso: string, days: number, hm: string): string {
+  const base = Date.parse(`${dayIso}T00:00:00.000Z`);
+  const day = new Date(base + days * 86400000).toISOString().slice(0, 10);
+  return `${day}T${hm}:00.000Z`;
+}
+
+/** Time choices for a booking or meeting, in the same game-time format the Calendar shows. */
+function slotOptions(nowIso: string | undefined, current?: string | null): { value: string; label: string }[] {
+  const baseMs = nowIso && Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now();
+  const base = new Date(baseMs).toISOString();
+  const day = base.slice(0, 10);
+  const out: { value: string; label: string }[] = [];
+  const add = (value: string, label: string) => {
+    if (value <= base || out.some((o) => o.value === value)) return;
+    out.push({ value, label });
+  };
+  if (current && Number.isFinite(Date.parse(current))) {
+    const iso = new Date(Date.parse(current)).toISOString();
+    add(iso, `Suggested · ${iso.slice(0, 10)} ${iso.slice(11, 16)}`);
+  }
+  add(new Date(baseMs + 3600000).toISOString(), "In 1 hour");
+  add(addDaysIso(day, 1, "10:00"), "Tomorrow · 10:00");
+  add(addDaysIso(day, 1, "15:00"), "Tomorrow · 15:00");
+  add(addDaysIso(day, 2, "10:00"), "In 2 days · 10:00");
+  add(addDaysIso(day, 2, "15:00"), "In 2 days · 15:00");
+  add(addDaysIso(day, 5, "10:00"), "In 5 days · 10:00");
+  return out;
+}
+
+function defaultSlotStart(action: NpcAction, nowIso: string | undefined): string {
+  const p = action.params ?? {};
+  const baseMs = nowIso && Number.isFinite(Date.parse(nowIso)) ? Date.parse(nowIso) : Date.now();
+  const base = new Date(baseMs).toISOString();
+  if (p.record_start_at) {
+    const parsed = Date.parse(String(p.record_start_at));
+    if (Number.isFinite(parsed)) {
+      const iso = new Date(parsed).toISOString();
+      if (iso > base) return iso;
+    }
+  }
+  return new Date(baseMs + 3600000).toISOString();
+}
+
 /**
  * Contextual action buttons offered by the NPC. One tap is approval: the
  * server executes the agreed action at once and records a receipt.
@@ -74,12 +122,14 @@ export function ActionPanel({
   inProgress?: NpcAction[];
   disabled: boolean;
   now?: string;
-  onAct: (action: NpcAction) => void;
+  onAct: (action: NpcAction, slot?: ActionSlot) => void;
   onCancel?: (action: NpcAction) => void;
   onStop?: (action: NpcAction) => void;
 }) {
   // One live suggestion per thread, and at most one running action.
   const [approval, setApproval] = useState<NpcAction | null>(null);
+  const [slotStart, setSlotStart] = useState("");
+  const [slotMinutes, setSlotMinutes] = useState(60);
   const running = inProgress[0];
   const action = actions[0];
   if (!running && !action) return null;
@@ -159,6 +209,9 @@ export function ActionPanel({
                 // A booking, meeting or contract gets a details pop-up first.
                 if (p.record_kind) {
                   setApproval(action);
+                  setSlotStart(defaultSlotStart(action, now));
+                  const fallback = String(p.record_kind) === "meeting" ? 30 : 60;
+                  setSlotMinutes(Number(p.record_minutes ?? p.duration_minutes ?? fallback) || fallback);
                   return;
                 }
                 onAct(action);
@@ -174,9 +227,14 @@ export function ActionPanel({
         const p = approval.params ?? {};
         const kind = String(p.record_kind ?? "booking");
         const kindName = kind === "contract" ? "contract" : kind === "meeting" ? "meeting" : "booking";
+        const pickable = kind === "booking" || kind === "meeting";
         const when = p.record_start_at
           ? `${String(p.record_start_at).slice(0, 10)} at ${String(p.record_start_at).slice(11, 16)} game time`
           : "";
+        const chosenStart = slotStart || String(p.record_start_at ?? "");
+        const chosenWhen = `${chosenStart.slice(0, 10)} at ${chosenStart.slice(11, 16)} game time`;
+        const options = pickable ? slotOptions(now, chosenStart) : [];
+        const lengths = [...new Set([30, 45, 60, 90, 120, slotMinutes])].filter((m) => m >= 15).sort((a, b) => a - b);
         const cost = Number(p.total_cost ?? 0);
         const minutes = Number(p.record_minutes ?? p.duration_minutes ?? 0) || 0;
         return (
@@ -199,8 +257,45 @@ export function ActionPanel({
               <span style={{ fontWeight: 650 }}>{approval.label}</span>
               <div className="col" style={{ gap: 4 }}>
                 {p.location_name ? <span className="small muted">Place: {String(p.location_name)}</span> : null}
-                {when ? <span className="small muted">Time: {when}</span> : null}
-                {minutes > 0 ? <span className="small muted">Length: about {minutes} min</span> : null}
+                {pickable ? (
+                  <>
+                    <label className="col" style={{ gap: 3 }}>
+                      <span className="small muted">Time (game time)</span>
+                      <select
+                        className="input"
+                        aria-label="Choose a time slot"
+                        value={slotStart}
+                        onChange={(e) => setSlotStart(e.target.value)}
+                      >
+                        {options.map((o) => (
+                          <option key={o.value} value={o.value}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="col" style={{ gap: 3 }}>
+                      <span className="small muted">Length</span>
+                      <select
+                        className="input"
+                        aria-label="Choose the length"
+                        value={slotMinutes}
+                        onChange={(e) => setSlotMinutes(Number(e.target.value))}
+                      >
+                        {lengths.map((m) => (
+                          <option key={m} value={m}>
+                            {m} min
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <span className="small muted">Chosen: {chosenWhen}</span>
+                  </>
+                ) : when ? (
+                  <span className="small muted">Time: {when}</span>
+                ) : minutes > 0 ? (
+                  <span className="small muted">Length: about {minutes} min</span>
+                ) : null}
                 {cost > 0 ? <span className="small muted">Cost: ₦{Math.round(cost).toLocaleString("en-NG")}</span> : null}
                 <span className="small muted">
                   After you approve, this goes into your Calendar. Reminders come 3 game days before and 3 hours
@@ -214,7 +309,12 @@ export function ActionPanel({
                 onClick={() => {
                   const chosen = approval;
                   setApproval(null);
-                  if (chosen) onAct(chosen);
+                  if (!chosen) return;
+                  if (pickable) {
+                    onAct(chosen, { startAt: slotStart, minutes: slotMinutes });
+                  } else {
+                    onAct(chosen);
+                  }
                 }}
               >
                 Approve and log to Calendar

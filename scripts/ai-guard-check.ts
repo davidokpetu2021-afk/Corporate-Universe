@@ -1,6 +1,17 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
 import { actionOffTopic, claimsCompletedState, continuesSameAction, tangoPrompt, tiePrompt, vitalsPrompt } from "../server/ai.ts";
+import { detectRecordKind } from "../server/recordKind.ts";
+
+// The Calendar link depends on the action label and type reading as a record.
+assert.equal(
+  detectRecordKind("book_spa_session", "Book a spa session at Palm Grove Salon & Spa"),
+  "booking",
+  "a spa booking is a booking",
+);
+assert.equal(detectRecordKind("schedule_meeting", "Schedule a meeting with Kemi"), "meeting", "a meeting is a meeting");
+assert.equal(detectRecordKind("sign_contract", "Sign the supply contract"), "contract", "a contract is a contract");
+assert.equal(detectRecordKind("eat_together", "Eat together"), null, "a meal is not a Calendar record");
 
 const mustBlock = [
   "I have transferred the money to your account.",

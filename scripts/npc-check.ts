@@ -1144,8 +1144,7 @@ async function checkNpc(): Promise<void> {
   assert.ok(spaAction, "the suggested action follows when AI comes back");
   assert.equal(spaAction!.params.record_kind, "booking", "the spa action is marked as a booking");
 
-  // 36. A booking lands in the Calendar, sends 3-day and 3-hour reminders and
-  // cancels there when cancelled.
+  // 36. A booking lands in the Calendar, sends reminders and cancels there.
   const spaRun = await executeNpcAction(playerId, spaAction!.id);
   assert.equal(spaRun.ok, true, "the spa booking executes");
   state = await getState(playerId);
@@ -1154,33 +1153,102 @@ async function checkNpc(): Promise<void> {
   assert.equal(spaEvent!.type, "booking", "the Calendar entry is a booking");
   assert.equal(spaEvent!.status, "scheduled", "the booking is scheduled");
   assert.ok(spaEvent!.start_time > state.save.now, "the booking sits in the future");
-  const startMs = Date.parse(String(spaEvent!.start_time));
-  // Two days before the session: the 3-day reminder fires once.
-  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(startMs - 2 * 86400000).toISOString(), playerId);
-  await getState(playerId);
-  const dayNotices = db
-    .prepare("SELECT title, body FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game days%' AND title LIKE 'Reminder: Book a spa session%'")
-    .all(playerId) as { title: string; body: string }[];
-  assert.equal(dayNotices.length, 1, "one 3-day calendar reminder fires");
-  assert.match(dayNotices[0].title, /Reminder: Book a spa session/, "the 3-day reminder names the booking");
-  await getState(playerId);
-  const dayAgain = db
-    .prepare("SELECT COUNT(*) AS n FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game days%' AND title LIKE 'Reminder: Book a spa session%'")
-    .get(playerId) as { n: number };
-  assert.equal(dayAgain.n, 1, "the 3-day reminder does not repeat");
-  // Two hours before the session: the 3-hour reminder fires once.
-  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(startMs - 2 * 3600000).toISOString(), playerId);
-  await getState(playerId);
-  const hourNotices = db
-    .prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND body LIKE '%3 game hours%' AND title LIKE 'Reminder: Book a spa session%'")
+  // Booked inside the last 3 hours: one combined reminder, sent once.
+  let spaNotices = db
+    .prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND title LIKE 'Reminder: Book a spa session at Palm Grove Salon & Spa%'")
     .all(playerId) as { body: string }[];
-  assert.equal(hourNotices.length, 1, "one 3-hour calendar reminder fires");
+  assert.equal(spaNotices.length, 1, "a booking made inside 3 hours sends one reminder");
+  assert.match(spaNotices[0].body, /within 3 game days/, "the combined reminder covers the 3-day window");
+  assert.match(spaNotices[0].body, /within 3 game hours/, "the combined reminder covers the 3-hour window");
+  const combinedFlags = String(
+    (db.prepare("SELECT reminder_flags FROM calendar_events WHERE id = ?").get(spaEvent!.id) as { reminder_flags: string }).reminder_flags,
+  );
+  assert.equal(combinedFlags.split(",").filter(Boolean).length, 2, "the combined reminder marks both windows as sent");
+  await getState(playerId);
+  spaNotices = db
+    .prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND title LIKE 'Reminder: Book a spa session at Palm Grove Salon & Spa%'")
+    .all(playerId) as { body: string }[];
+  assert.equal(spaNotices.length, 1, "the combined reminder does not repeat");
+
+  // 38. The approval pop-up slot sets the Calendar time and length; a booking
+  // sits at its venue from the start, and a far-off booking gets both reminders.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T12:00:00.000Z", playerId);
+  db.prepare("UPDATE characters SET location_id = 'old-town-market' WHERE player_id = ?").run(playerId);
+  nextAi = {
+    dialogue: "Let us book the spa for two.",
+    intent: "propose_action",
+    suggested_action: { type: "book_spa_session", label: "Book a spa session for two", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 0 },
+  };
+  await sendMessage(playerId, "npc-kemi", "Book the spa for two as well.");
+  state = await getState(playerId);
+  const spaTwo = (state.npcActions ?? []).find((a: any) => a.label === "Book a spa session for two");
+  assert.ok(spaTwo, "the second spa booking button appears");
+  const chosenStart = "2026-01-16T14:30:00.000Z";
+  const spaTwoRun = await executeNpcAction(playerId, spaTwo!.id, { startAt: chosenStart, minutes: 90 });
+  assert.equal(spaTwoRun.ok, true, "the second booking executes with a chosen slot");
+  state = await getState(playerId);
+  const spaTwoEvent = state.calendar.find((e: any) => e.source_id === spaTwo!.id);
+  assert.ok(spaTwoEvent, "the chosen-slot booking is logged in the Calendar");
+  assert.equal(spaTwoEvent!.start_time, chosenStart, "the Calendar keeps the slot chosen in the pop-up");
+  assert.equal(spaTwoEvent!.location_id, "palm-grove-plaza", "the booking sits at the venue from the start");
+  assert.match(String(spaTwoEvent!.detail), /Palm Grove Plaza/, "the booking detail names the venue");
+  assert.match(String(spaTwoEvent!.detail), /About 90 min/, "the booking detail keeps the chosen length");
+  const spaTwoRow = db.prepare("SELECT params FROM npc_actions WHERE id = ?").get(spaTwo!.id) as { params: string };
+  assert.equal(JSON.parse(spaTwoRow.params).record_start_at, chosenStart, "the action remembers the chosen slot");
+  assert.equal(spaTwoEvent!.reminder_flags, "", "a booking six days out has no reminder yet");
+  const countTwoReminders = () =>
+    (
+      db
+        .prepare("SELECT COUNT(*) AS n FROM notifications WHERE player_id = ? AND app = 'calendar' AND title LIKE 'Reminder: Book a spa session for two%'")
+        .get(playerId) as { n: number }
+    ).n;
+  assert.equal(countTwoReminders(), 0, "a booking six days out sends no reminder yet");
+  const twoStartMs = Date.parse(chosenStart);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(twoStartMs - 2 * 86400000).toISOString(), playerId);
+  await getState(playerId);
+  assert.equal(countTwoReminders(), 1, "the 3-day reminder fires once");
+  const dayBody = (
+    db.prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND title LIKE 'Reminder: Book a spa session for two%'").get(playerId) as { body: string }
+  ).body;
+  assert.match(dayBody, /3 game days/, "the 3-day reminder names its window");
+  await getState(playerId);
+  assert.equal(countTwoReminders(), 1, "the 3-day reminder does not repeat");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(new Date(twoStartMs - 2 * 3600000).toISOString(), playerId);
+  await getState(playerId);
+  assert.equal(countTwoReminders(), 2, "the 3-hour reminder adds one notice");
+  const hourBody = (
+    db
+      .prepare("SELECT body FROM notifications WHERE player_id = ? AND app = 'calendar' AND title LIKE 'Reminder: Book a spa session for two%' ORDER BY created_at DESC LIMIT 1")
+      .get(playerId) as { body: string }
+  ).body;
+  assert.match(hourBody, /3 game hours/, "the 3-hour reminder names its window");
+  await getState(playerId);
+  assert.equal(countTwoReminders(), 2, "the 3-hour reminder does not repeat");
+  // An invalid slot in the past is ignored.
+  db.prepare("DELETE FROM npc_actions WHERE player_id = ? AND status IN ('proposed', 'in_progress')").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T19:00:00.000Z", playerId);
+  nextAi = {
+    dialogue: "Let us book one more.",
+    intent: "propose_action",
+    suggested_action: { type: "book_spa_session", label: "Book a spa session on Friday", actor: "both", location_id: "palm-grove-plaza", duration_minutes: 0 },
+  };
+  const thirdSent = await sendMessage(playerId, "npc-friend-amara", "One more spa day?");
+  if ((thirdSent as any)?.waiting) await domain.retryPendingReplies();
+  state = await getState(playerId);
+  const spaThree = (state.npcActions ?? []).find((a: any) => a.label === "Book a spa session on Friday");
+  assert.ok(spaThree, "the third spa booking button appears");
+  const spaThreeRun = await executeNpcAction(playerId, spaThree!.id, { startAt: "2026-01-01T10:00:00.000Z", minutes: 30 });
+  assert.equal(spaThreeRun.ok, true, "a past slot still books at the normal time");
+  state = await getState(playerId);
+  const spaThreeEvent = state.calendar.find((e: any) => e.source_id === spaThree!.id);
+  assert.ok(spaThreeEvent && spaThreeEvent.start_time > "2026-01-10T19:00:00.000Z", "the past slot is ignored");
   // Cancelling from the Calendar cancels the linked record.
-  const calCancel = domain.cancelCalendarEvent(playerId, spaEvent!.id);
+  const calCancel = domain.cancelCalendarEvent(playerId, spaTwoEvent!.id);
   assert.match(calCancel.message, /Cancelled/, "the calendar event cancels");
   state = await getState(playerId);
-  spaEvent = state.calendar.find((e: any) => e.id === spaEvent!.id)!;
-  assert.equal(spaEvent.status, "cancelled", "the Calendar shows the booking as cancelled");
+  const cancelledTwo = state.calendar.find((e: any) => e.id === spaTwoEvent!.id)!;
+  assert.equal(cancelledTwo.status, "cancelled", "the Calendar shows the booking as cancelled");
 
   // A chat cancellation also cancels the calendar entry.
   db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T12:00:00.000Z", playerId);
@@ -1244,7 +1312,86 @@ async function checkNpc(): Promise<void> {
   assert.match(lastSystemPrompt, /record at this shop: 3 purchases/, "the vendor knows the player's purchase count");
   assert.match(lastSystemPrompt, /Spending spree noted/, "the vendor notes a spending spree");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings and reminders, and NPC record knowledge all work.");
+  // 39. Doctors read visits, workplace contacts read performance and tasks,
+  // and venue managers read the player's bookings at their place.
+  db.prepare("DELETE FROM hospital_visits WHERE player_id = ?").run(playerId);
+  db.prepare(
+    `INSERT INTO hospital_visits (id, player_id, patient_id, patient_name, relationship, hospital_id, department, type,
+       status, scheduled_at, attended_at, clinician, findings, instructions, follow_up_at, created_at)
+     VALUES ('facts-visit', ?, ?, 'Tunde Bello', 'Self', 'palm-grove-private-clinic', 'General', 'consultation',
+       'attended', ?, ?, 'Dr. Okon', 'Mild malaria', 'Rest for two days', ?, ?)`,
+  ).run(playerId, playerId, "2026-01-09T09:00:00.000Z", "2026-01-09T09:30:00.000Z", "2026-01-11T09:00:00.000Z", "2026-01-09T09:00:00.000Z");
+  db.prepare("DELETE FROM calendar_events WHERE id = 'facts-hotel-booking'").run();
+  db.prepare(
+    `INSERT INTO calendar_events (id, player_id, type, title, detail, start_time, deadline, location_id, status)
+     VALUES ('facts-hotel-booking', ?, 'booking', 'Book the banquet hall - Kemi', 'Booking with Kemi at Meridian Grand Hotel.', '2026-01-17T18:00:00.000Z', NULL, 'meridian-grand-hotel', 'scheduled')`,
+  ).run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-13T10:00:00.000Z", playerId);
+  const ensureFactsRel = (npcId: string) => {
+    const existing = db.prepare("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?").get(playerId, npcId);
+    if (existing) return;
+    db.prepare(
+      `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence,
+         summary, updated_at, kind, stage, phone_shared)
+       VALUES (?, ?, ?, 42, 40, 20, 10, 0, 0, 5, 'Works there.', '2026-01-13T10:00:00.000Z', 'stranger', 'stranger', 1)`,
+    ).run(`facts-rel-${npcId}`, playerId, npcId);
+  };
+  const moveToNpc = async (npcId: string) => {
+    ensureFactsRel(npcId);
+    state = await getState(playerId);
+    const rel = state.relationships.find((r: any) => r.npc_id === npcId);
+    db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(rel!.current_location, playerId);
+  };
+  await moveToNpc("npc-venue-palm-clinic-nurse");
+  await sendMessage(playerId, "npc-venue-palm-clinic-nurse", "What do my records say?", "face_to_face");
+  assert.match(lastSystemPrompt, /visits at Palm Grove Private (Hospital|Clinic) on record/i, "the clinic officer reads the player's visits");
+  assert.match(lastSystemPrompt, /Mild malaria/, "the clinic officer knows the findings");
+  assert.match(lastSystemPrompt, /Rest for two days/, "the clinic officer knows the instructions");
+
+  const emp = db
+    .prepare("SELECT * FROM employments WHERE person_id = ? AND person_kind = 'player' AND status IN ('probation','active') ORDER BY start_date DESC LIMIT 1")
+    .get(playerId) as any;
+  assert.ok(emp, "the player has an active job for the workplace facts check");
+  const colleague = db
+    .prepare(
+      `SELECT n.id FROM npcs n JOIN relationships r ON r.npc_id = n.id
+       WHERE r.player_id = ? AND n.company_id = ? AND n.death_date IS NULL ORDER BY r.trust DESC LIMIT 1`,
+    )
+    .get(playerId, emp.company_id) as { id: string } | undefined;
+  const bossId = colleague?.id ?? "npc-friend-dapo";
+  if (!colleague) db.prepare("UPDATE npcs SET company_id = ? WHERE id = ?").run(emp.company_id, bossId);
+  db.prepare("DELETE FROM work_tasks WHERE id IN ('facts-task', 'facts-task-done')").run();
+  db.prepare(
+    `INSERT INTO work_tasks (id, player_id, employment_id, company_id, title, detail, department, status, due_at, created_at)
+     VALUES ('facts-task', ?, ?, ?, 'Fact check task', 'Check the route report.', ?, 'open', '2026-01-15T09:00:00.000Z', '2026-01-12T09:00:00.000Z')`,
+  ).run(playerId, emp.id, emp.company_id, emp.department ?? "Operations");
+  db.prepare(
+    `INSERT INTO work_tasks (id, player_id, employment_id, company_id, title, detail, department, status, due_at, created_at, completed_at, score)
+     VALUES ('facts-task-done', ?, ?, ?, 'Done invoice review', 'Reviewed invoices.', ?, 'done', '2026-01-09T09:00:00.000Z', '2026-01-08T09:00:00.000Z', '2026-01-08T12:00:00.000Z', 88)`,
+  ).run(playerId, emp.id, emp.company_id, emp.department ?? "Operations");
+  db.prepare(
+    `INSERT OR REPLACE INTO performance_reviews (id, player_id, employment_id, score, outcome, note, created_at)
+     VALUES ('facts-review', ?, ?, 82, 'good', 'Reliable on reports.', '2026-01-09T10:00:00.000Z')`,
+  ).run(playerId, emp.id);
+  await moveToNpc(bossId);
+  await sendMessage(playerId, bossId, "How is my work going?", "face_to_face");
+  assert.match(lastSystemPrompt, /work record at .*role "/, "a workplace contact reads the job record");
+  assert.match(lastSystemPrompt, /monthly performance \d+\/100/, "a workplace contact reads the performance bar");
+  assert.match(lastSystemPrompt, /Fact check task/, "a workplace contact reads the open tasks");
+  assert.match(lastSystemPrompt, /Done invoice review/, "a workplace contact reads recent closed tasks");
+  assert.match(lastSystemPrompt, /Reliable on reports/, "a workplace contact reads the performance review note");
+  if (!colleague) db.prepare("UPDATE npcs SET company_id = NULL WHERE id = ?").run(bossId);
+
+  await moveToNpc("npc-venue-meridian-hotel-mgr");
+  await sendMessage(playerId, "npc-venue-meridian-hotel-mgr", "Do you have my booking?", "face_to_face");
+  assert.match(lastSystemPrompt, /Calendar at Meridian Grand Hotel: [1-9]\d* upcoming booking/, "the venue manager reads the player's bookings there");
+  assert.match(
+    lastSystemPrompt,
+    /"Book the banquet hall - Kemi" \(Booking, 2026-01-17 18:00\)/,
+    "the venue manager knows the booking title and time",
+  );
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, and NPC record knowledge all work.");
 }
 
 if (mode === "child") {
