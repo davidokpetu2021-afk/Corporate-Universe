@@ -845,6 +845,18 @@ function seedSectorDepartments(companyId: string, categoryId: string) {
       dept.salary,
     );
   }
+  ensureSecretaryDepartment(companyId);
+}
+
+/** Every company can keep a secretary. Contracts that need one check this department. */
+export function ensureSecretaryDepartment(companyId: string): void {
+  if (!companyId) return;
+  run(
+    `INSERT OR IGNORE INTO company_departments (id, company_id, name, headcount, salary, budget_limit)
+     VALUES (?, ?, 'Secretary', 0, 120000, 0)`,
+    `dept-secretary-${companyId}`,
+    companyId,
+  );
 }
 
 /** Secure premises. Rent, lease, buy, build or renovate. */
@@ -1327,6 +1339,343 @@ export function employedCompany(playerId: string) {
      ORDER BY e.start_date DESC LIMIT 1`,
     playerId,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Businesses bought from the market. A bought business pays a monthly profit
+// into the wallet. The player can run it in person (full profit, one shift a
+// month) or hire a manager (passive, manager salary each month).
+// ---------------------------------------------------------------------------
+
+export interface BoughtBusinessListing {
+  id: string;
+  name: string;
+  category: string;
+  locationId: string;
+  blurb: string;
+  price: number;
+  monthlyRevenue: number;
+  monthlyCost: number;
+  managerSalary: number;
+}
+
+const BOUGHT_BUSINESS_LISTINGS: BoughtBusinessListing[] = [
+  {
+    id: "biz-laundry",
+    name: "Laundry and dry cleaning, New Market Gardens",
+    category: "Laundry",
+    locationId: "new-market-gardens",
+    blurb: "A small laundry with steady neighbourhood custom.",
+    price: 1_500_000,
+    monthlyRevenue: 430_000,
+    monthlyCost: 310_000,
+    managerSalary: 80_000,
+  },
+  {
+    id: "biz-corner-shop",
+    name: "Corner shop, Market Row",
+    category: "Retail",
+    locationId: "market-row",
+    blurb: "A busy street shop selling daily goods.",
+    price: 1_800_000,
+    monthlyRevenue: 520_000,
+    monthlyCost: 390_000,
+    managerSalary: 90_000,
+  },
+  {
+    id: "biz-cyber-cafe",
+    name: "Cyber cafe, Civic Square",
+    category: "Technology",
+    locationId: "civic-square",
+    blurb: "Printing, browsing and passport photos for office workers.",
+    price: 2_100_000,
+    monthlyRevenue: 600_000,
+    monthlyCost: 430_000,
+    managerSalary: 100_000,
+  },
+  {
+    id: "biz-salon",
+    name: "Palm Grove hair salon",
+    category: "Beauty",
+    locationId: "palm-grove-estate",
+    blurb: "A salon with a regular client list and weekend queues.",
+    price: 2_600_000,
+    monthlyRevenue: 700_000,
+    monthlyCost: 520_000,
+    managerSalary: 120_000,
+  },
+  {
+    id: "biz-kitchen",
+    name: "Mama Put kitchen, Market Row",
+    category: "Food",
+    locationId: "market-row",
+    blurb: "Cooked meals for the lunch crowd. High sales, high food cost.",
+    price: 3_200_000,
+    monthlyRevenue: 950_000,
+    monthlyCost: 720_000,
+    managerSalary: 150_000,
+  },
+  {
+    id: "biz-pharmacy",
+    name: "Community pharmacy, Unity Park",
+    category: "Health",
+    locationId: "unity-park",
+    blurb: "A licensed pharmacy with steady repeat customers.",
+    price: 4_200_000,
+    monthlyRevenue: 1_150_000,
+    monthlyCost: 860_000,
+    managerSalary: 180_000,
+  },
+  {
+    id: "biz-depot",
+    name: "Mini logistics depot, Foundry Belt",
+    category: "Logistics",
+    locationId: "foundry-belt",
+    blurb: "Two vans and a small warehouse on a supply route.",
+    price: 5_500_000,
+    monthlyRevenue: 1_500_000,
+    monthlyCost: 1_150_000,
+    managerSalary: 220_000,
+  },
+];
+
+const BOUGHT_MANAGERS = [
+  "Ngozi Balogun",
+  "Tunde Adeyemi",
+  "Sadiq Bello",
+  "Amara Obi",
+  "Femi Ogunleye",
+  "Hauwa Lawal",
+  "Chidi Nwosu",
+  "Bisi Adeleke",
+];
+
+function hashText(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/** Owner mode pays full profit only when the player worked a shift this month. */
+function workedThisPeriod(row: Row): boolean {
+  if (String(row.mode) === "manager") return false;
+  if (!row.last_worked_at) return false;
+  const since = Date.parse(String(row.last_paid_at ?? row.acquired_at));
+  return Number.isFinite(since) && Date.parse(String(row.last_worked_at)) >= since;
+}
+
+export function boughtBusinessesOverview(playerId: string) {
+  const rows = many(
+    "SELECT * FROM acquired_businesses WHERE player_id = ? AND status = 'operating' ORDER BY acquired_at DESC",
+    playerId,
+  );
+  const ownedIds = new Set(rows.map((r) => String(r.listing_id)));
+  const listings = BOUGHT_BUSINESS_LISTINGS.map((l) => {
+    const monthlyProfit = l.monthlyRevenue - l.monthlyCost;
+    return {
+      ...l,
+      monthlyProfit,
+      managerProfit: monthlyProfit - l.managerSalary,
+      owned: ownedIds.has(l.id),
+    };
+  });
+  const owned = rows.map((row) => {
+    const revenue = Number(row.monthly_revenue);
+    const cost = Number(row.monthly_cost);
+    const salary = Number(row.manager_salary);
+    const ownerProfit = Math.round(revenue - cost);
+    const managerProfit = Math.round(revenue - cost - salary);
+    const isManager = String(row.mode) === "manager";
+    return {
+      ...row,
+      ownerProfit,
+      managerProfit,
+      monthlyProfit: isManager ? managerProfit : ownerProfit,
+      workedThisPeriod: workedThisPeriod(row),
+    };
+  });
+  return {
+    listings,
+    owned,
+    totalIncome: Math.round(rows.reduce((sum, r) => sum + Number(r.total_income ?? 0), 0)),
+    monthlyProfit: Math.round(owned.reduce((sum, r) => sum + Number(r.monthlyProfit ?? 0), 0)),
+  };
+}
+
+export function buyBoughtBusiness(playerId: string, listingId: unknown) {
+  const listing = typeof listingId === "string" ? BOUGHT_BUSINESS_LISTINGS.find((l) => l.id === listingId) : undefined;
+  if (!listing) throw new RuleError("That business is not for sale.", 404);
+  const existing = one(
+    "SELECT id FROM acquired_businesses WHERE player_id = ? AND listing_id = ? AND status = 'operating'",
+    playerId,
+    listing.id,
+  );
+  if (existing) throw new RuleError("You already own this business.");
+  const wallet = personalAccount(playerId);
+  const balance = gameHooks().balance(playerId, wallet);
+  if (balance < listing.price) {
+    throw new RuleError(
+      `You need ₦${listing.price.toLocaleString("en-NG")} to buy ${listing.name}. Your wallet has ₦${balance.toLocaleString("en-NG")}.`,
+    );
+  }
+  const now = nowFor(playerId);
+  gameHooks().post(playerId, wallet, -listing.price, "business_purchase", `Bought business - ${listing.name}`, now);
+  const id = randomUUID();
+  run(
+    `INSERT INTO acquired_businesses
+       (id, player_id, listing_id, name, category, location_id, price, monthly_revenue, monthly_cost, mode, manager_salary, status, acquired_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner', ?, 'operating', ?)`,
+    id,
+    playerId,
+    listing.id,
+    listing.name,
+    listing.category,
+    listing.locationId,
+    listing.price,
+    listing.monthlyRevenue,
+    listing.monthlyCost,
+    listing.managerSalary,
+    now,
+  );
+  gameHooks().recordEvent(playerId, "business.bought", { acquiredBusinessId: id, listingId: listing.id, price: listing.price }, "player_action");
+  gameHooks().notify(
+    playerId,
+    "business",
+    `Business bought - ${listing.name}`,
+    `₦${listing.price.toLocaleString("en-NG")} paid from your wallet. You run it yourself for now. Work one shift a month for full profit, or hire a manager so it runs without you.`,
+    null,
+    { sender: "Business broker", action: "/phone/mybusiness", priority: "high" },
+  );
+  return { message: `${listing.name} is yours. You run it yourself for now.` };
+}
+
+export function setBoughtBusinessMode(playerId: string, businessId: unknown, mode: unknown) {
+  if (typeof businessId !== "string") throw new RuleError("Choose a business.");
+  if (mode !== "owner" && mode !== "manager") throw new RuleError("Choose how to run this business.");
+  const row = one(
+    "SELECT * FROM acquired_businesses WHERE id = ? AND player_id = ? AND status = 'operating'",
+    businessId,
+    playerId,
+  );
+  if (!row) throw new RuleError("Business not found.", 404);
+  if (String(row.mode) === mode) {
+    return { message: mode === "manager" ? "A manager already runs this business." : "You already run this business yourself." };
+  }
+  const now = nowFor(playerId);
+  const name = String(row.name);
+  if (mode === "manager") {
+    const fee = Number(row.manager_salary);
+    const wallet = personalAccount(playerId);
+    const balance = gameHooks().balance(playerId, wallet);
+    if (balance < fee) {
+      throw new RuleError(
+        `Hiring a manager costs ₦${fee.toLocaleString("en-NG")} for the first month. Your wallet has ₦${balance.toLocaleString("en-NG")}.`,
+      );
+    }
+    gameHooks().post(playerId, wallet, -fee, "business_manager_fee", `Manager hire - ${name}`, now);
+    const managerName = BOUGHT_MANAGERS[hashText(String(row.id)) % BOUGHT_MANAGERS.length];
+    run(
+      "UPDATE acquired_businesses SET mode = 'manager', manager_name = ?, manager_fee = manager_fee + ?, last_worked_at = NULL WHERE id = ?",
+      managerName,
+      fee,
+      row.id,
+    );
+    gameHooks().recordEvent(playerId, "bought_business.manager", { acquiredBusinessId: row.id, fee, managerName }, "player_action");
+    gameHooks().notify(
+      playerId,
+      "business",
+      `Manager hired - ${name}`,
+      `${managerName} now runs ${name}. Salary ₦${fee.toLocaleString("en-NG")} a month is paid from the profit. You do no work there.`,
+      null,
+      { sender: "Business broker", action: "/phone/mybusiness" },
+    );
+    return { message: `${managerName} now manages ${name}. The business runs without you.` };
+  }
+  run("UPDATE acquired_businesses SET mode = 'owner', manager_name = NULL, last_worked_at = NULL WHERE id = ?", row.id);
+  gameHooks().recordEvent(playerId, "bought_business.owner", { acquiredBusinessId: row.id }, "player_action");
+  gameHooks().notify(
+    playerId,
+    "business",
+    `You now run ${name}`,
+    `The manager has left. Work one shift a month at ${name} to keep the full profit.`,
+    null,
+    { sender: "Business broker", action: "/phone/mybusiness" },
+  );
+  return { message: `You now run ${name} yourself. Work a shift each month for full profit.` };
+}
+
+export function workBoughtBusiness(playerId: string, businessId: unknown) {
+  if (typeof businessId !== "string") throw new RuleError("Choose a business.");
+  const row = one(
+    "SELECT * FROM acquired_businesses WHERE id = ? AND player_id = ? AND status = 'operating'",
+    businessId,
+    playerId,
+  );
+  if (!row) throw new RuleError("Business not found.", 404);
+  if (String(row.mode) === "manager") throw new RuleError("Your manager runs this business. You do not need to work there.");
+  if (workedThisPeriod(row)) return { message: `You already worked at ${String(row.name)} this month.` };
+  const start = nowFor(playerId);
+  const workedAt = new Date(Date.parse(start) + 120 * 60_000).toISOString();
+  run("UPDATE acquired_businesses SET last_worked_at = ? WHERE id = ?", workedAt, row.id);
+  gameHooks().advanceMinutes(playerId, 120);
+  gameHooks().recordEvent(playerId, "bought_business.worked", { acquiredBusinessId: row.id, minutes: 120 }, "player_action");
+  return { message: `You worked 2 hours at ${String(row.name)}. This month's full profit is unlocked.` };
+}
+
+/** Pay each bought business once a game month, on the 5th. */
+export function runBoughtBusinessCycle(playerId: string, accountId: string, now: string): void {
+  const rows = many("SELECT * FROM acquired_businesses WHERE player_id = ? AND status = 'operating'", playerId);
+  if (rows.length === 0) return;
+  const month = now.slice(0, 7);
+  for (const row of rows) {
+    if (row.last_paid_at && String(row.last_paid_at).slice(0, 7) === month) continue;
+    const revenue = Number(row.monthly_revenue);
+    const cost = Number(row.monthly_cost);
+    const grossNet = revenue - cost;
+    const isManager = String(row.mode) === "manager";
+    let pay: number;
+    let note: string;
+    if (isManager) {
+      const salary = Number(row.manager_salary);
+      pay = Math.max(0, Math.round(grossNet - salary));
+      note = `${String(row.manager_name ?? "Your manager")} runs it. Profit after ₦${salary.toLocaleString("en-NG")} manager salary.`;
+    } else if (workedThisPeriod(row)) {
+      pay = Math.max(0, Math.round(grossNet));
+      note = "You worked here this month, so the full profit is yours.";
+    } else {
+      pay = Math.max(0, Math.round(grossNet * 0.6));
+      note = "You did not work here this month. A relief hand covered at extra cost, so you get 60%.";
+    }
+    if (pay > 0) {
+      gameHooks().post(
+        playerId,
+        accountId,
+        pay,
+        "bought_business_income",
+        `Bought business profit - ${String(row.name)}`,
+        now,
+        `bought-biz-${String(row.id)}-${month}`,
+      );
+    }
+    run(
+      "UPDATE acquired_businesses SET total_income = total_income + ?, total_months = total_months + 1, last_paid_at = ? WHERE id = ?",
+      pay,
+      now,
+      row.id,
+    );
+    gameHooks().recordEvent(playerId, "bought_business.month", { acquiredBusinessId: row.id, pay, mode: row.mode }, "simulation");
+    gameHooks().notify(
+      playerId,
+      "bank",
+      `Bought business profit - ${String(row.name)}`,
+      `₦${pay.toLocaleString("en-NG")} paid to your wallet from ${String(row.name)}. ${note}`,
+      null,
+      { sender: "Business accounts", action: "/phone/mybusiness" },
+    );
+  }
 }
 
 export { structureLabel };

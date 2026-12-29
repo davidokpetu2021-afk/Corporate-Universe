@@ -952,6 +952,29 @@ CREATE TABLE IF NOT EXISTS business_registrations (
   sale_price REAL
 );
 
+CREATE TABLE IF NOT EXISTS acquired_businesses (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  listing_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  location_id TEXT NOT NULL,
+  price REAL NOT NULL,
+  monthly_revenue REAL NOT NULL,
+  monthly_cost REAL NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'owner',
+  manager_name TEXT,
+  manager_fee REAL NOT NULL DEFAULT 0,
+  manager_salary REAL NOT NULL DEFAULT 0,
+  last_worked_at TEXT,
+  last_paid_at TEXT,
+  total_income REAL NOT NULL DEFAULT 0,
+  total_months INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'operating',
+  acquired_at TEXT NOT NULL,
+  sold_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS business_statements (
   id TEXT PRIMARY KEY,
   player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
@@ -1075,6 +1098,8 @@ ensureColumn("companies", "board_minutes_at", "TEXT");
 ensureColumn("company_departments", "budget_limit", "REAL NOT NULL DEFAULT 0");
 ensureColumn("board_agenda_items", "target", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("company_departments", "manager_name", "TEXT");
+ensureColumn("company_projects", "requirements", "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn("company_projects", "offer_id", "TEXT");
 ensureColumn("notifications", "sender", "TEXT");
 ensureColumn("notifications", "attachment", "TEXT");
 ensureColumn("notifications", "action", "TEXT");

@@ -68,6 +68,9 @@ interface GameContextValue {
   acquirePremises: (optionId: string) => Promise<string | null>;
   payBusinessLicence: (licenceId: string) => Promise<string | null>;
   businessAction: (action: string, payload?: Record<string, unknown>) => Promise<string | null>;
+  buyBoughtBusiness: (listingId: string) => Promise<string | null>;
+  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager") => Promise<string | null>;
+  workBoughtBusiness: (businessId: string) => Promise<string | null>;
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
   markRead: (id?: string, app?: string) => Promise<void>;
@@ -822,6 +825,51 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const buyBoughtBusiness = useCallback(async (listingId: string) => {
+    setBusy("bought");
+    setError(null);
+    try {
+      const result = await api.buyBoughtBusiness(listingId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The business was not bought.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const setBoughtBusinessMode = useCallback(async (businessId: string, mode: "owner" | "manager") => {
+    setBusy("bought");
+    setError(null);
+    try {
+      const result = await api.setBoughtBusinessMode(businessId, mode);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The business mode did not change.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
+  const workBoughtBusiness = useCallback(async (businessId: string) => {
+    setBusy("bought-work");
+    setError(null);
+    try {
+      const result = await api.workBoughtBusiness(businessId);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "The shift did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const scheduleBoardMeeting = useCallback(
     async (input: {
       title: string;
@@ -1201,6 +1249,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       acquirePremises,
       payBusinessLicence,
       businessAction,
+      buyBoughtBusiness,
+      setBoughtBusinessMode,
+      workBoughtBusiness,
       createPost,
       toggleLike,
       markRead,
@@ -1283,6 +1334,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
       acquirePremises,
       payBusinessLicence,
       businessAction,
+      buyBoughtBusiness,
+      setBoughtBusinessMode,
+      workBoughtBusiness,
       createPost,
       toggleLike,
       markRead,

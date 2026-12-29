@@ -293,6 +293,22 @@ export const api = {
       playerKey: getPlayerKey(),
       templateId,
     }),
+  buyBoughtBusiness: (listingId: string) =>
+    request<{ message: string; state: GameState }>("/api/business/buy", {
+      playerKey: getPlayerKey(),
+      listingId,
+    }),
+  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager") =>
+    request<{ message: string; state: GameState }>("/api/business/owned/mode", {
+      playerKey: getPlayerKey(),
+      businessId,
+      mode,
+    }),
+  workBoughtBusiness: (businessId: string) =>
+    request<{ message: string; state: GameState }>("/api/business/owned/work", {
+      playerKey: getPlayerKey(),
+      businessId,
+    }),
   createPost: (body: string) =>
     request<{ message: string; state: GameState }>("/api/posts", { playerKey: getPlayerKey(), body }),
   toggleLike: (postId: string) =>

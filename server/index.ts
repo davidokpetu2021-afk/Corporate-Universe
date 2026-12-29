@@ -126,8 +126,11 @@ import { BUSINESS_CATEGORIES, SIM } from "./sim.ts";
 import {
   acquireBusinessPremises,
   businessAction,
+  buyBoughtBusiness,
   payBusinessDocument,
   payBusinessLicence,
+  setBoughtBusinessMode,
+  workBoughtBusiness,
 } from "./business.ts";
 import {
   attachBoardDocument,
@@ -465,6 +468,36 @@ app.post("/api/business/action", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
     const result = businessAction(player.id as string, req.body?.action, req.body?.payload ?? {});
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/business/buy", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = buyBoughtBusiness(player.id as string, req.body?.listingId);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/business/owned/mode", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = setBoughtBusinessMode(player.id as string, req.body?.businessId, req.body?.mode);
+    res.json({ message: result.message, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/business/owned/work", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = workBoughtBusiness(player.id as string, req.body?.businessId);
     res.json({ message: result.message, state: getState(player.id as string) });
   } catch (error) {
     next(error);

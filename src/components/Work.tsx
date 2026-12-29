@@ -328,24 +328,17 @@ export function WorkTasks({ compact = false }: { compact?: boolean }) {
 /** Owner-only company operations: staff and contracts. */
 export function CompanyOps() {
   const state = useGameState();
-  const { config, hireStaff, startProject, busy } = useGame();
+  const { hireStaff, busy } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const company = state.companies.find((c) => c.player_owned);
   if (!company) return null;
 
-  const active = state.projects.find((p) => p.status === "active");
-  const templates = config?.projectTemplates ?? [];
+  const active = state.projects.filter((p) => p.status === "active");
   const payroll = state.departments.reduce((sum, d) => sum + d.headcount * d.salary, 0);
 
   const hire = async (department: CompanyDepartment) => {
     setNotice(null);
     const message = await hireStaff(department.name);
-    if (message) setNotice(message);
-  };
-
-  const begin = async (templateId: string) => {
-    setNotice(null);
-    const message = await startProject(templateId);
     if (message) setNotice(message);
   };
 
@@ -382,37 +375,23 @@ export function CompanyOps() {
 
       <SectionLabel>Contracts</SectionLabel>
       <Card>
-        {active ? (
-          <div className="col" style={{ gap: 2 }}>
-            <span className="small" style={{ fontWeight: 650 }}>
-              {active.name}
-            </span>
-            <span className="small muted">
-              Cost {naira(active.cost)} · payout up to {naira(active.payout)}
-            </span>
-            <span className="small muted">Delivers {shortDate(active.ends_at)}. Advance time to finish it.</span>
-          </div>
+        {active.length === 0 ? (
+          <span className="small muted">No active contract. Each contract needs its staff quota, so hire staff first.</span>
         ) : (
-          <div className="col" style={{ gap: 8 }}>
-            {templates.map((t) => (
-              <div key={t.id} className="row between">
-                <div className="col">
-                  <span className="small" style={{ fontWeight: 600 }}>
-                    {t.name}
-                  </span>
-                  <span className="small muted">
-                    {t.department} · {naira(t.cost)} cost · {t.days} days
-                  </span>
-                  <span className="small" style={{ color: "var(--accent)" }}>
-                    Payout up to {naira(t.payout)}
-                  </span>
-                </div>
-                <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void begin(t.id)}>
-                  {busy === "project" ? "…" : "Start"}
-                </button>
-              </div>
-            ))}
-          </div>
+          active.map((p) => (
+            <div key={p.id} className="col" style={{ gap: 2 }}>
+              <span className="small" style={{ fontWeight: 650 }}>
+                {p.name}
+              </span>
+              <span className="small muted">
+                Staff quota: {(p.requirements ?? []).map((r) => `${r.heads} ${r.department}`).join(", ") || p.department}
+              </span>
+              <span className="small muted">
+                Cost {naira(p.cost)} · payout up to {naira(p.payout)}
+              </span>
+              <span className="small muted">Delivers {shortDate(p.ends_at)}. Advance time to finish it.</span>
+            </div>
+          ))
         )}
         {state.projects.filter((p) => p.status !== "active").length > 0 ? (
           <div className="col" style={{ gap: 4 }}>
@@ -431,8 +410,8 @@ export function CompanyOps() {
               ))}
           </div>
         ) : null}
-        <Link className="small muted" to="/business">
-          Open the business page
+        <Link className="small muted" to="/phone/dealroom">
+          Find new contracts in DealRoom
         </Link>
       </Card>
     </>

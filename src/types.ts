@@ -912,6 +912,77 @@ export interface CompanyProject {
   ends_at: string;
   completed_at: string | null;
   result: string | null;
+  requirements?: StaffRequirement[];
+}
+
+export interface StaffRequirement {
+  department: string;
+  heads: number;
+}
+
+export interface DealOffer {
+  id: string;
+  name: string;
+  client: string;
+  detail: string;
+  department: string;
+  requirements: StaffRequirement[];
+  cost: number;
+  payout: number;
+  days: number;
+  missing: StaffRequirement[];
+}
+
+export interface DealsInfo {
+  offers: DealOffer[];
+  refreshInDays: number;
+}
+
+export interface BoughtBusinessListing {
+  id: string;
+  name: string;
+  category: string;
+  locationId: string;
+  blurb: string;
+  price: number;
+  monthlyRevenue: number;
+  monthlyCost: number;
+  managerSalary: number;
+  monthlyProfit: number;
+  managerProfit: number;
+  owned: boolean;
+}
+
+export interface BoughtBusiness {
+  id: string;
+  listing_id: string;
+  name: string;
+  category: string;
+  location_id: string;
+  price: number;
+  monthly_revenue: number;
+  monthly_cost: number;
+  mode: "owner" | "manager";
+  manager_name: string | null;
+  manager_fee: number;
+  manager_salary: number;
+  last_worked_at: string | null;
+  last_paid_at: string | null;
+  total_income: number;
+  total_months: number;
+  status: string;
+  acquired_at: string;
+  ownerProfit: number;
+  managerProfit: number;
+  monthlyProfit: number;
+  workedThisPeriod: boolean;
+}
+
+export interface BoughtBusinessesInfo {
+  listings: BoughtBusinessListing[];
+  owned: BoughtBusiness[];
+  totalIncome: number;
+  monthlyProfit: number;
 }
 
 export interface MealOption {
@@ -1396,6 +1467,8 @@ export interface GameState {
   reviews: PerformanceReview[];
   departments: CompanyDepartment[];
   projects: CompanyProject[];
+  deals?: DealsInfo;
+  boughtBusinesses?: BoughtBusinessesInfo;
   worldEvents: WorldEvent[];
   loans: Loan[];
   assets: PlayerAsset[];

@@ -78,7 +78,15 @@ import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMe
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, moveInHome, rentHome } from "./housing.ts";
 import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
-import { businessOverview, runBusinessCycle, seedFounderBusiness, startBusiness } from "./business.ts";
+import {
+  boughtBusinessesOverview,
+  businessOverview,
+  ensureSecretaryDepartment,
+  runBoughtBusinessCycle,
+  runBusinessCycle,
+  seedFounderBusiness,
+  startBusiness,
+} from "./business.ts";
 import { boardroomOverview, ensureBoardMeetings } from "./boardroom.ts";
 import { facilityAudit } from "./facilities.ts";
 import {
@@ -1687,37 +1695,341 @@ function playerOwnedCompany(playerId: string): Row | undefined {
   );
 }
 
-const DEALS: Record<string, { name: string; cost: number; payout: number; days: number; detail: string }> = {
-  "delivery-contract": { name: "Local delivery contract", cost: 120000, payout: 210000, days: 3, detail: "Small, fast, low margin." },
-  "retail-pilot": { name: "Retail supply pilot", cost: 250000, payout: 470000, days: 5, detail: "Larger volume, longer cycle." },
-  "services-retainer": { name: "Corporate services retainer", cost: 400000, payout: 780000, days: 7, detail: "Stable monthly revenue." },
+interface StaffRequirement {
+  department: string;
+  heads: number;
+}
+
+interface ContractTerms {
+  name: string;
+  department: string;
+  cost: number;
+  payout: number;
+  days: number;
+  requirements: StaffRequirement[];
+  offerId?: string | null;
+}
+
+const DEAL_WINDOW_DAYS = 3;
+
+const DEAL_CLIENTS = [
+  "Adunni Retail",
+  "Vantage Logistics",
+  "Halcyon Energy",
+  "Meridian Capital",
+  "Orbit Systems",
+  "Kota Retail",
+  "Summit Centre Group",
+  "Zenith Cement",
+];
+
+const DEAL_PHRASES: Record<string, string> = {
+  Secretary: "office admin cover",
+  Operations: "operations support",
+  Sales: "sales outreach",
+  Finance: "bookkeeping",
+  Delivery: "dispatch and delivery",
+  Accounts: "accounts support",
+  "Shop floor": "shop floor cover",
+  "Stock and buying": "stock supply",
+  Kitchen: "kitchen supply",
+  Service: "front-of-house cover",
+  Dispatch: "dispatch runs",
+  Fleet: "fleet maintenance",
+  Drivers: "driver cover",
+  Maintenance: "maintenance support",
 };
 
-export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
-  if (typeof dealId !== "string" || !DEALS[dealId]) throw new GameError("Unknown deal.", 404);
-  const owned = playerOwnedCompany(playerId);
-  if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
-  const deal = DEALS[dealId];
-  if (Number(owned.cash) < deal.cost) throw new GameError("Company cash is too low for this deal.");
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const now = String(save.now);
-  const endsAt = addDays(now, deal.days);
-  run("UPDATE companies SET cash = cash - ? WHERE id = ?", deal.cost, owned.id);
+function mergeRequirements(list: StaffRequirement[]): StaffRequirement[] {
+  const map = new Map<string, number>();
+  for (const req of list) {
+    const department = String(req.department ?? "").trim();
+    if (!department) continue;
+    map.set(department, (map.get(department) ?? 0) + Math.max(1, Math.round(Number(req.heads) || 1)));
+  }
+  return Array.from(map.entries()).map(([department, heads]) => ({ department, heads }));
+}
+
+function cleanRequirements(raw: unknown, fallbackDepartment: string): StaffRequirement[] {
+  let value = raw;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = null;
+    }
+  }
+  if (Array.isArray(value)) {
+    const list = value
+      .map((r: any) => ({
+        department: String(r?.department ?? ""),
+        heads: Math.max(1, Math.round(Number(r?.heads ?? 1))),
+      }))
+      .filter((r) => r.department);
+    if (list.length > 0) return mergeRequirements(list);
+  }
+  return fallbackDepartment ? [{ department: fallbackDepartment, heads: 1 }] : [];
+}
+
+function describeRequirements(list: StaffRequirement[]): string {
+  return mergeRequirements(list)
+    .map((r) => `${r.heads} ${r.department}`)
+    .join(", ");
+}
+
+/** Staff already promised to active contracts, by department. */
+function committedStaff(companyId: unknown): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const row of many(
+    "SELECT department, requirements FROM company_projects WHERE company_id = ? AND status = 'active'",
+    companyId,
+  )) {
+    for (const req of cleanRequirements(row.requirements, String(row.department ?? ""))) {
+      map.set(req.department, (map.get(req.department) ?? 0) + req.heads);
+    }
+  }
+  return map;
+}
+
+/** Staff the company still lacks for a contract it wants to sign. */
+function requirementShortfall(companyId: unknown, requirements: StaffRequirement[]): StaffRequirement[] {
+  const committed = committedStaff(companyId);
+  const missing: StaffRequirement[] = [];
+  for (const req of mergeRequirements(requirements)) {
+    const dept = one(
+      "SELECT headcount FROM company_departments WHERE company_id = ? AND name = ?",
+      companyId,
+      req.department,
+    );
+    const free = Math.max(0, Number(dept?.headcount ?? 0) - (committed.get(req.department) ?? 0));
+    const short = req.heads - free;
+    if (short > 0) missing.push({ department: req.department, heads: short });
+  }
+  return missing;
+}
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+}
+
+function seedFrom(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function dealRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function roundTo(value: number, step = 5000): number {
+  return Math.max(step, Math.round(value / step) * step);
+}
+
+export interface DealOffer {
+  id: string;
+  name: string;
+  client: string;
+  detail: string;
+  department: string;
+  requirements: StaffRequirement[];
+  cost: number;
+  payout: number;
+  days: number;
+  missing: StaffRequirement[];
+}
+
+function dealWindow(now: string): { window: number; refreshInDays: number } {
+  const day = Math.max(1, dayOf(now));
+  const window = Math.floor((day - 1) / DEAL_WINDOW_DAYS);
+  return { window, refreshInDays: DEAL_WINDOW_DAYS - ((day - 1) % DEAL_WINDOW_DAYS) };
+}
+
+/**
+ * Contract offers for the current 3-day window. The client, terms and staff
+ * quota come from the company's own departments, so a retail shop and a
+ * logistics firm see different deals. Offers change every 3 game days.
+ */
+export function dealOffersFor(playerId: string, now?: string): { offers: DealOffer[]; refreshInDays: number } {
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const at = now ?? String(save?.now ?? "");
+  const { window, refreshInDays } = dealWindow(at);
+  const company = playerOwnedCompany(playerId);
+  if (!company) return { offers: [], refreshInDays };
+  const companyId = String(company.id);
+  ensureSecretaryDepartment(companyId);
+  const deptNames = many("SELECT name FROM company_departments WHERE company_id = ? ORDER BY name", companyId).map((r) =>
+    String(r.name),
+  );
+  const others = deptNames.filter((d) => d !== "Secretary");
+  const rng = dealRandom(seedFrom(`${playerId}:${companyId}:${window}`));
+  const taken = new Set(
+    many("SELECT offer_id FROM company_projects WHERE company_id = ? AND offer_id IS NOT NULL", companyId).map((r) =>
+      String(r.offer_id),
+    ),
+  );
+  const candidates: DealOffer[] = [];
+  const add = (
+    key: string,
+    requirements: StaffRequirement[],
+    costBase: number,
+    costSpread: number,
+    daysBase: number,
+    daysSpread: number,
+    detail: string,
+  ) => {
+    const merged = mergeRequirements(requirements);
+    const cost = roundTo(costBase + rng() * costSpread);
+    const payout = roundTo(cost * (1.7 + rng() * 0.35));
+    const days = daysBase + Math.floor(rng() * daysSpread);
+    const client = DEAL_CLIENTS[Math.floor(rng() * DEAL_CLIENTS.length)];
+    const lead = merged[0]?.department ?? "Operations";
+    const phrase = DEAL_PHRASES[lead] ?? `${lead} support`;
+    candidates.push({
+      id: `offer-${window}-${key}`,
+      name: `${client} ${phrase}`,
+      client,
+      detail,
+      department: merged.map((r) => r.department).join(", "),
+      requirements: merged,
+      cost,
+      payout,
+      days,
+      missing: [],
+    });
+  };
+  add("secretary", [{ department: "Secretary", heads: 1 }], 60000, 20000, 4, 3, "Office admin cover. Needs only a secretary. Fast, small payout.");
+  for (const dept of others) {
+    const id = slugify(dept);
+    add(`${id}-solo`, [{ department: dept, heads: 1 }], 110000, 90000, 5, 5, `${dept} work for one staff member. Low cost, steady payout.`);
+    add(`${id}-team`, [{ department: dept, heads: 2 }], 190000, 110000, 7, 5, `${dept} team of two. Bigger contract, bigger payout.`);
+  }
+  if (others.length >= 2) {
+    for (let i = 0; i < Math.min(others.length, 3); i += 1) {
+      const first = others[i];
+      const second = others[(i + 1) % others.length];
+      add(
+        `${slugify(first)}-${slugify(second)}-joint`,
+        [
+          { department: first, heads: 1 },
+          { department: second, heads: 1 },
+        ],
+        260000,
+        180000,
+        8,
+        6,
+        `Joint contract across ${first} and ${second}. Needs one person in each.`,
+      );
+    }
+  }
+  // The secretary-only offer always shows. Shuffle the rest with the same seed
+  // so every player sees a fresh but stable list.
+  const secretaryOffer = candidates.find((o) => o.id.endsWith("-secretary"));
+  const rest = candidates.filter((o) => o !== secretaryOffer);
+  for (let i = rest.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [rest[i], rest[j]] = [rest[j], rest[i]];
+  }
+  const picked = [
+    ...(secretaryOffer && !taken.has(secretaryOffer.id) ? [secretaryOffer] : []),
+    ...rest.filter((o) => !taken.has(o.id)),
+  ].slice(0, 4);
+  const offers = picked.map((o) => ({ ...o, missing: requirementShortfall(companyId, o.requirements) }));
+  return { offers, refreshInDays };
+}
+
+/** Start a contract after checking cash and the staff quota of every department. */
+function startContract(playerId: string, companyId: string, terms: ContractTerms): string {
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? "");
+  const company = one("SELECT * FROM companies WHERE id = ?", companyId);
+  if (!company) throw new GameError("You do not own a company.", 403);
+  const account = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1", playerId);
+  if (!account) throw new GameError("The company has no operating account.", 500);
+  if (ledgerBalance(playerId, account.id as string) < terms.cost) {
+    throw new GameError("The company account cannot cover the contract cost.");
+  }
+  ensureSecretaryDepartment(companyId);
+  const requirements = mergeRequirements(terms.requirements);
+  const missing = requirementShortfall(companyId, requirements);
+  if (missing.length > 0) {
+    throw new GameError(
+      `Not enough free staff for this contract. Short by ${describeRequirements(missing)}. Hire more staff or finish another contract first.`,
+    );
+  }
+  postTransaction({
+    playerId,
+    accountId: account.id as string,
+    amount: -terms.cost,
+    type: "project_cost",
+    description: `Contract cost - ${terms.name}`,
+    reference: `proj-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
   const projectId = randomUUID();
   run(
-    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at, result)
-     VALUES (?, ?, ?, 'Operations', ?, ?, 'active', ?, ?, NULL)`,
+    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at, requirements, offer_id)
+     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
     projectId,
-    owned.id,
-    deal.name,
-    deal.cost,
-    deal.payout,
+    companyId,
+    terms.name,
+    terms.department,
+    terms.cost,
+    terms.payout,
     now,
-    endsAt,
+    addDays(now, terms.days),
+    JSON.stringify(requirements),
+    terms.offerId ?? null,
   );
-  const eventId = recordEvent(playerId, "deal.started", { dealId, projectId }, "player_action");
-  notify(playerId, "mail", `Deal started - ${deal.name}`, `${deal.detail} Cost ${deal.cost}. Payout up to ${deal.payout} by ${endsAt.slice(0, 10)}.`, eventId);
-  return { message: `${deal.name} is now running.`, state: getState(playerId) };
+  syncCompanyCash(playerId, companyId, account.id as string);
+  const eventId = recordEvent(
+    playerId,
+    "company.project_started",
+    { companyId, templateId: terms.offerId ?? terms.name, projectId, cost: terms.cost },
+    "player_action",
+  );
+  notify(
+    playerId,
+    "business",
+    `Contract signed - ${terms.name}`,
+    `₦${terms.cost.toLocaleString("en-NG")} committed. Staff quota: ${describeRequirements(requirements)}. Delivery is due in ${terms.days} days.`,
+    eventId,
+  );
+  return `Contract started: ${terms.name}.`;
+}
+
+export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
+  if (typeof dealId !== "string" || !dealId) throw new GameError("Choose a contract.");
+  const owned = playerOwnedCompany(playerId);
+  if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
+  const { offers } = dealOffersFor(
+    playerId,
+    String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? ""),
+  );
+  const offer = offers.find((o) => o.id === dealId);
+  if (!offer) throw new GameError("That contract is no longer open. Check the new offers.", 404);
+  const message = startContract(playerId, String(owned.id), {
+    name: offer.name,
+    department: offer.department,
+    cost: offer.cost,
+    payout: offer.payout,
+    days: offer.days,
+    requirements: offer.requirements,
+    offerId: offer.id,
+  });
+  return { message, state: getState(playerId) };
 }
 
 export interface HustleTrainingNote {
@@ -4616,11 +4928,15 @@ export function getState(playerId: string) {
     playerId,
   );
   const ownedCompany = playerOwnedCompany(playerId);
+  if (ownedCompany) ensureSecretaryDepartment(String(ownedCompany.id));
   const departments = ownedCompany
     ? many("SELECT * FROM company_departments WHERE company_id = ? ORDER BY name", ownedCompany.id)
     : [];
   const projects = ownedCompany
-    ? many("SELECT * FROM company_projects WHERE company_id = ? ORDER BY started_at DESC LIMIT 20", ownedCompany.id)
+    ? many("SELECT * FROM company_projects WHERE company_id = ? ORDER BY started_at DESC LIMIT 20", ownedCompany.id).map((p) => ({
+        ...p,
+        requirements: cleanRequirements(p.requirements, String(p.department ?? "")),
+      }))
     : [];
   const worldEvents = many(
     "SELECT * FROM game_events WHERE player_id = ? ORDER BY created_at DESC LIMIT 30",
@@ -4862,6 +5178,8 @@ export function getState(playerId: string) {
     reviews,
     departments,
     projects,
+    deals: dealOffersFor(playerId, String(save.now)),
+    boughtBusinesses: boughtBusinessesOverview(playerId),
     worldEvents,
     loans,
     assets,
@@ -5896,6 +6214,7 @@ const DEPARTMENT_SEED: { name: string; salary: number }[] = [
   { name: "Sales", salary: 160000 },
   { name: "Finance", salary: 200000 },
   { name: "Delivery", salary: 140000 },
+  { name: "Secretary", salary: 120000 },
 ];
 
 export function seedCompanyDepartments(companyId: string, operationsHeadcount = 1) {
@@ -5938,10 +6257,13 @@ export function registerBusiness(
   return { message: result.message, state: getState(playerId) };
 }
 
-const PROJECT_TEMPLATES: Record<string, { name: string; department: string; cost: number; days: number; payout: number }> = {
-  "local-delivery": { name: "Local delivery contract", department: "Operations", cost: 120000, days: 7, payout: 210000 },
-  "retail-pilot": { name: "Retail supply pilot", department: "Sales", cost: 250000, days: 14, payout: 470000 },
-  "corporate-retainer": { name: "Corporate services retainer", department: "Sales", cost: 400000, days: 21, payout: 780000 },
+const PROJECT_TEMPLATES: Record<
+  string,
+  { name: string; department: string; cost: number; days: number; payout: number; requirements: StaffRequirement[] }
+> = {
+  "local-delivery": { name: "Local delivery contract", department: "Operations", cost: 120000, days: 7, payout: 210000, requirements: [{ department: "Operations", heads: 1 }] },
+  "retail-pilot": { name: "Retail supply pilot", department: "Sales", cost: 250000, days: 14, payout: 470000, requirements: [{ department: "Sales", heads: 1 }] },
+  "corporate-retainer": { name: "Corporate services retainer", department: "Sales", cost: 400000, days: 21, payout: 780000, requirements: [{ department: "Sales", heads: 1 }, { department: "Finance", heads: 1 }] },
 };
 
 export function listProjectTemplates() {
@@ -5951,6 +6273,7 @@ export function listProjectTemplates() {
 export function hireCompanyStaff(playerId: string, departmentName: unknown) {
   if (typeof departmentName !== "string") throw new GameError("Choose a department.");
   const company = ownedCompany(playerId);
+  ensureSecretaryDepartment(String(company.id));
   const dept = one(
     "SELECT * FROM company_departments WHERE company_id = ? AND name = ?",
     company.id,
@@ -5999,53 +6322,16 @@ export function startCompanyProject(playerId: string, templateId: unknown) {
   const template = PROJECT_TEMPLATES[templateId];
   if (!template) throw new GameError("Unknown contract.", 404);
   const company = ownedCompany(playerId);
-  if (ledgerBalance(playerId, company.accountId as string) < template.cost) {
-    throw new GameError("The company account cannot cover the contract cost.");
-  }
-  const active = one(
-    "SELECT id FROM company_projects WHERE company_id = ? AND status = 'active' LIMIT 1",
-    company.id,
-  );
-  if (active) throw new GameError("Finish the current contract before you start another.");
-
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId)!;
-  const now = save.now as string;
-  postTransaction({
-    playerId,
-    accountId: company.accountId as string,
-    amount: -template.cost,
-    type: "project_cost",
-    description: `Contract cost - ${template.name}`,
-    reference: `proj-${randomUUID().slice(0, 8)}`,
-    timestamp: now,
+  const message = startContract(playerId, String(company.id), {
+    name: template.name,
+    department: template.department,
+    cost: template.cost,
+    payout: template.payout,
+    days: template.days,
+    requirements: template.requirements,
+    offerId: null,
   });
-  run(
-    `INSERT INTO company_projects (id, company_id, name, department, cost, payout, status, started_at, ends_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
-    randomUUID(),
-    company.id,
-    template.name,
-    template.department,
-    template.cost,
-    template.payout,
-    now,
-    addDays(now, template.days),
-  );
-  syncCompanyCash(playerId, company.id as string, company.accountId as string);
-  const eventId = recordEvent(
-    playerId,
-    "company.project_started",
-    { companyId: company.id, templateId, cost: template.cost },
-    "player_action",
-  );
-  notify(
-    playerId,
-    "business",
-    `Contract signed - ${template.name}`,
-    `₦${template.cost.toLocaleString("en-NG")} committed. Delivery is due in ${template.days} days.`,
-    eventId,
-  );
-  return { message: `Contract started: ${template.name}.`, state: getState(playerId) };
+  return { message, state: getState(playerId) };
 }
 
 function resolveCompanyProjects(playerId: string, now: string) {
@@ -6346,6 +6632,7 @@ function processDay(playerId: string, now: string, i: number) {
 
   // Property income and upkeep settle once a month.
   if (personalAccount && dayOfMonth === 5) {
+    runBoughtBusinessCycle(playerId, personalAccount.id as string, now);
     const assets = many("SELECT * FROM player_assets WHERE player_id = ? AND status = 'owned'", playerId);
     if (assets.length > 0) {
       const income = assets.reduce((sum, a) => sum + Number(a.monthly_income), 0);

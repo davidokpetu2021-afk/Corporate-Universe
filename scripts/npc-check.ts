@@ -65,6 +65,7 @@ async function checkNpc(): Promise<void> {
 
   const { db } = await import("../server/db.ts");
   const domain = await import("../server/domain.ts");
+  const business = await import("../server/business.ts");
   const ai = await import("../server/ai.ts");
   const {
     createCharacter,
@@ -1462,7 +1463,125 @@ async function checkNpc(): Promise<void> {
   state = await getState(playerId);
   assert.equal(state.calendar.find((e: any) => e.id === remEventId)!.status, "cancelled", "the Calendar shows the cancelled booking");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, and NPC record knowledge all work.");
+  // 41. Dynamic DealRoom contracts need a staff quota, more staff means more
+  // contracts at once, and bought businesses show their own income.
+  const dealsId = createCharacter("npc-deals-check-key-5678", {
+    firstName: "Ada",
+    surname: "Obi",
+    age: 30,
+    face: "Round",
+    skinTone: "brown",
+    hair: "Short",
+    attire: "Smart casual",
+    background: "family-business",
+    personality: "bold",
+    path: "founder",
+    allocation: { leadership: 4, negotiation: 4 },
+  } as never);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-03-01T10:00:00.000Z", dealsId);
+  const dealsPersonal = db
+    .prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'")
+    .get(dealsId) as { id: string };
+  const dealsCredit = (amount: number) =>
+    postTransaction({
+      playerId: dealsId,
+      accountId: dealsPersonal.id,
+      amount,
+      type: "test_credit",
+      description: "Test credit",
+      reference: `deals-test-${Math.random().toString(36).slice(2)}`,
+      timestamp: "2026-03-01T10:00:00.000Z",
+    });
+  dealsCredit(4_000_000);
+  let dealState = await getState(dealsId);
+  const secretaryOffer = dealState.deals.offers.find(
+    (o: any) => o.requirements.length === 1 && o.requirements[0].department === "Secretary",
+  );
+  assert.ok(secretaryOffer, "DealRoom always has a contract that needs only a secretary");
+  assert.ok(
+    dealState.deals.offers.some((o: any) => o.requirements[0].department !== "Secretary"),
+    "other offers ask for staff from the company departments",
+  );
+  assert.ok(dealState.departments.some((d: any) => d.name === "Secretary"), "companies have a Secretary department");
+  assert.ok((secretaryOffer.missing ?? []).some((m: any) => m.department === "Secretary"), "a missing secretary shows as a shortfall");
+  let dealErr = "";
+  try {
+    domain.pursueDeal(dealsId, secretaryOffer.id);
+  } catch (e) {
+    dealErr = (e as Error).message;
+  }
+  assert.match(dealErr, /Secretary/, "a contract without enough staff is refused with the missing quota");
+  domain.hireCompanyStaff(dealsId, "Secretary");
+  const firstDeal = domain.pursueDeal(dealsId, secretaryOffer.id);
+  assert.match(firstDeal.message, /Contract started/, "the secretary contract starts after hiring");
+  dealState = firstDeal.state;
+  const secProject = dealState.projects.find((p: any) => p.requirements?.[0]?.department === "Secretary");
+  assert.ok(secProject, "the running contract keeps its staff quota");
+  domain.startCompanyProject(dealsId, "local-delivery");
+  dealState = await getState(dealsId);
+  assert.equal(dealState.projects.filter((p: any) => p.status === "active").length, 2, "two contracts run at the same time with enough staff");
+  let quotaErr = "";
+  try {
+    domain.startCompanyProject(dealsId, "local-delivery");
+  } catch (e) {
+    quotaErr = (e as Error).message;
+  }
+  assert.match(quotaErr, /Not enough free staff/, "staff already on a contract cannot cover a second one");
+  assert.equal(new Set(dealState.deals.offers.map((o: any) => o.id)).size, dealState.deals.offers.length, "offers are unique");
+  const firstOfferIds = dealState.deals.offers.map((o: any) => o.id).join(",");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-03-04T10:00:00.000Z", dealsId);
+  dealState = await getState(dealsId);
+  assert.notEqual(dealState.deals.offers.map((o: any) => o.id).join(","), firstOfferIds, "DealRoom offers refresh in a new window");
+
+  const walletBefore = Number(
+    (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(dealsId, dealsPersonal.id) as { total: number }).total,
+  );
+  const bought = business.buyBoughtBusiness(dealsId, "biz-corner-shop");
+  assert.match(bought.message, /yours/, "a business can be bought from the market");
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned.length, 1, "the bought business is in the business app");
+  assert.equal(dealState.boughtBusinesses.owned[0].mode, "owner", "a bought business starts owner-run");
+  const boughtId = dealState.boughtBusinesses.owned[0].id;
+  const walletAfterBuy = Number(
+    (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(dealsId, dealsPersonal.id) as { total: number }).total,
+  );
+  assert.equal(walletAfterBuy, walletBefore - 1_800_000, "the purchase price leaves the wallet");
+  // Day 5 without a shift pays 60% of the profit.
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-04-04T10:00:00.000Z", dealsId);
+  domain.advanceTime(dealsId, 1);
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].total_income, 78_000, "owner mode without a shift pays 60% of the profit");
+  assert.equal(
+    dealState.boughtBusinesses.totalIncome,
+    78_000,
+    "the business app totals money from bought businesses",
+  );
+  const incomeTx = db
+    .prepare("SELECT amount, type, description FROM transactions WHERE player_id = ? AND type = 'bought_business_income' ORDER BY timestamp DESC LIMIT 1")
+    .get(dealsId) as { amount: number; type: string; description: string } | undefined;
+  assert.ok(incomeTx, "bought business income is its own transaction type");
+  assert.match(incomeTx!.description, /Bought business profit - Corner shop/, "the income names the bought business");
+  // A 2-hour shift unlocks the full profit for the month.
+  assert.match(business.workBoughtBusiness(dealsId, boughtId).message, /worked 2 hours/, "the owner can work a shift");
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].workedThisPeriod, true, "the shift marks the month as worked");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-05-04T10:00:00.000Z", dealsId);
+  domain.advanceTime(dealsId, 1);
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].total_income, 78_000 + 130_000, "a worked month pays the full profit");
+  // A manager runs it, so the next month pays without work.
+  const managerMode = business.setBoughtBusinessMode(dealsId, boughtId, "manager");
+  assert.match(managerMode.message, /manages/, "a manager can be hired for a bought business");
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].mode, "manager", "manager mode is saved");
+  assert.ok(dealState.boughtBusinesses.owned[0].manager_name, "the manager has a name");
+  assert.equal(dealState.boughtBusinesses.owned[0].monthlyProfit, 40_000, "manager mode shows the profit after the manager salary");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-06-04T10:00:00.000Z", dealsId);
+  domain.advanceTime(dealsId, 1);
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].total_income, 78_000 + 130_000 + 40_000, "manager mode pays every month with no work");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, and bought business income all work.");
 }
 
 if (mode === "child") {
