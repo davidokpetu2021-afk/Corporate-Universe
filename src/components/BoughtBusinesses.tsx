@@ -41,7 +41,9 @@ export function BoughtBusinesses() {
         <Card key={b.id}>
           <div className="row between">
             <span style={{ fontWeight: 650, fontSize: 13.5 }}>{b.name}</span>
-            <span className="pill accent">{b.mode === "manager" ? "Manager" : "You run it"}</span>
+            <span className="pill accent">
+              {b.mode === "manager" ? "Manager" : b.mode === "staff" ? "Staff cover" : "You run it"}
+            </span>
           </div>
           <span className="small muted">
             {b.category} · bought {shortDate(b.acquired_at)}
@@ -54,7 +56,21 @@ export function BoughtBusinesses() {
             <span className="muted">Total received from this business</span>
             <span className="mono">{naira(b.total_income)}</span>
           </div>
-          {b.mode === "manager" ? (
+          {b.mode === "staff" ? (
+            <>
+              <span className="small muted">
+                {b.staff_department ?? "One of your"} staff from {info.companyName ?? "your company"} cover the monthly
+                shift. You get the full profit and do no work here.
+              </span>
+              <button
+                className="btn btn-sm btn-block"
+                disabled={busy !== null}
+                onClick={() => void act(() => setBoughtBusinessMode(b.id, "owner"))}
+              >
+                {busy === "bought" ? "…" : "Run it myself instead"}
+              </button>
+            </>
+          ) : b.mode === "manager" ? (
             <>
               <span className="small muted">
                 {b.manager_name ?? "A manager"} runs it. Salary {naira(b.manager_salary)} each month. You do no
@@ -92,7 +108,27 @@ export function BoughtBusinesses() {
                 >
                   Hire a manager ({naira(b.manager_salary)}/mo)
                 </button>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null || !info.companyName || info.staffFree.length === 0}
+                  onClick={() => void act(() => setBoughtBusinessMode(b.id, "staff"))}
+                >
+                  {busy === "bought" ? "…" : "Use hired staff"}
+                </button>
               </div>
+              {info.companyName ? (
+                <span className="small muted">
+                  Or hired staff from {info.companyName} cover the shift for full profit. Free staff:{" "}
+                  {info.staffFree.length > 0
+                    ? info.staffFree.map((s) => `${s.department} (${s.free})`).join(", ")
+                    : "none right now. Hire staff in your company, or finish a contract first."}
+                </span>
+              ) : (
+                <span className="small muted">
+                  Register a company and its hired staff can cover this shift, so you get full profit without working
+                  here.
+                </span>
+              )}
               <span className="small muted">
                 The first month of a manager costs {naira(b.manager_salary)} from your wallet. With a manager you get{" "}
                 {naira(b.managerProfit)} each month and do no work.

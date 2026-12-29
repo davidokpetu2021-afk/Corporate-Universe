@@ -9,6 +9,7 @@ import { db } from "./db.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
 import { BUSINESS_CATEGORIES, businessCategory, type BusinessCategory } from "./sim.ts";
 import { LOCATIONS } from "./world.ts";
+import { parseStaffRequirements, workTypeById } from "./workTypes.ts";
 
 type Row = Record<string, unknown>;
 
@@ -47,6 +48,7 @@ const CATEGORY_REVENUE: Record<string, number> = {
   "professional-services": 950_000,
   trading: 850_000,
   healthcare: 1_600_000,
+  cleaning: 800_000,
   other: 750_000,
 };
 
@@ -803,49 +805,36 @@ export function payBusinessDocument(playerId: string, documentId: unknown) {
   return { message: `${String(reg.name)} is incorporated. Choose premises next.`, state: null, playerId };
 }
 
-const SECTOR_DEPARTMENTS: Record<string, { name: string; salary: number }[]> = {
-  retail: [
-    { name: "Shop floor", salary: 120_000 },
-    { name: "Stock and buying", salary: 150_000 },
-    { name: "Accounts", salary: 180_000 },
-  ],
-  food: [
-    { name: "Kitchen", salary: 140_000 },
-    { name: "Service", salary: 110_000 },
-    { name: "Accounts", salary: 180_000 },
-  ],
-  logistics: [
-    { name: "Dispatch", salary: 150_000 },
-    { name: "Fleet", salary: 170_000 },
-    { name: "Accounts", salary: 180_000 },
-  ],
-  transportation: [
-    { name: "Drivers", salary: 140_000 },
-    { name: "Maintenance", salary: 160_000 },
-    { name: "Accounts", salary: 180_000 },
-  ],
-};
+const FALLBACK_DEPARTMENTS = [
+  { name: "Operations", salary: 180_000 },
+  { name: "Sales", salary: 160_000 },
+  { name: "Finance", salary: 200_000 },
+];
 
-function seedSectorDepartments(companyId: string, categoryId: string) {
-  const count = one("SELECT COUNT(*) AS n FROM company_departments WHERE company_id = ?", companyId);
-  if (Number(count?.n ?? 0) > 0) return;
-  const departments =
-    SECTOR_DEPARTMENTS[categoryId] ?? [
-      { name: "Operations", salary: 180_000 },
-      { name: "Sales", salary: 160_000 },
-      { name: "Finance", salary: 200_000 },
-    ];
-  for (const dept of departments) {
+/**
+ * Add the work departments of a company's sector. The names match the jobs in
+ * the DealRoom, so a construction firm hires Roofing and Plumbing staff and a
+ * cleaning agency hires Deep cleaning and Window cleaning staff.
+ */
+export function seedSectorDepartments(companyId: string, categoryId: string, firstHeadcount = 0) {
+  const departments = workTypeById(categoryId)?.departments ?? FALLBACK_DEPARTMENTS;
+  departments.forEach((dept, index) => {
     run(
       `INSERT OR IGNORE INTO company_departments (id, company_id, name, headcount, salary, budget_limit)
-       VALUES (?, ?, ?, 0, ?, 0)`,
+       VALUES (?, ?, ?, ?, ?, 0)`,
       randomUUID(),
       companyId,
       dept.name,
+      index === 0 ? Math.max(0, firstHeadcount) : 0,
       dept.salary,
     );
-  }
+  });
   ensureSecretaryDepartment(companyId);
+}
+
+/** Make sure an older company has the departments of its sector. */
+export function ensureSectorDepartments(companyId: string, categoryId: string) {
+  seedSectorDepartments(companyId, categoryId, 0);
 }
 
 /** Every company can keep a secretary. Contracts that need one check this department. */
@@ -1459,8 +1448,64 @@ function hashText(text: string): number {
   return hash >>> 0;
 }
 
-/** Owner mode pays full profit only when the player worked a shift this month. */
+/** Staff promised to active contracts and to staffed bought businesses, by department. */
+export function committedCompanyStaff(companyId: string): Map<string, number> {
+  const map = new Map<string, number>();
+  const add = (department: string, heads: number) => {
+    if (department) map.set(department, (map.get(department) ?? 0) + heads);
+  };
+  for (const row of many("SELECT requirements FROM company_projects WHERE company_id = ? AND status = 'active'", companyId)) {
+    for (const req of parseStaffRequirements(row.requirements)) add(req.department, req.heads);
+  }
+  const owner = one(
+    `SELECT s.shareholder_id FROM shareholdings s JOIN companies c ON c.id = s.company_id
+     WHERE c.id = ? AND c.player_owned = 1 ORDER BY s.rowid LIMIT 1`,
+    companyId,
+  );
+  if (owner) {
+    for (const row of many(
+      "SELECT staff_department FROM acquired_businesses WHERE player_id = ? AND mode = 'staff' AND status = 'operating'",
+      owner.shareholder_id,
+    )) {
+      add(String(row.staff_department ?? ""), 1);
+    }
+  }
+  return map;
+}
+
+/** Departments with staff that no contract and no bought business has claimed yet. */
+export function freeCompanyStaff(playerId: string): { department: string; free: number }[] {
+  const company = one(
+    `SELECT c.id FROM companies c JOIN shareholdings s ON s.company_id = c.id
+     WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+     ORDER BY c.rowid LIMIT 1`,
+    playerId,
+  );
+  if (!company) return [];
+  const committed = committedCompanyStaff(String(company.id));
+  return many("SELECT name, headcount FROM company_departments WHERE company_id = ? ORDER BY name", company.id)
+    .map((row) => ({
+      department: String(row.name),
+      free: Math.max(0, Number(row.headcount) - (committed.get(String(row.name)) ?? 0)),
+    }))
+    .filter((row) => row.free > 0);
+}
+
+function staffCompany(playerId: string): Row | undefined {
+  return one(
+    `SELECT c.id, c.name FROM companies c JOIN shareholdings s ON s.company_id = c.id
+     WHERE s.shareholder_id = ? AND c.player_owned = 1 AND c.status != 'sold'
+     ORDER BY c.rowid LIMIT 1`,
+    playerId,
+  );
+}
+
+/**
+ * A bought business pays full profit when the owner worked a shift this month
+ * or when hired staff from the personal company cover the shift.
+ */
 function workedThisPeriod(row: Row): boolean {
+  if (String(row.mode) === "staff") return true;
   if (String(row.mode) === "manager") return false;
   if (!row.last_worked_at) return false;
   const since = Date.parse(String(row.last_paid_at ?? row.acquired_at));
@@ -1489,17 +1534,22 @@ export function boughtBusinessesOverview(playerId: string) {
     const ownerProfit = Math.round(revenue - cost);
     const managerProfit = Math.round(revenue - cost - salary);
     const isManager = String(row.mode) === "manager";
+    const isStaff = String(row.mode) === "staff";
     return {
       ...row,
+      staff_department: row.staff_department ?? null,
       ownerProfit,
       managerProfit,
       monthlyProfit: isManager ? managerProfit : ownerProfit,
       workedThisPeriod: workedThisPeriod(row),
+      coveredByStaff: isStaff,
     };
   });
   return {
     listings,
     owned,
+    companyName: staffCompany(playerId)?.name ? String(staffCompany(playerId)!.name) : null,
+    staffFree: freeCompanyStaff(playerId),
     totalIncome: Math.round(rows.reduce((sum, r) => sum + Number(r.total_income ?? 0), 0)),
     monthlyProfit: Math.round(owned.reduce((sum, r) => sum + Number(r.monthlyProfit ?? 0), 0)),
   };
@@ -1554,7 +1604,7 @@ export function buyBoughtBusiness(playerId: string, listingId: unknown) {
 
 export function setBoughtBusinessMode(playerId: string, businessId: unknown, mode: unknown) {
   if (typeof businessId !== "string") throw new RuleError("Choose a business.");
-  if (mode !== "owner" && mode !== "manager") throw new RuleError("Choose how to run this business.");
+  if (mode !== "owner" && mode !== "manager" && mode !== "staff") throw new RuleError("Choose how to run this business.");
   const row = one(
     "SELECT * FROM acquired_businesses WHERE id = ? AND player_id = ? AND status = 'operating'",
     businessId,
@@ -1562,10 +1612,56 @@ export function setBoughtBusinessMode(playerId: string, businessId: unknown, mod
   );
   if (!row) throw new RuleError("Business not found.", 404);
   if (String(row.mode) === mode) {
-    return { message: mode === "manager" ? "A manager already runs this business." : "You already run this business yourself." };
+    return {
+      message:
+        mode === "manager"
+          ? "A manager already runs this business."
+          : mode === "staff"
+            ? "Your hired staff already cover this business."
+            : "You already run this business yourself.",
+    };
   }
   const now = nowFor(playerId);
   const name = String(row.name);
+  if (mode === "staff") {
+    const company = staffCompany(playerId);
+    if (!company) {
+      throw new RuleError("Register a company first. Its hired staff can cover the shift at your bought business.", 400);
+    }
+    const free = freeCompanyStaff(playerId);
+    const chosen =
+      free
+        .filter((s) => s.department !== "Secretary")
+        .sort((a, b) => b.free - a.free)[0] ?? free[0];
+    if (!chosen) {
+      throw new RuleError(
+        "Your company has no free staff. Hire staff, or finish a contract to free them up.",
+        400,
+      );
+    }
+    run(
+      "UPDATE acquired_businesses SET mode = 'staff', staff_department = ?, manager_name = NULL, last_worked_at = NULL WHERE id = ?",
+      chosen.department,
+      row.id,
+    );
+    gameHooks().recordEvent(
+      playerId,
+      "bought_business.staff",
+      { acquiredBusinessId: row.id, department: chosen.department },
+      "player_action",
+    );
+    gameHooks().notify(
+      playerId,
+      "business",
+      `Staff cover set - ${name}`,
+      `One ${chosen.department} staff member from ${String(company.name)} now covers the monthly shift at ${name}. You get the full profit without working there.`,
+      null,
+      { sender: "Business broker", action: "/phone/mybusiness" },
+    );
+    return {
+      message: `${chosen.department} staff from ${String(company.name)} now cover the shift at ${name}. Full profit is unlocked.`,
+    };
+  }
   if (mode === "manager") {
     const fee = Number(row.manager_salary);
     const wallet = personalAccount(playerId);
@@ -1578,7 +1674,7 @@ export function setBoughtBusinessMode(playerId: string, businessId: unknown, mod
     gameHooks().post(playerId, wallet, -fee, "business_manager_fee", `Manager hire - ${name}`, now);
     const managerName = BOUGHT_MANAGERS[hashText(String(row.id)) % BOUGHT_MANAGERS.length];
     run(
-      "UPDATE acquired_businesses SET mode = 'manager', manager_name = ?, manager_fee = manager_fee + ?, last_worked_at = NULL WHERE id = ?",
+      "UPDATE acquired_businesses SET mode = 'manager', manager_name = ?, manager_fee = manager_fee + ?, staff_department = NULL, last_worked_at = NULL WHERE id = ?",
       managerName,
       fee,
       row.id,
@@ -1594,7 +1690,7 @@ export function setBoughtBusinessMode(playerId: string, businessId: unknown, mod
     );
     return { message: `${managerName} now manages ${name}. The business runs without you.` };
   }
-  run("UPDATE acquired_businesses SET mode = 'owner', manager_name = NULL, last_worked_at = NULL WHERE id = ?", row.id);
+  run("UPDATE acquired_businesses SET mode = 'owner', manager_name = NULL, staff_department = NULL, last_worked_at = NULL WHERE id = ?", row.id);
   gameHooks().recordEvent(playerId, "bought_business.owner", { acquiredBusinessId: row.id }, "player_action");
   gameHooks().notify(
     playerId,
@@ -1616,6 +1712,11 @@ export function workBoughtBusiness(playerId: string, businessId: unknown) {
   );
   if (!row) throw new RuleError("Business not found.", 404);
   if (String(row.mode) === "manager") throw new RuleError("Your manager runs this business. You do not need to work there.");
+  if (String(row.mode) === "staff") {
+    return {
+      message: `${String(row.staff_department ?? "Your")} staff already cover the shift at ${String(row.name)}. You do not need to work there.`,
+    };
+  }
   if (workedThisPeriod(row)) return { message: `You already worked at ${String(row.name)} this month.` };
   const start = nowFor(playerId);
   const workedAt = new Date(Date.parse(start) + 120 * 60_000).toISOString();
@@ -1638,10 +1739,14 @@ export function runBoughtBusinessCycle(playerId: string, accountId: string, now:
     const isManager = String(row.mode) === "manager";
     let pay: number;
     let note: string;
+    const isStaff = String(row.mode) === "staff";
     if (isManager) {
       const salary = Number(row.manager_salary);
       pay = Math.max(0, Math.round(grossNet - salary));
       note = `${String(row.manager_name ?? "Your manager")} runs it. Profit after ₦${salary.toLocaleString("en-NG")} manager salary.`;
+    } else if (isStaff) {
+      pay = Math.max(0, Math.round(grossNet));
+      note = `Your ${String(row.staff_department ?? "company")} staff covered this month's shift. Full profit is yours.`;
     } else if (workedThisPeriod(row)) {
       pay = Math.max(0, Math.round(grossNet));
       note = "You worked here this month, so the full profit is yours.";

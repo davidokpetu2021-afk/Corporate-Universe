@@ -73,6 +73,7 @@ import {
   type AttributeKey,
 } from "./world.ts";
 import { SIM, businessCategory } from "./sim.ts";
+import { DEFAULT_WORK_TYPE, WORK_TYPES, workTypeById, type WorkTypeDef } from "./workTypes.ts";
 import { setGameHooks, type NotificationExtra } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, moveInHome, rentHome } from "./housing.ts";
@@ -81,10 +82,13 @@ import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
 import {
   boughtBusinessesOverview,
   businessOverview,
+  committedCompanyStaff,
   ensureSecretaryDepartment,
+  ensureSectorDepartments,
   runBoughtBusinessCycle,
   runBusinessCycle,
   seedFounderBusiness,
+  seedSectorDepartments,
   startBusiness,
 } from "./business.ts";
 import { boardroomOverview, ensureBoardMeetings } from "./boardroom.ts";
@@ -1721,24 +1725,17 @@ const DEAL_CLIENTS = [
   "Kota Retail",
   "Summit Centre Group",
   "Zenith Cement",
+  "Palm Grove Estates",
+  "Brightpath Schools",
+  "Unity Trust Clinic",
+  "Civic Square Plaza",
+  "Lekota Foods",
+  "Northgate Motors",
+  "Royal Foam Works",
+  "Greenfield Farms",
+  "Coral Hotel Group",
+  "Silverline Bank",
 ];
-
-const DEAL_PHRASES: Record<string, string> = {
-  Secretary: "office admin cover",
-  Operations: "operations support",
-  Sales: "sales outreach",
-  Finance: "bookkeeping",
-  Delivery: "dispatch and delivery",
-  Accounts: "accounts support",
-  "Shop floor": "shop floor cover",
-  "Stock and buying": "stock supply",
-  Kitchen: "kitchen supply",
-  Service: "front-of-house cover",
-  Dispatch: "dispatch runs",
-  Fleet: "fleet maintenance",
-  Drivers: "driver cover",
-  Maintenance: "maintenance support",
-};
 
 function mergeRequirements(list: StaffRequirement[]): StaffRequirement[] {
   const map = new Map<string, number>();
@@ -1777,23 +1774,9 @@ function describeRequirements(list: StaffRequirement[]): string {
     .join(", ");
 }
 
-/** Staff already promised to active contracts, by department. */
-function committedStaff(companyId: unknown): Map<string, number> {
-  const map = new Map<string, number>();
-  for (const row of many(
-    "SELECT department, requirements FROM company_projects WHERE company_id = ? AND status = 'active'",
-    companyId,
-  )) {
-    for (const req of cleanRequirements(row.requirements, String(row.department ?? ""))) {
-      map.set(req.department, (map.get(req.department) ?? 0) + req.heads);
-    }
-  }
-  return map;
-}
-
 /** Staff the company still lacks for a contract it wants to sign. */
 function requirementShortfall(companyId: unknown, requirements: StaffRequirement[]): StaffRequirement[] {
-  const committed = committedStaff(companyId);
+  const committed = committedCompanyStaff(String(companyId));
   const missing: StaffRequirement[] = [];
   for (const req of mergeRequirements(requirements)) {
     const dept = one(
@@ -1806,13 +1789,6 @@ function requirementShortfall(companyId: unknown, requirements: StaffRequirement
     if (short > 0) missing.push({ department: req.department, heads: short });
   }
   return missing;
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
 }
 
 function seedFrom(text: string): number {
@@ -1844,111 +1820,154 @@ export interface DealOffer {
   name: string;
   client: string;
   detail: string;
+  workType: string;
+  workTypeLabel: string;
   department: string;
   requirements: StaffRequirement[];
   cost: number;
   payout: number;
+  profit: number;
   days: number;
   missing: StaffRequirement[];
 }
 
-function dealWindow(now: string): { window: number; refreshInDays: number } {
+export interface DealsInfo {
+  offers: DealOffer[];
+  refreshInDays: number;
+  workType: string;
+  workTypeLabel: string;
+  ownType: boolean;
+  totalJobs: number;
+  openJobs: number;
+  workTypes: { id: string; label: string }[];
+}
+
+const DEAL_POOL_SIZE = 100;
+/** Jobs in each window that other firms take before the window closes. */
+const DEAL_TAKEN_TOTAL = 90;
+
+interface PoolOffer extends DealOffer {
+  /** Window progress (0-1) when another firm takes this job. Above 1 means it stays open. */
+  takenProgress: number;
+}
+
+function dealWindow(now: string): { window: number; refreshInDays: number; progress: number } {
   const day = Math.max(1, dayOf(now));
   const window = Math.floor((day - 1) / DEAL_WINDOW_DAYS);
-  return { window, refreshInDays: DEAL_WINDOW_DAYS - ((day - 1) % DEAL_WINDOW_DAYS) };
+  const daysIntoWindow = (day - 1) % DEAL_WINDOW_DAYS;
+  const midnight = Date.parse(`${now.slice(0, 10)}T00:00:00.000Z`);
+  const startMs = midnight - daysIntoWindow * 86_400_000;
+  const windowMs = DEAL_WINDOW_DAYS * 86_400_000;
+  const progress = Math.max(0, Math.min(1, (Date.parse(now) - startMs) / windowMs));
+  return { window, refreshInDays: DEAL_WINDOW_DAYS - daysIntoWindow, progress };
 }
 
 /**
- * Contract offers for the current 3-day window. The client, terms and staff
- * quota come from the company's own departments, so a retail shop and a
- * logistics firm see different deals. Offers change every 3 game days.
+ * Build the job pool for one work type in one window. Each window holds 100
+ * jobs. Other firms take the most lucrative jobs first as the window moves on,
+ * so the open list shrinks if the player waits.
  */
-export function dealOffersFor(playerId: string, now?: string): { offers: DealOffer[]; refreshInDays: number } {
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
-  const at = now ?? String(save?.now ?? "");
-  const { window, refreshInDays } = dealWindow(at);
-  const company = playerOwnedCompany(playerId);
-  if (!company) return { offers: [], refreshInDays };
-  const companyId = String(company.id);
-  ensureSecretaryDepartment(companyId);
-  const deptNames = many("SELECT name FROM company_departments WHERE company_id = ? ORDER BY name", companyId).map((r) =>
-    String(r.name),
-  );
-  const others = deptNames.filter((d) => d !== "Secretary");
-  const rng = dealRandom(seedFrom(`${playerId}:${companyId}:${window}`));
-  const taken = new Set(
-    many("SELECT offer_id FROM company_projects WHERE company_id = ? AND offer_id IS NOT NULL", companyId).map((r) =>
-      String(r.offer_id),
-    ),
-  );
-  const candidates: DealOffer[] = [];
-  const add = (
-    key: string,
-    requirements: StaffRequirement[],
-    costBase: number,
-    costSpread: number,
-    daysBase: number,
-    daysSpread: number,
-    detail: string,
-  ) => {
-    const merged = mergeRequirements(requirements);
-    const cost = roundTo(costBase + rng() * costSpread);
-    const payout = roundTo(cost * (1.7 + rng() * 0.35));
-    const days = daysBase + Math.floor(rng() * daysSpread);
+function dealPool(type: WorkTypeDef, window: number): PoolOffer[] {
+  const rng = dealRandom(seedFrom(`deals:${type.id}:${window}`));
+  const templates = type.jobs.slice();
+  for (let i = templates.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [templates[i], templates[j]] = [templates[j], templates[i]];
+  }
+  const pool: PoolOffer[] = [];
+  for (let i = 0; i < DEAL_POOL_SIZE; i += 1) {
+    const job = templates[i % templates.length];
     const client = DEAL_CLIENTS[Math.floor(rng() * DEAL_CLIENTS.length)];
-    const lead = merged[0]?.department ?? "Operations";
-    const phrase = DEAL_PHRASES[lead] ?? `${lead} support`;
-    candidates.push({
-      id: `offer-${window}-${key}`,
-      name: `${client} ${phrase}`,
+    const cost = roundTo(job.baseCost * (0.78 + rng() * 0.62), 5000);
+    const payout = roundTo(cost * (1.42 + rng() * 0.68), 5000);
+    const days = job.days + Math.floor(rng() * 3);
+    const requirements = mergeRequirements([{ department: job.department, heads: Math.max(1, job.heads ?? 1) }]);
+    pool.push({
+      id: `offer-${type.id}-${window}-${i}`,
+      name: job.title,
       client,
-      detail,
-      department: merged.map((r) => r.department).join(", "),
-      requirements: merged,
+      detail: `${job.detail} Client: ${client}.`,
+      workType: type.id,
+      workTypeLabel: type.label,
+      department: job.department,
+      requirements,
       cost,
       payout,
+      profit: payout - cost,
       days,
       missing: [],
+      takenProgress: 2,
     });
+  }
+  const byProfit = pool.slice().sort((a, b) => b.profit - a.profit || b.payout - a.payout || a.id.localeCompare(b.id));
+  byProfit.forEach((offer, rank) => {
+    offer.takenProgress = rank < DEAL_TAKEN_TOTAL ? (rank + 1) / (DEAL_TAKEN_TOTAL + 1) : 2;
+  });
+  return byProfit;
+}
+
+/**
+ * Jobs for the current 3-day window. Without a type it gives the jobs for the
+ * player's own company type, with the staff shortfall of each job. With a type
+ * it gives that work type's job board, read only for another company type.
+ */
+export function dealOffersFor(playerId: string, now?: string, requestedType?: string): DealsInfo {
+  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
+  const at = now ?? String(save?.now ?? "");
+  const { window, refreshInDays, progress } = dealWindow(at);
+  const workTypes = WORK_TYPES.map((t) => ({ id: t.id, label: t.label }));
+  const company = playerOwnedCompany(playerId);
+  const ownTypeId = company ? workTypeById(String(company.category_id ?? ""))?.id ?? DEFAULT_WORK_TYPE : null;
+  const type = workTypeById(requestedType) ?? (ownTypeId ? workTypeById(ownTypeId) : undefined);
+  if (!type) {
+    return {
+      offers: [],
+      refreshInDays,
+      workType: "",
+      workTypeLabel: "",
+      ownType: false,
+      totalJobs: 0,
+      openJobs: 0,
+      workTypes,
+    };
+  }
+  const companyId = company ? String(company.id) : null;
+  const ownType = !!companyId && type.id === ownTypeId;
+  if (ownType && companyId) ensureSectorDepartments(companyId, type.id);
+  const accepted = new Set(
+    companyId
+      ? many("SELECT offer_id FROM company_projects WHERE company_id = ? AND offer_id IS NOT NULL", companyId).map((r) =>
+          String(r.offer_id),
+        )
+      : [],
+  );
+  const offers = dealPool(type, window)
+    .filter((offer) => progress < offer.takenProgress && !accepted.has(offer.id))
+    .map((offer) => ({
+      id: offer.id,
+      name: offer.name,
+      client: offer.client,
+      detail: offer.detail,
+      workType: offer.workType,
+      workTypeLabel: offer.workTypeLabel,
+      department: offer.department,
+      requirements: offer.requirements,
+      cost: offer.cost,
+      payout: offer.payout,
+      profit: offer.profit,
+      days: offer.days,
+      missing: ownType && companyId ? requirementShortfall(companyId, offer.requirements) : [],
+    }));
+  return {
+    offers,
+    refreshInDays,
+    workType: type.id,
+    workTypeLabel: type.label,
+    ownType,
+    totalJobs: DEAL_POOL_SIZE,
+    openJobs: offers.length,
+    workTypes,
   };
-  add("secretary", [{ department: "Secretary", heads: 1 }], 60000, 20000, 4, 3, "Office admin cover. Needs only a secretary. Fast, small payout.");
-  for (const dept of others) {
-    const id = slugify(dept);
-    add(`${id}-solo`, [{ department: dept, heads: 1 }], 110000, 90000, 5, 5, `${dept} work for one staff member. Low cost, steady payout.`);
-    add(`${id}-team`, [{ department: dept, heads: 2 }], 190000, 110000, 7, 5, `${dept} team of two. Bigger contract, bigger payout.`);
-  }
-  if (others.length >= 2) {
-    for (let i = 0; i < Math.min(others.length, 3); i += 1) {
-      const first = others[i];
-      const second = others[(i + 1) % others.length];
-      add(
-        `${slugify(first)}-${slugify(second)}-joint`,
-        [
-          { department: first, heads: 1 },
-          { department: second, heads: 1 },
-        ],
-        260000,
-        180000,
-        8,
-        6,
-        `Joint contract across ${first} and ${second}. Needs one person in each.`,
-      );
-    }
-  }
-  // The secretary-only offer always shows. Shuffle the rest with the same seed
-  // so every player sees a fresh but stable list.
-  const secretaryOffer = candidates.find((o) => o.id.endsWith("-secretary"));
-  const rest = candidates.filter((o) => o !== secretaryOffer);
-  for (let i = rest.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [rest[i], rest[j]] = [rest[j], rest[i]];
-  }
-  const picked = [
-    ...(secretaryOffer && !taken.has(secretaryOffer.id) ? [secretaryOffer] : []),
-    ...rest.filter((o) => !taken.has(o.id)),
-  ].slice(0, 4);
-  const offers = picked.map((o) => ({ ...o, missing: requirementShortfall(companyId, o.requirements) }));
-  return { offers, refreshInDays };
 }
 
 /** Start a contract after checking cash and the staff quota of every department. */
@@ -2012,15 +2031,24 @@ function startContract(playerId: string, companyId: string, terms: ContractTerms
 
 export function pursueDeal(playerId: string, dealId: unknown): { message: string; state: ReturnType<typeof getState> } {
   if (typeof dealId !== "string" || !dealId) throw new GameError("Choose a contract.");
-  const owned = playerOwnedCompany(playerId);
-  if (!owned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
-  const { offers } = dealOffersFor(
-    playerId,
-    String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? ""),
-  );
-  const offer = offers.find((o) => o.id === dealId);
-  if (!offer) throw new GameError("That contract is no longer open. Check the new offers.", 404);
-  const message = startContract(playerId, String(owned.id), {
+  const activeOwned = playerOwnedCompany(playerId);
+  if (!activeOwned) return { message: "DealRoom opens with company ownership.", state: getState(playerId) };
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? "");
+  const board = dealOffersFor(playerId, now);
+  const offer = board.offers.find((o) => o.id === dealId);
+  if (!offer) {
+    const otherType = WORK_TYPES.filter((t) => t.id !== board.workType).find((t) =>
+      dealOffersFor(playerId, now, t.id).offers.some((o) => o.id === dealId),
+    );
+    if (otherType) {
+      throw new GameError(
+        `This job is for ${otherType.label} companies. Your company is ${board.workTypeLabel}.`,
+        403,
+      );
+    }
+    throw new GameError("That contract is no longer open. Better jobs go first, so check the new offers.", 404);
+  }
+  const message = startContract(playerId, String(activeOwned.id), {
     name: offer.name,
     department: offer.department,
     cost: offer.cost,
@@ -3334,7 +3362,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
       250000,
       250000,
     );
-    seedCompanyDepartments(companyId, 1);
+    seedSectorDepartments(companyId, "professional-services", 1);
     const companyAccount = randomUUID();
     run(
       `INSERT INTO ledger_accounts (id, player_id, label, kind, currency, credit_limit, account_number)
@@ -6209,28 +6237,6 @@ function maybeRunReview(playerId: string, now: string) {
 // Company operations (owner only)
 // ---------------------------------------------------------------------------
 
-const DEPARTMENT_SEED: { name: string; salary: number }[] = [
-  { name: "Operations", salary: 180000 },
-  { name: "Sales", salary: 160000 },
-  { name: "Finance", salary: 200000 },
-  { name: "Delivery", salary: 140000 },
-  { name: "Secretary", salary: 120000 },
-];
-
-export function seedCompanyDepartments(companyId: string, operationsHeadcount = 1) {
-  for (const dept of DEPARTMENT_SEED) {
-    run(
-      `INSERT OR IGNORE INTO company_departments (id, company_id, name, headcount, salary)
-       VALUES (?, ?, ?, ?, ?)`,
-      randomUUID(),
-      companyId,
-      dept.name,
-      dept.name === "Operations" ? operationsHeadcount : 0,
-      dept.salary,
-    );
-  }
-}
-
 function ownedCompany(playerId: string): Row {
   const company = playerOwnedCompany(playerId);
   if (!company) throw new GameError("You do not own a company.", 403);
@@ -6255,19 +6261,6 @@ export function registerBusiness(
   tickPlayerTime(playerId);
   const result = startBusiness(playerId, input);
   return { message: result.message, state: getState(playerId) };
-}
-
-const PROJECT_TEMPLATES: Record<
-  string,
-  { name: string; department: string; cost: number; days: number; payout: number; requirements: StaffRequirement[] }
-> = {
-  "local-delivery": { name: "Local delivery contract", department: "Operations", cost: 120000, days: 7, payout: 210000, requirements: [{ department: "Operations", heads: 1 }] },
-  "retail-pilot": { name: "Retail supply pilot", department: "Sales", cost: 250000, days: 14, payout: 470000, requirements: [{ department: "Sales", heads: 1 }] },
-  "corporate-retainer": { name: "Corporate services retainer", department: "Sales", cost: 400000, days: 21, payout: 780000, requirements: [{ department: "Sales", heads: 1 }, { department: "Finance", heads: 1 }] },
-};
-
-export function listProjectTemplates() {
-  return Object.entries(PROJECT_TEMPLATES).map(([id, t]) => ({ id, ...t }));
 }
 
 export function hireCompanyStaff(playerId: string, departmentName: unknown) {
@@ -6315,23 +6308,6 @@ export function hireCompanyStaff(playerId: string, departmentName: unknown) {
     eventId,
   );
   return { message: `Hired one person in ${dept.name}.`, state: getState(playerId) };
-}
-
-export function startCompanyProject(playerId: string, templateId: unknown) {
-  if (typeof templateId !== "string") throw new GameError("Choose a contract.");
-  const template = PROJECT_TEMPLATES[templateId];
-  if (!template) throw new GameError("Unknown contract.", 404);
-  const company = ownedCompany(playerId);
-  const message = startContract(playerId, String(company.id), {
-    name: template.name,
-    department: template.department,
-    cost: template.cost,
-    payout: template.payout,
-    days: template.days,
-    requirements: template.requirements,
-    offerId: null,
-  });
-  return { message, state: getState(playerId) };
 }
 
 function resolveCompanyProjects(playerId: string, now: string) {

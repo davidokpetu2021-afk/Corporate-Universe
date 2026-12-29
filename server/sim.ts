@@ -273,6 +273,15 @@ export const BUSINESS_CATEGORIES: BusinessCategory[] = [
     documents: ["CAC business name registration", "Tax Identification Number", "Food handling permit", "Premises health inspection certificate"],
   },
   {
+    id: "cleaning",
+    label: "Cleaning agency",
+    industry: "Cleaning services",
+    registrationFee: 55000,
+    licenceFee: 30000,
+    minCapital: 200000,
+    documents: ["CAC business name registration", "Tax Identification Number", "Local government trading permit"],
+  },
+  {
     id: "manufacturing",
     label: "Manufacturing",
     industry: "Manufacturing",

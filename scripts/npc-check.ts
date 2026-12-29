@@ -1494,45 +1494,91 @@ async function checkNpc(): Promise<void> {
     });
   dealsCredit(4_000_000);
   let dealState = await getState(dealsId);
-  const secretaryOffer = dealState.deals.offers.find(
-    (o: any) => o.requirements.length === 1 && o.requirements[0].department === "Secretary",
-  );
-  assert.ok(secretaryOffer, "DealRoom always has a contract that needs only a secretary");
+  const ownDeals = dealState.deals;
+  assert.equal(ownDeals.workType, "professional-services", "DealRoom shows jobs for the company's own work type");
+  assert.equal(ownDeals.ownType, true, "the default board is the company's own type");
+  assert.ok(ownDeals.totalJobs >= 100, "each work type window carries about 100 jobs");
+  assert.ok(ownDeals.openJobs > 0 && ownDeals.openJobs < ownDeals.totalJobs, "jobs are already taken as the window moves on");
+  assert.ok(ownDeals.offers.every((o: any) => o.workType === "professional-services"), "every offer matches the company's work type");
+  const sectorNames = dealState.departments.map((d: any) => d.name);
+  assert.ok(sectorNames.includes("Consulting") && sectorNames.includes("Accounting"), "a professional services company has its sector departments");
   assert.ok(
-    dealState.deals.offers.some((o: any) => o.requirements[0].department !== "Secretary"),
-    "other offers ask for staff from the company departments",
+    ownDeals.offers.every((o: any) => o.requirements.every((r: any) => sectorNames.includes(r.department))),
+    "offer departments belong to the sector",
   );
-  assert.ok(dealState.departments.some((d: any) => d.name === "Secretary"), "companies have a Secretary department");
-  assert.ok((secretaryOffer.missing ?? []).some((m: any) => m.department === "Secretary"), "a missing secretary shows as a shortfall");
-  let dealErr = "";
+  assert.ok(ownDeals.offers.some((o: any) => /tax filing|bookkeeping|internal audit/i.test(o.name)), "the offers reflect the company's exact work");
+  assert.ok(
+    ownDeals.offers.some((o: any) => o.missing.length > 0),
+    "a job without enough staff shows a shortfall before the player signs it",
+  );
+  const cleaningBoard = domain.dealOffersFor(dealsId, "2026-03-01T10:00:00.000Z", "cleaning");
+  assert.ok(cleaningBoard.offers.length > 0, "the DealRoom filter loads jobs for another work type");
+  assert.ok(cleaningBoard.offers.every((o: any) => o.workType === "cleaning"), "the filter board holds only that work type");
+  assert.ok(
+    cleaningBoard.offers.some((o: any) => /office deep cleaning|window cleaning|post-construction site cleaning/i.test(o.name)),
+    "a cleaning agency sees cleaning jobs",
+  );
+  assert.equal(cleaningBoard.ownType, false, "another work type board is read only");
+  let wrongTypeErr = "";
   try {
-    domain.pursueDeal(dealsId, secretaryOffer.id);
+    domain.pursueDeal(dealsId, cleaningBoard.offers[0].id);
   } catch (e) {
-    dealErr = (e as Error).message;
+    wrongTypeErr = (e as Error).message;
   }
-  assert.match(dealErr, /Secretary/, "a contract without enough staff is refused with the missing quota");
-  domain.hireCompanyStaff(dealsId, "Secretary");
-  const firstDeal = domain.pursueDeal(dealsId, secretaryOffer.id);
-  assert.match(firstDeal.message, /Contract started/, "the secretary contract starts after hiring");
-  dealState = firstDeal.state;
-  const secProject = dealState.projects.find((p: any) => p.requirements?.[0]?.department === "Secretary");
-  assert.ok(secProject, "the running contract keeps its staff quota");
-  domain.startCompanyProject(dealsId, "local-delivery");
+  assert.match(wrongTypeErr, /Cleaning agency companies/, "a company cannot take a job from another work type");
+  const bestOffer = ownDeals.offers[0];
+  const dealsCompanyAccount = db
+    .prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'company' LIMIT 1")
+    .get(dealsId) as { id: string };
+  postTransaction({
+    playerId: dealsId,
+    accountId: dealsCompanyAccount.id,
+    amount: 2_000_000,
+    type: "test_credit",
+    description: "Test credit",
+    reference: `deals-company-test-${Math.random().toString(36).slice(2)}`,
+    timestamp: "2026-03-01T10:00:00.000Z",
+  });
   dealState = await getState(dealsId);
+  const singleOffers = dealState.deals.offers.filter((o: any) => o.requirements.length === 1 && o.requirements[0].heads === 1);
+  const countByDept = new Map<string, number>();
+  for (const offer of singleOffers) {
+    const dept = offer.requirements[0].department;
+    countByDept.set(dept, (countByDept.get(dept) ?? 0) + 1);
+  }
+  const targetDept = [...countByDept.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const deptOffers = singleOffers.filter((o: any) => o.requirements[0].department === targetDept);
+  assert.ok(deptOffers.length >= 3, "the window has several jobs for the same department");
+  domain.hireCompanyStaff(dealsId, targetDept);
+  domain.hireCompanyStaff(dealsId, targetDept);
+  const firstDeal = domain.pursueDeal(dealsId, deptOffers[0].id);
+  assert.match(firstDeal.message, /Contract started/, "a job starts after hiring the staff it needs");
+  const secondDeal = domain.pursueDeal(dealsId, deptOffers[1].id);
+  assert.match(secondDeal.message, /Contract started/, "a second job starts with second hired staff");
+  dealState = secondDeal.state;
   assert.equal(dealState.projects.filter((p: any) => p.status === "active").length, 2, "two contracts run at the same time with enough staff");
+  assert.ok(
+    dealState.projects.some((p: any) => p.requirements?.[0]?.department === targetDept),
+    "the running contract keeps its staff quota",
+  );
   let quotaErr = "";
   try {
-    domain.startCompanyProject(dealsId, "local-delivery");
+    domain.pursueDeal(dealsId, deptOffers[2].id);
   } catch (e) {
     quotaErr = (e as Error).message;
   }
   assert.match(quotaErr, /Not enough free staff/, "staff already on a contract cannot cover a second one");
   assert.equal(new Set(dealState.deals.offers.map((o: any) => o.id)).size, dealState.deals.offers.length, "offers are unique");
   const firstOfferIds = dealState.deals.offers.map((o: any) => o.id).join(",");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-03-02T22:00:00.000Z", dealsId);
+  const laterDeals = await getState(dealsId);
+  assert.ok(laterDeals.deals.openJobs < ownDeals.openJobs, "the open job list shrinks as other firms take jobs");
+  assert.ok(!laterDeals.deals.offers.some((o: any) => o.id === bestOffer.id), "the most lucrative job is taken first");
+  assert.ok(!laterDeals.deals.offers.some((o: any) => o.profit > bestOffer.profit), "jobs left are less lucrative than the taken top job");
   db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-03-04T10:00:00.000Z", dealsId);
   dealState = await getState(dealsId);
   assert.notEqual(dealState.deals.offers.map((o: any) => o.id).join(","), firstOfferIds, "DealRoom offers refresh in a new window");
-
+  dealsCredit(3_000_000);
   const walletBefore = Number(
     (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(dealsId, dealsPersonal.id) as { total: number }).total,
   );
@@ -1580,6 +1626,43 @@ async function checkNpc(): Promise<void> {
   domain.advanceTime(dealsId, 1);
   dealState = await getState(dealsId);
   assert.equal(dealState.boughtBusinesses.owned[0].total_income, 78_000 + 130_000 + 40_000, "manager mode pays every month with no work");
+  // Hired company staff cover the monthly shift, so the owner gets full profit with no shift.
+  const freeBefore = business.freeCompanyStaff(dealsId);
+  const staffDept = freeBefore
+    .filter((s: any) => s.department !== "Secretary")
+    .sort((a: any, b: any) => b.free - a.free)[0];
+  assert.ok(staffDept && staffDept.free >= 1, "hired company staff are free to cover a bought business");
+  const staffMode = business.setBoughtBusinessMode(dealsId, boughtId, "staff");
+  assert.match(staffMode.message, /cover the shift/, "hired staff can cover the monthly shift");
+  dealState = await getState(dealsId);
+  assert.equal(dealState.boughtBusinesses.owned[0].mode, "staff", "staff cover mode is saved");
+  assert.equal(dealState.boughtBusinesses.owned[0].staff_department, staffDept.department, "the business names the department that covers it");
+  assert.equal(dealState.boughtBusinesses.owned[0].monthlyProfit, 130_000, "staff cover unlocks the full profit");
+  assert.equal(dealState.boughtBusinesses.owned[0].workedThisPeriod, true, "the player does not need to work a shift");
+  assert.equal(dealState.boughtBusinesses.companyName, "Obi Ventures", "the business app names the company that lends staff");
+  const freeAfter = business.freeCompanyStaff(dealsId);
+  assert.equal(
+    freeAfter.find((s: any) => s.department === staffDept.department)?.free ?? 0,
+    staffDept.free - 1,
+    "the staff member covering the business is no longer free for contracts",
+  );
+  assert.match(business.workBoughtBusiness(dealsId, boughtId).message, /cover the shift/, "the owner is not asked to work a shift");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-07-04T10:00:00.000Z", dealsId);
+  domain.advanceTime(dealsId, 1);
+  dealState = await getState(dealsId);
+  assert.equal(
+    dealState.boughtBusinesses.owned[0].total_income,
+    78_000 + 130_000 + 40_000 + 130_000,
+    "staff cover pays the full profit with no owner shift",
+  );
+  // A manager takes over again: the staff member returns to the company.
+  business.setBoughtBusinessMode(dealsId, boughtId, "manager");
+  const freeManager = business.freeCompanyStaff(dealsId);
+  assert.equal(
+    freeManager.find((s: any) => s.department === staffDept.department)?.free ?? 0,
+    staffDept.free,
+    "the staff member returns to the company when a manager takes over",
+  );
 
   console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, and bought business income all work.");
 }

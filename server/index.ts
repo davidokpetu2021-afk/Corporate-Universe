@@ -27,7 +27,7 @@ import {
   monthlySpendingFor,
   hireCompanyStaff,
   registerBusiness,
-  listProjectTemplates,
+  dealOffersFor,
   requirePlayer,
   respondToOffer,
   sendMessage,
@@ -38,7 +38,6 @@ import {
   flushPendingActionReplies,
   threadArchive,
   clearChat,
-  startCompanyProject,
   listTrainingPrograms,
   submitInterview,
   startTraining,
@@ -270,7 +269,6 @@ app.get("/api/config", (_req, res) => {
     paydayDay: SIM.paydayDay,
     energyStates: SIM.energyStates,
     lifeStages: SIM.lifeStages,
-    projectTemplates: listProjectTemplates(),
     properties: PROPERTY_CATALOGUE,
     locationHours: LOCATION_HOURS,
     publicHolidays: [...PUBLIC_HOLIDAYS],
@@ -612,6 +610,13 @@ app.post("/api/deals/pursue", (req, res) => {
   res.json(pursueDeal(player.id as string, req.body?.dealId));
 });
 
+app.get("/api/deals/board", (req, res) => {
+  const player = requirePlayer(req.query.key);
+  const type = typeof req.query.type === "string" && req.query.type ? req.query.type : undefined;
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", player.id as string)?.now ?? "");
+  res.json(dealOffersFor(player.id as string, now, type));
+});
+
 app.post("/api/gym/join", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(gymJoin(player.id as string, req.body?.gymId, req.body?.plan, req.body?.programme));
@@ -815,12 +820,6 @@ app.post("/api/company/register", (req, res) => {
 app.post("/api/company/hire", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = hireCompanyStaff(player.id as string, req.body?.department);
-  res.json(result);
-});
-
-app.post("/api/company/projects", (req, res) => {
-  const player = requirePlayer(req.body?.playerKey);
-  const result = startCompanyProject(player.id as string, req.body?.templateId);
   res.json(result);
 });
 

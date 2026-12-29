@@ -40,20 +40,19 @@ post /api/time "{\"playerKey\":\"$KEY2\",\"days\":30}"; echo
 post /api/time "{\"playerKey\":\"$KEY2\",\"days\":2}"; echo
 node -e 'const s=require("/tmp/ops.json").state;console.log("reviews:",s.reviews.length,"| outcome:",s.reviews[0]&&s.reviews[0].outcome,"| role status:",s.employment.status)'
 
-echo "--- founder: departments, hire, contract"
+echo "--- founder: sector departments, hire, DealRoom job board"
 KEY3="ops-founder-$(date +%s)-cccc"
 post /api/character "{\"playerKey\":\"$KEY3\",\"firstName\":\"Ifeanyi\",\"surname\":\"Obi\",\"age\":30,\"face\":\"Round\",\"skinTone\":\"brown\",\"hair\":\"Short\",\"attire\":\"Smart casual\",\"background\":\"family-business\",\"personality\":\"bold\",\"path\":\"founder\",\"allocation\":{\"leadership\":4,\"negotiation\":4}}"; echo
-node -e 'const s=require("/tmp/ops.json");console.log("departments:",s.departments.length,"| staff:",s.departments.reduce((a,d)=>a+d.headcount,0),"| cash:",s.companies[0].cash)'
-post /api/company/hire "{\"playerKey\":\"$KEY3\",\"department\":\"Operations\"}"; echo
+node -e 'const s=require("/tmp/ops.json");console.log("departments:",s.departments.map(d=>d.name).join(","),"| cash:",s.companies[0].cash,"| deals type:",s.deals.workType,"| open jobs:",s.deals.openJobs,"of",s.deals.totalJobs)'
+post /api/company/hire "{\"playerKey\":\"$KEY3\",\"department\":\"Consulting\"}"; echo
 node -e 'const s=require("/tmp/ops.json").state;console.log("staff after hire:",s.departments.reduce((a,d)=>a+d.headcount,0),"| cash:",s.companies[0].cash)'
-post /api/company/projects "{\"playerKey\":\"$KEY3\",\"templateId\":\"local-delivery\"}"; echo
-node -e 'const s=require("/tmp/ops.json").state;console.log("project:",s.projects[0]&&s.projects[0].status,"| cash:",s.companies[0].cash)'
-post /api/time "{\"playerKey\":\"$KEY3\",\"days\":8}"; echo
-node -e 'const s=require("/tmp/ops.json").state;const p=s.projects[0];console.log("project:",p.status,"| result:",p.result,"| cash:",s.companies[0].cash,"| reputation:",s.companies[0].reputation)'
+curl -s -o /tmp/ops-board.json "http://127.0.0.1:$PORT/api/deals/board?key=$KEY3&type=cleaning"; echo
+node -e 'const b=require("/tmp/ops-board.json");console.log("filter board:",b.workType,"| own type:",b.ownType,"| sample job:",b.offers[0]&&b.offers[0].name)'
 
-echo "--- validation: second contract while one is active"
-KEY4="ops-founder2-$(date +%s)-dddd"
+echo "--- validation: bad hire and another work type job rejected"
 post /api/company/hire "{\"playerKey\":\"$KEY3\",\"department\":\"Nope\"}"; echo
+CLEANING_ID=$(node -e 'console.log(require("/tmp/ops-board.json").offers[0].id)')
+post /api/deals/pursue "{\"playerKey\":\"$KEY3\",\"dealId\":\"$CLEANING_ID\"}"; echo
 echo "--- unknown task rejected"
 post "/api/tasks/not-a-real-task/complete" "{\"playerKey\":\"$KEY2\",\"approach\":\"careful\"}"; echo
 

@@ -1,4 +1,4 @@
-import type { ActionOutcome, GameConfig, GameState, LedgerEntry, MealOption, Message, MonthlySpending } from "../types";
+import type { ActionOutcome, DealsInfo, GameConfig, GameState, LedgerEntry, MealOption, Message, MonthlySpending } from "../types";
 
 const KEY_STORAGE = "corporate-universe.player-key";
 
@@ -288,17 +288,12 @@ export const api = {
       action,
       payload,
     }),
-  startProject: (templateId: string) =>
-    request<{ message: string; state: GameState }>("/api/company/projects", {
-      playerKey: getPlayerKey(),
-      templateId,
-    }),
   buyBoughtBusiness: (listingId: string) =>
     request<{ message: string; state: GameState }>("/api/business/buy", {
       playerKey: getPlayerKey(),
       listingId,
     }),
-  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager") =>
+  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager" | "staff") =>
     request<{ message: string; state: GameState }>("/api/business/owned/mode", {
       playerKey: getPlayerKey(),
       businessId,
@@ -380,6 +375,8 @@ export const api = {
       note,
     }),
   pursueDeal: (dealId: string) => request<{ message: string; state: GameState }>("/api/deals/pursue", { playerKey: getPlayerKey(), dealId }),
+  dealBoard: (type: string) =>
+    request<DealsInfo>(`/api/deals/board?key=${encodeURIComponent(getPlayerKey())}&type=${encodeURIComponent(type)}`),
   listTraining: () => request<{ programs: any[]; hustle: any }>(`/api/training?key=${encodeURIComponent(getPlayerKey())}`),
   startTraining: (programId: string) =>
     request<{ message: string; state: GameState }>("/api/training/start", { playerKey: getPlayerKey(), programId }),

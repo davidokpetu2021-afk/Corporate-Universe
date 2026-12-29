@@ -1100,6 +1100,7 @@ ensureColumn("board_agenda_items", "target", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("company_departments", "manager_name", "TEXT");
 ensureColumn("company_projects", "requirements", "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn("company_projects", "offer_id", "TEXT");
+ensureColumn("acquired_businesses", "staff_department", "TEXT");
 ensureColumn("notifications", "sender", "TEXT");
 ensureColumn("notifications", "attachment", "TEXT");
 ensureColumn("notifications", "action", "TEXT");

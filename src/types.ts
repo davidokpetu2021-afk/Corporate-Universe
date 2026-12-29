@@ -237,15 +237,6 @@ export interface LocationDef {
   actions: LocationAction[];
 }
 
-export interface ProjectTemplate {
-  id: string;
-  name: string;
-  department: string;
-  cost: number;
-  days: number;
-  payout: number;
-}
-
 export interface PropertyDef {
   id: string;
   kind: "house" | "car" | "restaurant" | "school" | "shop" | "transport";
@@ -301,7 +292,6 @@ export interface GameConfig {
   lifeStages?: { id: string; label: string; minAge: number }[];
   gateways?: GatewayDef[];
   transportRoutes?: TransportRouteDef[];
-  projectTemplates?: ProjectTemplate[];
   properties?: PropertyDef[];
   locationHours?: Record<string, LocationHoursDef>;
   publicHolidays?: string[];
@@ -925,10 +915,13 @@ export interface DealOffer {
   name: string;
   client: string;
   detail: string;
+  workType: string;
+  workTypeLabel: string;
   department: string;
   requirements: StaffRequirement[];
   cost: number;
   payout: number;
+  profit: number;
   days: number;
   missing: StaffRequirement[];
 }
@@ -936,6 +929,12 @@ export interface DealOffer {
 export interface DealsInfo {
   offers: DealOffer[];
   refreshInDays: number;
+  workType: string;
+  workTypeLabel: string;
+  ownType: boolean;
+  totalJobs: number;
+  openJobs: number;
+  workTypes: { id: string; label: string }[];
 }
 
 export interface BoughtBusinessListing {
@@ -962,7 +961,8 @@ export interface BoughtBusiness {
   price: number;
   monthly_revenue: number;
   monthly_cost: number;
-  mode: "owner" | "manager";
+  mode: "owner" | "manager" | "staff";
+  staff_department: string | null;
   manager_name: string | null;
   manager_fee: number;
   manager_salary: number;
@@ -976,11 +976,14 @@ export interface BoughtBusiness {
   managerProfit: number;
   monthlyProfit: number;
   workedThisPeriod: boolean;
+  coveredByStaff: boolean;
 }
 
 export interface BoughtBusinessesInfo {
   listings: BoughtBusinessListing[];
   owned: BoughtBusiness[];
+  companyName: string | null;
+  staffFree: { department: string; free: number }[];
   totalIncome: number;
   monthlyProfit: number;
 }

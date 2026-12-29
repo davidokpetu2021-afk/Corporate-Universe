@@ -54,7 +54,6 @@ interface GameContextValue {
   ) => Promise<string | null>;
   hustleShift: (job: string) => Promise<string | null>;
   hireStaff: (department: string) => Promise<string | null>;
-  startProject: (templateId: string) => Promise<string | null>;
   registerBusiness: (input: {
     categoryId: string;
     name: string;
@@ -69,7 +68,7 @@ interface GameContextValue {
   payBusinessLicence: (licenceId: string) => Promise<string | null>;
   businessAction: (action: string, payload?: Record<string, unknown>) => Promise<string | null>;
   buyBoughtBusiness: (listingId: string) => Promise<string | null>;
-  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager") => Promise<string | null>;
+  setBoughtBusinessMode: (businessId: string, mode: "owner" | "manager" | "staff") => Promise<string | null>;
   workBoughtBusiness: (businessId: string) => Promise<string | null>;
   createPost: (body: string) => Promise<string | null>;
   toggleLike: (postId: string) => Promise<void>;
@@ -648,21 +647,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const startProject = useCallback(async (templateId: string) => {
-    setBusy("project");
-    setError(null);
-    try {
-      const result = await api.startProject(templateId);
-      setState(result.state);
-      return result.message;
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "The contract did not start.");
-      return null;
-    } finally {
-      setBusy(null);
-    }
-  }, []);
-
   const createPost = useCallback(async (body: string) => {
     setBusy("post");
     setError(null);
@@ -840,7 +824,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setBoughtBusinessMode = useCallback(async (businessId: string, mode: "owner" | "manager") => {
+  const setBoughtBusinessMode = useCallback(async (businessId: string, mode: "owner" | "manager" | "staff") => {
     setBusy("bought");
     setError(null);
     try {
@@ -1243,7 +1227,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeTask,
       hustleShift,
       hireStaff,
-      startProject,
       registerBusiness,
       payBusinessDocument,
       acquirePremises,
@@ -1328,7 +1311,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
       completeTask,
       hustleShift,
       hireStaff,
-      startProject,
       registerBusiness,
       payBusinessDocument,
       acquirePremises,
