@@ -211,8 +211,9 @@ export function assignHouseholds(): void {
   const unhoused = many(
     "SELECT id, name, age, neighbourhood_id FROM npcs WHERE household_id IS NULL AND death_date IS NULL ORDER BY age DESC, name",
   );
-  const kemi = unhoused.find((n) => n.id === "npc-kemi");
-  const rest = unhoused.filter((n) => n.id !== "npc-kemi");
+  // Every resident is placed like the rest. A spouse only shares the player's
+  // home in the save where she is married; her shared row keeps her own flat.
+  const rest = unhoused;
 
   // Group by surname so families share one flat.
   const groups = new Map<string, Row[]>();
@@ -253,10 +254,7 @@ export function assignHouseholds(): void {
     }
   }
 
-  if (kemi) {
-    const playerHome = ensurePlayerHome();
-    if (playerHome) run("UPDATE npcs SET household_id = ? WHERE id = ?", playerHome, kemi.id);
-  }
+  // Kemi lives in her own flat as a close friend until a player marries her.
   linkFamilies();
 }
 
@@ -454,8 +452,8 @@ function emptyFlat(locationId?: string): string | null {
 
 /**
  * The player's flat. It is always a free flat in Ogene Villa, and only the
- * player, Kemi and their own children live there. The flat is picked from the
- * empty flats, not hardcoded.
+ * player, the spouse and their own children live there. The flat is picked
+ * from the empty flats, not hardcoded.
  */
 export function ensurePlayerHome(playerId?: string): string | null {
   const character = playerId

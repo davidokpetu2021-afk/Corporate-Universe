@@ -1122,6 +1122,8 @@ export interface HousingInfo {
 export interface FamilyInfo {
   now: string;
   married: boolean;
+  single?: boolean;
+  spouse?: { id: string; name: string; role: string; onLeave: boolean; balance: number; monthlyIncome: number } | null;
   kemi: { name: string; role: string; onLeave: boolean; balance: number; monthlyIncome: number };
   pregnancy: {
     id: string;
@@ -1138,6 +1140,53 @@ export interface FamilyInfo {
   children: { id: string; name: string; gender: string; birth_date: string; life_stage: string; health_status: string }[];
   medicalBills: { id: string; title: string; amount: number; status: string; deadline_at: string; hoursLeft: number; note: string | null }[];
   upcoming: { id: string; type: string; hospital_id: string; scheduled_at: string }[];
+}
+
+export interface RomanceCandidateInfo {
+  npc_id: string;
+  name: string;
+  role: string;
+  age: number;
+  stage: string;
+  kind: string;
+  trust: number;
+  respect: number;
+  affection: number;
+  wish: number;
+  isFriend: boolean;
+  isKemi: boolean;
+  canAskOut: boolean;
+  askReason: string | null;
+  canPropose: boolean;
+  proposeReason: string | null;
+  proposedByHer: boolean;
+  canPlanWedding: boolean;
+  weddingAt: string | null;
+  weddingVenue: string | null;
+  datingDays: number;
+  missedDays: number;
+}
+
+export interface RomanceInfo {
+  now: string;
+  gateOpen: boolean;
+  gateAt: string;
+  gateDaysLeft: number;
+  ringCost: number;
+  venues: { id: string; name: string; blurb: string }[];
+  married: boolean;
+  engaged: boolean;
+  spouse: { id: string; name: string; role: string; marriedAt: string | null; weddingVenue: string | null; missedDays: number } | null;
+  fiance: {
+    id: string;
+    name: string;
+    role: string;
+    engagedAt: string | null;
+    weddingAt: string | null;
+    weddingVenue: string | null;
+    proposedByHer: boolean;
+  } | null;
+  candidates: RomanceCandidateInfo[];
 }
 
 export interface HospitalVisitInfo {
@@ -1445,6 +1494,7 @@ export interface GameState {
   gym?: GymInfo;
   housing?: HousingInfo;
   family?: FamilyInfo;
+  romance?: RomanceInfo;
   hospital?: HospitalInfo;
   player: Player;
   save: SaveInfo;

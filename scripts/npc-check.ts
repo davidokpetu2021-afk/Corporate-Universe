@@ -67,6 +67,7 @@ async function checkNpc(): Promise<void> {
   const domain = await import("../server/domain.ts");
   const business = await import("../server/business.ts");
   const ai = await import("../server/ai.ts");
+  const romance = await import("../server/romance.ts");
   const {
     createCharacter,
     getState,
@@ -117,6 +118,41 @@ async function checkNpc(): Promise<void> {
         .prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'")
         .get(playerId, personal.id) as { total: number }).total,
     );
+  // New saves start single: Kemi, Yetunde and Bisi are close friends only.
+  let fresh = await getState(playerId);
+  assert.equal(fresh.character.marital_status, "Single", "a new player starts single");
+  assert.equal(fresh.relationships.find((r) => r.npc_id === "npc-kemi")?.kind, "friend", "Kemi starts as a friend, not a wife");
+  assert.equal(fresh.relationships.find((r) => r.npc_id === "npc-bisi")?.kind, "friend", "Bisi starts as a friend");
+  assert.equal(fresh.relationships.find((r) => r.npc_id === "npc-friend-yetunde")?.kind, "friend", "Yetunde starts as a friend");
+  assert.equal(fresh.family?.married, false, "the family page starts with no spouse");
+  assert.equal(fresh.romance?.gateOpen, false, "proposals are closed for the first three game months");
+  assert.equal(
+    fresh.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi")?.stage,
+    "friend",
+    "Kemi's courtship starts at friend",
+  );
+  assert.equal(
+    Number((db.prepare("SELECT COUNT(*) AS n FROM kemi_accounts WHERE player_id = ?").get(playerId) as { n: number }).n),
+    0,
+    "a single player has no spouse account yet",
+  );
+  assert.notEqual(
+    db.prepare("SELECT household_id FROM npcs WHERE id = 'npc-kemi'").get()?.household_id,
+    db.prepare("SELECT household_id FROM characters WHERE player_id = ?").get(playerId)?.household_id,
+    "Kemi does not move into the player's home at the start",
+  );
+
+  // Old save path: a Kemi spouse tie stays a marriage and keeps her account.
+  db.prepare("DELETE FROM courtships WHERE player_id = ? AND npc_id = 'npc-kemi'").run(playerId);
+  db.prepare("UPDATE relationships SET kind = 'spouse', phone_shared = 1, stage = 'close' WHERE player_id = ? AND npc_id = 'npc-kemi'").run(playerId);
+  db.prepare("UPDATE characters SET marital_status = 'Married', married_at = '2026-01-05T08:00:00.000Z' WHERE player_id = ?").run(playerId);
+  db.prepare(
+    "INSERT OR IGNORE INTO kemi_accounts (player_id, balance, monthly_income, last_paid_period, created_at) VALUES (?, 250000, 180000, '2026-01', '2026-01-05T08:00:00.000Z')",
+  ).run(playerId);
+  fresh = await getState(playerId);
+  assert.equal(fresh.romance?.spouse?.name, "Kemi Okonkwo", "an old save keeps Kemi as the wife");
+  assert.equal(fresh.family?.spouse?.name, "Kemi Okonkwo", "the family page reads the old Kemi marriage");
+
   const boundNpc = (await getState(playerId)).relationships.find((r) => r.npc_id === "npc-kemi");
   assert.ok(boundNpc, "Kemi is in the player's relationships");
   const kemiAccount = accountNumberFor("npc-kemi");
@@ -660,7 +696,9 @@ async function checkNpc(): Promise<void> {
   const partnerRel = (await getState(playerId)).relationships.find((r: any) => r.npc_id !== "npc-kemi");
   assert.ok(partnerRel, "a non-Kemi NPC exists");
   const partnerId = String(partnerRel.npc_id);
-  db.prepare("UPDATE relationships SET kind = 'partner', stage = 'close' WHERE player_id = ? AND npc_id = ?").run(playerId, partnerId);
+  db.prepare("DELETE FROM courtships WHERE player_id = ? AND npc_id = ?").run(playerId, partnerId);
+  db.prepare("UPDATE relationships SET kind = 'partner', stage = 'close', affection = 80 WHERE player_id = ? AND npc_id = ?").run(playerId, partnerId);
+  romance.ensureCourtships(playerId);
   db.prepare("DELETE FROM npc_pregnancies WHERE mother_id = ?").run(partnerId);
   db.prepare(
     "INSERT INTO npc_pregnancies (id, mother_id, father_id, household_id, conceived_at, due_at, status) VALUES (?, ?, NULL, 'hh-check', ?, ?, 'expecting')",
@@ -703,6 +741,7 @@ async function checkNpc(): Promise<void> {
   };
   await sendMessage(playerId, "npc-kemi", "Let us order food delivery.");
   assert.ok(lastSystemPrompt.includes("warm couple intimacy"), "a spouse gets the easy intimacy rule");
+  assert.ok(lastSystemPrompt.includes("You are the player's wife, Kemi"), "the spouse prompt uses the married woman's own name");
   state = await getState(playerId);
   const deliveryAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Order food delivery");
   assert.ok(deliveryAction, "the delivery button appears");
@@ -721,10 +760,14 @@ async function checkNpc(): Promise<void> {
   nextAi = { dialogue: "Nice to meet you too.", intent: "inform", suggested_action: null };
   await sendMessage(playerId, "npc-chinelo-galleria", "You look lovely today. Can I buy you a drink?");
   assert.ok(lastSystemPrompt.includes("make romantic advances"), "a non-spouse woman gets the flirting rule");
-  assert.ok(lastSystemPrompt.includes("shows money or generosity mid-flirt"), "flaunting money raises her willingness");
+  assert.ok(lastSystemPrompt.includes("Small shared moments and sweet talk move you most"), "shared moments and sweet talk move other women more than money");
   assert.ok(lastSystemPrompt.includes("delivery order, travel or a visit"), "the prompt states the fare rule");
 
   // 27. Only some affairs leak to Kemi, and they arrive as a clue she can raise.
+  // Put the other woman at dating level so the intimacy gate lets the kiss run.
+  db.prepare("DELETE FROM courtships WHERE player_id = ? AND npc_id = 'npc-adaeze'").run(playerId);
+  db.prepare("UPDATE relationships SET kind = 'partner', stage = 'close', affection = MAX(affection, 60) WHERE player_id = ? AND npc_id = 'npc-adaeze'").run(playerId);
+  romance.ensureCourtships(playerId);
   db.prepare("DELETE FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'").run(playerId);
   const leakAction = (id: string, label: string) => {
     db.prepare("DELETE FROM npc_actions WHERE id = ?").run(id);
@@ -963,34 +1006,44 @@ async function checkNpc(): Promise<void> {
     "the stopped action leaves the running list",
   );
 
-  // Tango: max twice per game day, never on two days in a row.
+  // Tango: max twice per game day, never on two days in a row. It belongs to a
+  // dating partner or spouse, at home in private, at affection 60 or more.
+  const tangoHome = String(
+    (db
+      .prepare("SELECT h.location_id FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?")
+      .get(playerId) as { location_id: string }).location_id,
+  );
+  db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(tangoHome, playerId);
+  db.prepare("UPDATE relationships SET affection = MAX(affection, 80), kind = 'spouse' WHERE player_id = ? AND npc_id = 'npc-kemi'").run(playerId);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-10T19:00:00.000Z", playerId);
   const tangoSuggestion = {
     dialogue: "Come here, let us tango.",
     intent: "propose_action",
-    suggested_action: { type: "tango", label: "Tango with Amara", actor: "both", location_id: null, duration_minutes: 0 },
+    suggested_action: { type: "tango", label: "Tango with Kemi", actor: "both", location_id: null, duration_minutes: 0 },
   };
   const sendTangoDay = async (body: string, day: string) => {
-    // Keep random NPC-initiated chats out of this narrow check.
+    // Keep random NPC-initiated chats out of this narrow check, and stay at home.
+    db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(tangoHome, playerId);
     db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run(`${day}T19:00:00.000Z`, playerId);
     nextAi = tangoSuggestion;
-    const sent = await sendMessage(playerId, "npc-friend-amara", body);
+    const sent = await sendMessage(playerId, "npc-kemi", body);
     if (sent && (sent as { waiting?: boolean }).waiting) await domain.retryPendingReplies();
   };
   await sendTangoDay("Let us tango.", "2026-01-10");
   state = await getState(playerId);
-  const tango1 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara");
-  assert.ok(tango1, "the first Tango of the day is offered");
+  const tango1 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi");
+  assert.ok(tango1, "the first Tango of the day is offered to a spouse at home");
   assert.ok(lastSystemPrompt.includes("PG code word for sex"), "the prompt knows Tango is the code word for sex");
   await executeNpcAction(playerId, tango1!.id);
   await sendTangoDay("One more tango?", "2026-01-10");
   state = await getState(playerId);
-  const tango2 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara");
+  const tango2 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi");
   assert.ok(tango2, "the second Tango of the day is offered");
   await executeNpcAction(playerId, tango2!.id);
   await sendTangoDay("Tango again?", "2026-01-10");
   state = await getState(playerId);
   assert.equal(
-    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
     false,
     "no third Tango in one game day",
   );
@@ -999,7 +1052,7 @@ async function checkNpc(): Promise<void> {
   await sendTangoDay("Tango today?", "2026-01-11");
   state = await getState(playerId);
   assert.equal(
-    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
     false,
     "Tango does not happen on two days in a row",
   );
@@ -1008,7 +1061,7 @@ async function checkNpc(): Promise<void> {
   await sendTangoDay("Tango today?", "2026-01-12");
   state = await getState(playerId);
   assert.ok(
-    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-friend-amara" && a.label === "Tango with Amara"),
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
     "Tango returns after a rest day",
   );
 
@@ -1664,7 +1717,191 @@ async function checkNpc(): Promise<void> {
     "the staff member returns to the company when a manager takes over",
   );
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, and bought business income all work.");
+  // 42. Romance rewire: single start, hidden dating, the 3-month gate, Kemi's
+  // push, the ring cost, the wedding day, missing-you, the money rule, other
+  // women marrying with longer advances, and the one intimacy gate.
+  const makeBachelor = (key: string, firstName: string) =>
+    createCharacter(key, {
+      firstName,
+      surname: "Ojo",
+      age: 28,
+      face: "Round",
+      skinTone: "brown",
+      hair: "Short",
+      attire: "Business formal",
+      background: "state-university",
+      personality: "analytical",
+      path: "employed",
+      allocation: { intelligence: 4, discipline: 4, professionalism: 3 },
+    } as never);
+  const morning = "2026-01-05T12:00:00.000Z";
+  const romanceId = makeBachelor("romance-check-key-1234", "Dayo");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), romanceId);
+  db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run(morning, romanceId);
+  let rs = await getState(romanceId);
+  assert.equal(rs.character.marital_status, "Single", "the romance save starts single");
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi")?.wish, 85, "Kemi has the highest wish for marriage");
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-bisi")?.wish, 40, "Bisi is in less of a hurry");
+  assert.ok(
+    (rs.romance?.candidates.find((c: any) => c.npc_id === "npc-friend-yetunde")?.wish ?? 0) > 40,
+    "Yetunde is open to marriage but behind Kemi",
+  );
+
+  // Ask out: hidden dating lets the player see Kemi and Bisi at the same time.
+  romance.askOut(romanceId, "npc-kemi", morning);
+  romance.askOut(romanceId, "npc-bisi", morning);
+  rs = await getState(romanceId);
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi")?.stage, "dating", "Kemi says yes to a date");
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-bisi")?.stage, "dating", "a second hidden date is allowed");
+  assert.throws(
+    () => romance.propose(romanceId, "npc-kemi", "2026-01-20T12:00:00.000Z"),
+    /three game months/,
+    "no proposal before the three-month gate",
+  );
+
+  // After three game months Kemi proposes herself. Saying yes costs the ring.
+  const gateDay = "2026-04-06T10:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(gateDay, new Date().toISOString(), romanceId);
+  romance.tickRomance(romanceId, gateDay);
+  rs = await getState(romanceId);
+  assert.equal(rs.romance?.gateOpen, true, "the gate is open after three game months");
+  assert.equal(
+    rs.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi")?.proposedByHer,
+    true,
+    "Kemi proposes to the player herself after the gate",
+  );
+  const rPersonal = db.prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'").get(romanceId) as { id: string };
+  const rWallet = () =>
+    Number(
+      (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(romanceId, rPersonal.id) as { total: number }).total,
+    );
+  const beforeRing = rWallet();
+  const accepted = romance.answerProposal(romanceId, "npc-kemi", true, gateDay);
+  assert.match(accepted.message, /engaged/i, "saying yes to Kemi makes an engagement");
+  assert.equal(rWallet(), beforeRing - romance.RING_COST, "the small ring cost leaves the wallet once");
+  rs = await getState(romanceId);
+  assert.equal(rs.romance?.fiance?.name, "Kemi Okonkwo", "Kemi is now the fiancee");
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-bisi")?.stage, "friend", "an accepted proposal ends the other dating track");
+
+  // Plan the wedding: it lands in the Calendar, and the wedding day marries them.
+  romance.planWedding(romanceId, "gracefield-community-church", 3, gateDay);
+  rs = await getState(romanceId);
+  const weddingEvent = rs.calendar.find((e: any) => e.source_id === `romance-wedding-${romanceId}`);
+  assert.ok(weddingEvent && weddingEvent.type === "booking" && /Wedding with Kemi/.test(String(weddingEvent.title)), "the wedding is booked in the Calendar");
+  assert.match(String(weddingEvent?.detail), /Gracefield Community Church/, "the Calendar names the wedding venue");
+  domain.advanceTime(romanceId, 4);
+  rs = await getState(romanceId);
+  assert.equal(rs.character.marital_status, "Married", "the wedding day marries the player");
+  assert.equal(rs.romance?.married, true, "the romance view shows the marriage");
+  assert.equal(rs.romance?.spouse?.name, "Kemi Okonkwo", "the wife role moved to Kemi by the wedding");
+  assert.equal(rs.family?.spouse?.name, "Kemi Okonkwo", "the family page reads Kemi as the spouse");
+  assert.equal(rs.relationships.find((r: any) => r.npc_id === "npc-kemi")?.kind, "spouse", "the relationship tie becomes spouse");
+  assert.equal(
+    Number((db.prepare("SELECT COUNT(*) AS n FROM kemi_accounts WHERE player_id = ?").get(romanceId) as { n: number }).n),
+    1,
+    "the spouse account opens on marriage",
+  );
+  assert.ok(
+    Number((db.prepare("SELECT COUNT(*) AS n FROM family_pregnancies WHERE player_id = ?").get(romanceId) as { n: number }).n) >= 1,
+    "the family plan starts after the wedding",
+  );
+
+  // Missing you: an ignored spouse loses affection after too long.
+  const afterWedding = String(rs.save.now);
+  romance.touchRomance(romanceId, "npc-kemi", afterWedding);
+  const affBeforeMiss = Number((db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { affection: number }).affection);
+  const missNow = new Date(Date.parse(afterWedding) + 5 * 86400000).toISOString();
+  romance.tickRomance(romanceId, missNow);
+  const affAfterMiss = Number((db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { affection: number }).affection);
+  assert.ok(affAfterMiss < affBeforeMiss, "affection drops when the spouse is ignored for days");
+
+  // Cash flaunting does not raise an old friend's feelings. Sweet talk does.
+  const eve = `${missNow.slice(0, 10)}T19:00:00.000Z`;
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(eve, new Date().toISOString(), romanceId);
+  db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run(eve, romanceId);
+  const affBase = Number((db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { affection: number }).affection);
+  nextAi = {
+    dialogue: "You know money does not move me.",
+    intent: "inform",
+    suggested_action: null,
+    relationship_delta: { trust: 5, respect: 2, loyalty: 1, affection: 6, fear: 0, rivalry: 0 },
+  };
+  await sendMessage(romanceId, "npc-kemi", "I want to flash cash and buy you designer gifts.");
+  const affAfterFlaunt = Number((db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { affection: number }).affection);
+  assert.ok(affAfterFlaunt <= affBase, "cash flaunting does not raise an old friend's affection");
+  nextAi = {
+    dialogue: "I loved that quiet evening too.",
+    intent: "inform",
+    suggested_action: null,
+    relationship_delta: { trust: 1, respect: 0, loyalty: 0, affection: 3, fear: 0, rivalry: 0 },
+  };
+  await sendMessage(romanceId, "npc-kemi", "I loved our quiet evening together. Tell me how you felt.");
+  const affAfterSweet = Number((db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { affection: number }).affection);
+  assert.ok(affAfterSweet > affAfterFlaunt, "sweet talk and shared moments still raise affection");
+  db.prepare("UPDATE relationships SET trust = 70 WHERE player_id = ? AND npc_id = 'npc-kemi'").run(romanceId);
+  transferToPerson(romanceId, accountNumberFor("npc-kemi"), 5000);
+  assert.equal(
+    Number((db.prepare("SELECT trust FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(romanceId) as { trust: number }).trust),
+    70,
+    "a cash transfer does not raise an old friend's trust",
+  );
+
+  // Bisi can say yes at the gate. Another woman needs longer, steadier advances.
+  const bisiId = makeBachelor("romance-check-key-5678", "Kunle");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), bisiId);
+  romance.askOut(bisiId, "npc-bisi", morning);
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 80 WHERE player_id = ? AND npc_id = 'npc-adaeze'").run(bisiId);
+  romance.askOut(bisiId, "npc-adaeze", morning);
+  const gateNoon = "2026-04-06T12:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(gateNoon, new Date().toISOString(), bisiId);
+  assert.throws(
+    () => romance.propose(bisiId, "npc-adaeze", gateNoon),
+    /at least 120 days/,
+    "another woman needs longer advances than the three friends",
+  );
+  const bisiYes = romance.propose(bisiId, "npc-bisi", gateNoon);
+  assert.match(bisiYes.message, /engaged/i, "Bisi can say yes at the three-month gate");
+
+  // A fourth player marries another woman (Adaeze) after her longer path.
+  const adaezeId = makeBachelor("romance-check-key-9012", "Segun");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), adaezeId);
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 80 WHERE player_id = ? AND npc_id = 'npc-adaeze'").run(adaezeId);
+  romance.askOut(adaezeId, "npc-adaeze", morning);
+  const longDay = "2026-05-20T12:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(longDay, new Date().toISOString(), adaezeId);
+  const adaezeYes = romance.propose(adaezeId, "npc-adaeze", longDay);
+  assert.match(adaezeYes.message, /engaged/i, "another woman can say yes after 120 days of dating");
+  romance.planWedding(adaezeId, "civic-square", 2, longDay);
+  domain.advanceTime(adaezeId, 3);
+  const adaezeState = await getState(adaezeId);
+  assert.equal(adaezeState.romance?.spouse?.name, "Adaeze Nwosu", "whoever marries takes the wife role");
+  assert.equal(adaezeState.family?.spouse?.name, "Adaeze Nwosu", "the family page follows the new wife");
+  assert.equal(adaezeState.relationships.find((r: any) => r.npc_id === "npc-kemi")?.kind, "friend", "Kemi stays a friend when another woman marries");
+
+  // One intimacy gate: friends flirt only, dating can kiss at 50, Tango at 60
+  // and at home, and the third trimester pauses it.
+  const intId = makeBachelor("romance-check-key-3456", "Tobi");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), intId);
+  const flirt = romance.intimacyCheck(intId, "npc-bisi", "flirt", "Flirt with Bisi", morning, "ogene-villa");
+  assert.equal(flirt.allowed, true, "friends may flirt");
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "friends may not kiss");
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "ogene-villa").allowed, false, "friends may not tango");
+  db.prepare("DELETE FROM courtships WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  db.prepare("UPDATE relationships SET kind = 'partner', affection = 55 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  romance.ensureCourtships(intId);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, true, "dating at affection 55 may kiss");
+  db.prepare("UPDATE relationships SET affection = 45 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "dating below affection 50 may not kiss");
+  db.prepare("UPDATE relationships SET affection = 65 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  db.prepare("DELETE FROM tango_memory WHERE player_id = ?").run(intId);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "ogene-villa").allowed, true, "dating at affection 65 may tango at home");
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "old-town-market").allowed, false, "tango is blocked in public");
+  db.prepare(
+    "INSERT INTO family_pregnancies (id, player_id, mother_id, father_id, household_id, stage, number, created_at) VALUES ('intim-third-check', ?, 'npc-bisi', 'player', NULL, 'third', 1, ?)",
+  ).run(intId, morning);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "the third trimester pauses intimacy");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, and the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) all work.");
 }
 
 if (mode === "child") {

@@ -91,6 +91,7 @@ import {
   setupAdminPassword,
 } from "./admin.ts";
 import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
+import { answerProposal, askOut, planWedding, propose as proposeRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { one } from "./domain.ts";
@@ -665,6 +666,46 @@ app.post("/api/family/name", (req, res) => {
 app.post("/api/family/register-birth", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(familyRegisterBirth(player.id as string, req.body?.visitId));
+});
+
+app.post("/api/romance/ask", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = askOut(player.id as string, req.body?.npcId);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/propose", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = proposeRomance(player.id as string, req.body?.npcId);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/answer", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = answerProposal(player.id as string, req.body?.npcId, req.body?.accept === true);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/wedding", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = planWedding(player.id as string, req.body?.venueId, req.body?.days);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/adoption/start", (req, res) => {

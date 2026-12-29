@@ -108,6 +108,21 @@ import {
   schoolBills,
 } from "./family.ts";
 import {
+  ensureCourtships,
+  intimacyCheck,
+  isIntimateAction,
+  isMoneyFlaunt,
+  isOldFriend,
+  isTangoAction,
+  recordTango,
+  romanceContextFor,
+  romanceOverview,
+  spouseNpcId,
+  tangoStateFor,
+  tickRomance,
+  touchRomance,
+} from "./romance.ts";
+import {
   advanceLifeCycle,
   assignHouseholds,
   backfillBirthDates,
@@ -640,11 +655,12 @@ function npcKey(npc: Row): string {
 }
 
 /**
- * Kemi has one shared row in the world, so her home is resolved per viewer.
- * Every player sees her living in that player's own home with their family.
+ * NPC rows are shared by every player. The one who is this player's spouse
+ * lives in this player's home, whoever she is. Everyone else keeps her own home.
  */
 function npcForPlayer(npc: Row, playerId: string): Row {
-  if (npcKey(npc) !== "npc-kemi") return { ...npc, player_id: playerId };
+  const spouseId = spouseNpcId(playerId);
+  if (!spouseId || npcKey(npc) !== spouseId) return { ...npc, player_id: playerId };
   const home = one(
     "SELECT h.id, h.label FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?",
     playerId,
@@ -691,9 +707,10 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     ? one("SELECT location_id FROM households WHERE id = ?", npc.household_id)
     : undefined;
   const HOME_LOCATION = String(homeRow?.location_id ?? DEFAULT_HOME);
-  // Kemi keeps a home routine while she is expecting or recovering.
-  if (npcKey(npc) === "npc-kemi") {
-    const special = kemiRoutine(iso, HOME_LOCATION, typeof npc.player_id === "string" ? npc.player_id : undefined);
+  // A spouse keeps a home routine while she is expecting or recovering.
+  const routinePlayer = typeof npc.player_id === "string" ? npc.player_id : undefined;
+  if (routinePlayer && spouseNpcId(routinePlayer) === npcKey(npc)) {
+    const special = kemiRoutine(iso, HOME_LOCATION, routinePlayer);
     if (special) return special;
   }
   const date = new Date(iso);
@@ -3199,11 +3216,9 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     attributes.professionalism,
     new Date(startTime).getUTCFullYear() - input.age,
   );
-  // The player and Kemi move into a free flat in Ogene Villa.
-  const starterHome = ensurePlayerHome(playerId);
-  if (starterHome) run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", starterHome);
-  // The marriage is fixed. Kemi is the wife from the first day.
-  ensureMarriage(playerId);
+  // The player moves alone into a free flat in Ogene Villa and starts single.
+  ensurePlayerHome(playerId);
+  run("UPDATE characters SET marital_status = 'Single', married_at = NULL WHERE player_id = ?", playerId);
 
   // Ledger accounts: wallet (cash) and bank (savings) both exist.
   const personalAccount = randomUUID();
@@ -3234,9 +3249,10 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
 
   // Personal circle: a close friend always, plus a partner or spouse when chosen.
   // The marriage is fixed. There is no single or partner start.
+  // The player starts single. Kemi, Yetunde and Bisi are close friends.
   const personalCircle: { id: string; kind: string }[] = [
     { id: "npc-bisi", kind: "friend" },
-    { id: "npc-kemi", kind: "spouse" },
+    { id: "npc-kemi", kind: "friend" },
     ...FRIEND_NPC_IDS.map((id) => ({ id, kind: "friend" })),
   ];
   const personalIds = new Set(personalCircle.map((p) => p.id));
@@ -3304,12 +3320,15 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
       clamp(seed.base.fear),
       clamp(seed.base.rivalry),
       clamp(seed.base.influence),
-      member.kind === "friend" ? "Grew up together in Lekota." : "Shares your home in Palm Heights.",
+      member.kind === "friend" ? "A close friend." : "Shares your home in Palm Heights.",
       startTime,
       member.kind,
       computeRelationshipStage(clamp(seed.base.trust + Math.round(networkBonus / 3)), clamp(seed.base.affection), clamp(seed.base.loyalty), clamp(seed.base.fear), member.kind),
     );
   }
+
+  // Courtship starts at friend for the three close friends.
+  ensureCourtships(playerId);
 
   // Starting path consequences.
   if (path.id === "employed") {
@@ -5232,6 +5251,7 @@ export function getState(playerId: string) {
     facilities: facilityAudit(),
     housing: housingOverview(playerId),
     family: familyOverview(playerId),
+    romance: romanceOverview(playerId),
     hospital: hospitalOverview(playerId),
     story: {
       year: storyYear(save.now as string),
@@ -6478,6 +6498,7 @@ function processDay(playerId: string, now: string, i: number) {
   advanceFitness(playerId, now);
   advanceHousing(playerId, now);
   advanceFamily(playerId, now);
+  tickRomance(playerId, now);
   advanceAdoption(playerId, now);
   settleMedicalBills(playerId, now);
   // Loan reviews and due reminders land while the player is away too.
@@ -7791,6 +7812,7 @@ export function dialogueContext(
   now: string,
 ): AiContext {
   const viewNpc = npcForPlayer(npc, playerId);
+  const spouseId = spouseNpcId(playerId);
   const recent = many(
     `SELECT sender, body, channel FROM messages WHERE player_id = ? AND npc_id = ? AND channel = ? ORDER BY created_at DESC, rowid DESC LIMIT 8`,
     playerId,
@@ -7828,8 +7850,8 @@ export function dialogueContext(
      WHERE e.person_id = ? AND e.person_kind = 'npc' ORDER BY e.start_date DESC LIMIT 1`,
     npc.id,
   );
-  // Kemi's work record is shared, so her leave must be read for this player only.
-  if (npcKey(npc) === "npc-kemi") {
+  // A spouse's work record is shared, so her leave must be read for this player only.
+  if (npcKey(npc) === spouseId) {
     const leave = kemiMaternity(playerId);
     if (leave.onLeave) {
       npcEmp = {
@@ -7849,7 +7871,7 @@ export function dialogueContext(
       playerId,
       npc.id,
     ) ??
-    (npcKey(npc) === "npc-kemi"
+    (npcKey(npc) === spouseId
       ? undefined
       : one("SELECT 'expecting' AS stage, due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' LIMIT 1", npc.id));
   const statusParts: string[] = [];
@@ -7857,10 +7879,11 @@ export function dialogueContext(
   statusParts.push(`health: ${health}`);
   statusParts.push(`age ${String(npc.age ?? "-")}, ${lifeStage}${npc.gender ? `, ${String(npc.gender)}` : ""}`);
   if (household?.label) statusParts.push(`home: ${String(household.label)}`);
-  if (npcKey(npc) === "npc-kemi") {
+  {
     const children = many(
-      "SELECT name, age FROM npcs WHERE death_date IS NULL AND household_id = ? AND (mother_id = 'npc-kemi' OR father_id = 'player') ORDER BY age DESC",
+      "SELECT name, age FROM npcs WHERE death_date IS NULL AND household_id = ? AND (mother_id = ? OR father_id = 'player') ORDER BY age DESC",
       viewNpc.household_id ?? "",
+      npcKey(npc),
     );
     if (children.length > 0) {
       statusParts.push(`children: ${children.map((c) => `${String(c.name)} (age ${String(c.age)})`).join(", ")}`);
@@ -8277,7 +8300,7 @@ export function dialogueContext(
       state: stateParts.join("; "),
       knowledge: npc.knowledge_scope as string,
       gender: (npc.gender as string) ?? null,
-      // Spouse-only rules are for Kemi alone.
+      // Kemi keeps her own voice flag. Any spouse gets the spouse rules.
       isKemi: npcKey(npc) === "npc-kemi",
     },
     player: {
@@ -8303,6 +8326,7 @@ export function dialogueContext(
     },
     tie: (relationship.kind as string) ?? "colleague",
     tango: tangoStateFor(playerId, npcKey(npc), now),
+    romance: romanceContextFor(playerId, npcKey(npc), now),
     moment: (() => {
       const avail = npcAvailability(viewNpc, now);
       return {
@@ -8432,8 +8456,21 @@ function deliverNpcReply(opts: {
   waitedMinutes?: number;
   answeredCount?: number;
   deliverAt?: string;
+  /** What the player said, so cash flaunting can be checked. */
+  playerText?: string;
 }): { msgId: string; actionMeta: any } {
   const { playerId, npcId, npc, relationship, channel, now, result } = opts;
+  // Cash flaunting does not raise feelings in the three old friends. They are used to it.
+  // Shared moments and sweet talk still move them through the normal delta.
+  if (opts.playerText && isOldFriend(npcId) && isMoneyFlaunt(opts.playerText)) {
+    const d = result.relationshipDelta;
+    result.relationshipDelta = {
+      ...d,
+      trust: Math.min(0, Number(d.trust ?? 0)),
+      respect: Math.min(0, Number(d.respect ?? 0)),
+      affection: Math.min(0, Number(d.affection ?? 0)),
+    };
+  }
   const msgId = randomUUID();
   const pendingAction = result.proposedAction
     ? createProposedAction(playerId, npcId, msgId, channel, result.proposedAction, now)
@@ -8549,6 +8586,7 @@ export async function retryPendingReplies(): Promise<number> {
         waitedMinutes,
         answeredCount: group.length,
         deliverAt: now,
+        playerText: body,
       });
       for (const id of ids) run("DELETE FROM pending_replies WHERE id = ?", id);
       delivered += 1;
@@ -8698,6 +8736,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   );
 
   // The late-night close is part of Kemi's AI prompt, not a fixed script.
+  touchRomance(playerId, npcId, now);
   const context = dialogueContext(playerId, npc, relationship, character, employment, channelKey, now);
 
   // Ask the AI. If it is off or busy the message stays unanswered. A background
@@ -8733,6 +8772,7 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
     now,
     result,
     deliverAt,
+    playerText: body,
   });
 
   // The model calibrates the relationship change from what was said; the server applies bounded values.
@@ -8840,49 +8880,7 @@ function rememberNpc(playerId: string, npcId: string, summary: string, memoryTyp
   );
 }
 
-// Tango is the PG code word for sex. It can happen at most twice in one game
-// day and never on two days in a row. The memory row id is a hash of the
-// player, the NPC and the moment, so the server can find the last time it
-// happened from the same inputs.
-const TANGO_MAX_PER_DAY = 2;
-function tangoHash(text: string): string {
-  let hash = 2166136261;
-  for (const ch of text) {
-    hash ^= ch.charCodeAt(0);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-  return `${hash.toString(16)}-${text.length}`;
-}
-function isTangoAction(kind: unknown, label: unknown): boolean {
-  const text = `${String(kind ?? "")} ${String(label ?? "")}`.replace(/_/g, " ").toLowerCase();
-  return /\btango(?:s|ing)?\b/.test(text) || /\b(?:sex|make love|lovemaking|sleep together)\b/.test(text);
-}
-function tangoStateFor(playerId: string, npcId: string, now: string) {
-  const rows = many(
-    "SELECT happened_at FROM tango_memory WHERE player_id = ? AND npc_id = ? ORDER BY happened_at DESC LIMIT 12",
-    playerId,
-    npcId,
-  );
-  const today = String(now).slice(0, 10);
-  const todayCount = rows.filter((r) => String(r.happened_at).slice(0, 10) === today).length;
-  const last = rows[0] ? String(rows[0].happened_at) : null;
-  const lastDay = last ? last.slice(0, 10) : null;
-  const yesterday = last
-    ? new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10)
-    : null;
-  const allowed = todayCount < TANGO_MAX_PER_DAY && (!lastDay || lastDay !== yesterday);
-  return { allowed, todayCount, lastDay, maxPerDay: TANGO_MAX_PER_DAY };
-}
-function recordTango(playerId: string, npcId: string, at: string): void {
-  run(
-    "INSERT OR IGNORE INTO tango_memory (id, player_id, npc_id, day, happened_at) VALUES (?, ?, ?, ?, ?)",
-    tangoHash(`${playerId}|${npcId}|${at}`),
-    playerId,
-    npcId,
-    String(at).slice(0, 10),
-    at,
-  );
-}
+// Intimacy rules (flirting, affection and Tango) live in romance.ts.
 
 /** True when a busy person can spare one short stretch of time in this hour. */
 function busyAccommodates(playerId: string, npcId: string, now: string): boolean {
@@ -9225,8 +9223,6 @@ function createProposedAction(
     }
     validUntil = running.completes_at ? String(running.completes_at) : null;
   }
-  // Tango (sex) is limited to two per game day and never two days in a row.
-  if (isTangoAction(raw.type, raw.label) && !tangoStateFor(playerId, npcId, now).allowed) return null;
   // A busy person in person can only spare a short stretch of time.
   if (channel === "face_to_face") {
     const npcRow = one("SELECT * FROM npcs WHERE id = ?", npcId);
@@ -9237,6 +9233,8 @@ function createProposedAction(
   }
   const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
   const plan = resolveActionPlan(playerId, raw, now, String(character?.location_id ?? DEFAULT_HOME));
+  // One gate for flirting, affection and Tango. A blocked action gets no button.
+  if (!intimacyCheck(playerId, npcId, plan.type, plan.label, now, plan.locationId).allowed) return null;
   const old = many(
     "SELECT id, agreement_id FROM npc_actions WHERE player_id = ? AND npc_id = ? AND channel = ? AND status = 'proposed'",
     playerId,
@@ -9721,13 +9719,24 @@ export async function executeNpcAction(playerId: string, rawActionId: unknown, r
   if (actor === "both" && availability.asleep) {
     return fail("unavailable", `${npcFirst} is asleep now. Try again when they are awake.`);
   }
-  if (/intimate|romance|kiss|flirt/i.test(`${String(action.kind ?? "")} ${label}`) && heavilyPregnant(playerId, npcId)) {
-    const log = `${npcFirst} refused: ${label} · ${clockText(now)}`;
-    const comment = `"Not now, ${playerFirst}. I am too far along for that."`;
-    run("UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?", now, log, JSON.stringify({ ok: false, reason: "pregnant" }), action.id);
-    if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", "Heavily pregnant", now, agreementId);
-    postNpcMessage(playerId, npcId, comment, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
-    return fail("refused", log, { receipt: log });
+  if (isIntimateAction(action.kind, label) || isTangoAction(action.kind, label)) {
+    const gate = intimacyCheck(
+      playerId,
+      npcId,
+      action.kind,
+      label,
+      now,
+      params.location_id ? String(params.location_id) : String(character.location_id),
+    );
+    if (!gate.allowed) {
+      const reason = gate.reason ?? "Not now.";
+      const log = `${npcFirst} refused: ${label} · ${clockText(now)}`;
+      const comment = `"${reason}"`;
+      run("UPDATE npc_actions SET status = 'declined', executed_at = ?, receipt = ?, result = ? WHERE id = ?", now, log, JSON.stringify({ ok: false, reason: "intimacy", detail: reason }), action.id);
+      if (agreementId) run("UPDATE agreements SET status = 'broken', detail = ?, updated_at = ? WHERE id = ?", reason, now, agreementId);
+      postNpcMessage(playerId, npcId, comment, now, { provider: "scripted", kind: "action_refused", actionId: action.id }, channel, now);
+      return fail("refused", log, { receipt: log });
+    }
   }
   const requiresTrust =
     params.requires_trust === null || params.requires_trust === undefined ? null : Number(params.requires_trust);
@@ -9981,22 +9990,33 @@ function affairClueCutoff(now: string): string {
   return new Date(Date.parse(now) - AFFAIR_CLUE_TTL_HOURS * 3600_000).toISOString();
 }
 
+/** The current partner or spouse who may notice a clue. Dating is hidden until then. */
+function affairWatcher(playerId: string): string | null {
+  const row = one(
+    "SELECT npc_id FROM courtships WHERE player_id = ? AND stage IN ('married','engaged','dating') ORDER BY CASE stage WHEN 'married' THEN 0 WHEN 'engaged' THEN 1 ELSE 2 END, started_at ASC LIMIT 1",
+    playerId,
+  );
+  return row ? String(row.npc_id) : null;
+}
+
 function maybeLeakAffairToKemi(playerId: string, npcId: string, npc: Row, label: string, now: string) {
-  if (npcId === "npc-kemi") return;
+  const watcher = affairWatcher(playerId);
+  if (!watcher || npcId === watcher) return;
   if (String(npc.gender ?? "") !== "female") return;
   const romantic = /\b(intimate|intimacy|romance|romantic|kiss|kisses|kissing|flirt|flirting|cuddle|cuddling|massage|date|dinner date|affair|night together|bed|tango|tangos|tangoing|sex)\b/i.test(label);
   if (!romantic) return;
   if (Math.random() > 0.35) return;
   const recent = one(
-    "SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion' AND created_at >= ? LIMIT 1",
+    "SELECT id FROM memories WHERE player_id = ? AND npc_id = ? AND memory_type = 'suspicion' AND created_at >= ? LIMIT 1",
     playerId,
+    watcher,
     addDays(now, -3),
   );
   if (recent) return;
   const clue = AFFAIR_CLUES[Math.floor(Math.random() * AFFAIR_CLUES.length)];
   rememberNpc(
     playerId,
-    "npc-kemi",
+    watcher,
     `Clue you noticed on ${shortDate(now)}: ${clue.text}. Mention it once in your own words and ask about it.`,
     "suspicion",
     7,
@@ -10004,12 +10024,13 @@ function maybeLeakAffairToKemi(playerId: string, npcId: string, npc: Row, label:
   );
 }
 
-/** Remove the one-time clue once Kemi has raised it in a reply. */
+/** Remove the one-time clue once the partner or spouse has raised it in a reply. */
 function consumeRaisedAffairClue(playerId: string, npcId: string, dialogue: string, now: string): void {
-  if (npcId !== "npc-kemi") return;
+  if (npcId !== affairWatcher(playerId)) return;
   const rows = many(
-    "SELECT id, summary, created_at FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND memory_type = 'suspicion'",
+    "SELECT id, summary, created_at FROM memories WHERE player_id = ? AND npc_id = ? AND memory_type = 'suspicion'",
     playerId,
+    npcId,
   );
   for (const row of rows) {
     const summary = String(row.summary ?? "");
@@ -10020,26 +10041,6 @@ function consumeRaisedAffairClue(playerId: string, npcId: string, dialogue: stri
     const clue = AFFAIR_CLUES.find((c) => summary.includes(c.text));
     if (clue && clue.pattern.test(dialogue)) run("DELETE FROM memories WHERE id = ?", row.id);
   }
-}
-
-/** Check whether an in-progress action must be refused because conditions changed. */
-function heavilyPregnant(playerId: string, npcId: string): boolean {
-  if (npcId === "npc-kemi") {
-    const row = one(
-      "SELECT stage FROM family_pregnancies WHERE player_id = ? AND mother_id = 'npc-kemi' AND stage IN ('third','labour','delivery') ORDER BY number DESC LIMIT 1",
-      playerId,
-    );
-    return Boolean(row);
-  }
-  const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
-  const now = save ? String(save.now) : nowIso();
-  const row = one(
-    "SELECT due_at FROM npc_pregnancies WHERE mother_id = ? AND status = 'expecting' AND due_at <= ? AND due_at >= ? LIMIT 1",
-    npcId,
-    addDays(now, 84),
-    now,
-  );
-  return Boolean(row);
 }
 
 function midActionRefusalReason(playerId: string, action: any, now: string): string | null {
@@ -10057,8 +10058,9 @@ function midActionRefusalReason(playerId: string, action: any, now: string): str
   if (requiresTrust !== null && Number.isFinite(requiresTrust) && Number(relationship.trust) < requiresTrust) {
     return `${npcFirst} no longer trusts you enough for this.`;
   }
-  if (/intimate|romance|kiss|flirt|tango|sex/i.test(`${String(action.kind ?? "")} ${String(action.label ?? "")}`) && heavilyPregnant(playerId, String(action.npc_id))) {
-    return `${npcFirst} is too far along for that right now.`;
+  if (isIntimateAction(action.kind, action.label) || isTangoAction(action.kind, action.label)) {
+    const gate = intimacyCheck(playerId, String(action.npc_id), action.kind, action.label, now, params.location_id ? String(params.location_id) : String(character.location_id));
+    if (!gate.allowed) return gate.reason ?? `${npcFirst} is not ready for that right now.`;
   }
   if (actor === "both" && relationshipAllTimeLow({ trust: Number(relationship.trust), respect: Number(relationship.respect), loyalty: Number(relationship.loyalty) })) {
     return `${npcFirst} wants nothing to do with you now.`;
@@ -10458,7 +10460,7 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
       idempotencyKey: `npc-action-${String(action.id)}-pay`,
       timestamp: clock,
     });
-    if (npcId === "npc-kemi") run("UPDATE kemi_accounts SET balance = balance + ? WHERE player_id = ?", finalPlan.transferAmount, playerId);
+    if (npcId === spouseNpcId(playerId)) run("UPDATE kemi_accounts SET balance = balance + ? WHERE player_id = ?", finalPlan.transferAmount, playerId);
     rememberNpc(
       playerId,
       npcId,
@@ -10538,6 +10540,7 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
   const receipt = `${parts.join("; ")} · ${clockText(clock)}`;
 
   rememberNpc(playerId, npcId, `${channel === "face_to_face" ? "[in person] " : "[phone] "}${shortDate(clock)} Kept agreement.`, "action", 4, clock);
+  touchRomance(playerId, npcId, clock);
   maybeLeakAffairToKemi(playerId, npcId, rawNpc, label, clock);
   // Timed Tango was recorded at its start; a quick Tango is recorded here.
   if (!wasInProgress && isTangoAction(action.kind, label)) recordTango(playerId, npcId, clock);
@@ -10553,8 +10556,10 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
     witnessCount += 1;
   }
 
-  const nextTrust = clamp(Number(relationship.trust) + 1);
-  const nextRespect = clamp(Number(relationship.respect) + 1);
+  // The three old friends are used to his money. A cash gift does not raise their trust.
+  const cashOnly = isOldFriend(npcId) && finalPlan.transferAmount > 0 && finalPlan.purchaseCost === 0;
+  const nextTrust = cashOnly ? Number(relationship.trust) : clamp(Number(relationship.trust) + 1);
+  const nextRespect = cashOnly ? Number(relationship.respect) : clamp(Number(relationship.respect) + 1);
   run(
     "UPDATE relationships SET trust = ?, respect = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
     nextTrust,
@@ -10983,20 +10988,24 @@ export function transferToPerson(playerId: string, identifier: unknown, amountRa
       now,
     );
   }
-  if (npc.id === "npc-kemi") {
+  if (npc.id === spouseNpcId(playerId)) {
     run("UPDATE kemi_accounts SET balance = balance + ? WHERE player_id = ?", rounded, playerId);
   }
+  touchRomance(playerId, npc.id, now);
+  // The three old friends are used to cash. Money does not raise their trust.
   // A payment that covers the agreed amount earns more trust than a partial one.
-  const trustGain = coverage === "partial" ? 1 : coverage === "excess" ? 1 : 2;
-  const nextTrust = clamp(Number(relationship.trust) + trustGain);
-  run(
-    "UPDATE relationships SET trust = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
-    nextTrust,
-    now,
-    computeRelationshipStage(nextTrust, Number(relationship.affection), Number(relationship.loyalty), Number(relationship.fear), relationship.kind as string),
-    playerId,
-    npc.id,
-  );
+  if (!isOldFriend(npc.id)) {
+    const trustGain = coverage === "partial" ? 1 : coverage === "excess" ? 1 : 2;
+    const nextTrust = clamp(Number(relationship.trust) + trustGain);
+    run(
+      "UPDATE relationships SET trust = ?, updated_at = ?, stage = ? WHERE player_id = ? AND npc_id = ?",
+      nextTrust,
+      now,
+      computeRelationshipStage(nextTrust, Number(relationship.affection), Number(relationship.loyalty), Number(relationship.fear), relationship.kind as string),
+      playerId,
+      npc.id,
+    );
+  }
   run(
     "INSERT INTO audit_log (id, player_id, action, detail, created_at) VALUES (?, ?, 'transfer.noticed', ?, ?)",
     randomUUID(),

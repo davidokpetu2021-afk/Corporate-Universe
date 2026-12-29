@@ -465,6 +465,14 @@ export const api = {
       surname,
       delegate,
     }),
+  romanceAsk: (npcId: string) =>
+    request<{ message: string; state: GameState }>("/api/romance/ask", { playerKey: getPlayerKey(), npcId }),
+  romancePropose: (npcId: string) =>
+    request<{ message: string; state: GameState }>("/api/romance/propose", { playerKey: getPlayerKey(), npcId }),
+  romanceAnswer: (npcId: string, accept: boolean) =>
+    request<{ message: string; state: GameState }>("/api/romance/answer", { playerKey: getPlayerKey(), npcId, accept }),
+  romanceWedding: (venueId: string, days: number) =>
+    request<{ message: string; state: GameState }>("/api/romance/wedding", { playerKey: getPlayerKey(), venueId, days }),
   adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
   adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>

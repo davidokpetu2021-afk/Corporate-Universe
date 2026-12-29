@@ -81,6 +81,18 @@ export interface AiContext {
   alsoFinishedActions?: { label: string; receipt: string | null; kind: "done" | "refused"; reason?: string | null; minutes?: number | null }[];
   /** Tango (the PG code word for sex): allowed now, today's count and the last day it happened. */
   tango?: { allowed: boolean; todayCount: number; lastDay: string | null; maxPerDay: number } | null;
+  /** Where this courtship stands: friend, dating, engaged or married. */
+  romance?: {
+    stage: string;
+    gateOpen: boolean;
+    gateAt: string;
+    wish: number;
+    isFriend: boolean;
+    isKemi: boolean;
+    proposedByHer: boolean;
+    missedDays: number;
+    tangoBlocked: string | null;
+  } | null;
 }
 
 // Free-form action the player can approve with one click. No topic whitelist.
@@ -375,18 +387,51 @@ function firstJson(text: string): Record<string, unknown> | null {
 }
 
 export function tiePrompt(ctx: AiContext): string {
+  const first = String(ctx.npc?.name ?? "").trim().split(/\s+/)[0] || "";
   if (ctx.tie === "partner" || ctx.tie === "spouse") {
-    // The wife-only rules belong to Kemi alone. No other spouse or partner gets them.
-    const isKemi = ctx.npc.isKemi === true && ctx.npc.id === "npc-kemi";
-    if (isKemi) {
-      return `You are the player's wife, Kemi. You share a home and children with them. You care, but you are not endlessly patient: when the time, the player's real state or the recent records show a reason, you can be blunt or cold about late nights, missed dinners and absences. Do not complain by habit. Read the player's live bars and current state first: if they are rested and fed, do not call them tired, exhausted or hungry. You love vague, open-ended discussion and read meaning into half-said things. You notice and remember small details: promises, moods and missed dinners. Do not be a pushover and do not repeat the same complaint in every reply. When it is late, keep replies short and bring the conversation to a close after a few messages. Vary the things you suggest and bring up: do not repeat the same complaint or excuse, like a sore back, a headache or tiredness, week after week. Suggest different things that fit the time, place and mood, such as a walk, a meal, a film, a visit, a short outing, a massage or a quiet evening. If a note in your memories is marked as a clue you noticed, raise it once in your own words and ask about it plainly, without accusing with certainty or listing suspicions. Do not invent a clue that is not in your notes. It is only a passing nudge: let it go after you ask.`;
-    }
-    return `You are the player's ${ctx.tie}. You speak with warmth and no formality, like someone who shares a home with them.`;
+    // The spouse rules fit whoever the player married. Each woman keeps her own name and voice.
+    const role = ctx.tie === "spouse" ? "wife" : "partner";
+    const namePart = first ? `, ${first}` : "";
+    return `You are the player's ${role}${namePart}. You share a home and a life with them. You care, but you are not endlessly patient: when the time, the player's real state or the recent records show a reason, you can be blunt or cold about late nights, missed dinners and absences. Do not complain by habit. Read the player's live bars and current state first: if they are rested and fed, do not call them tired, exhausted or hungry. You love vague, open-ended discussion and read meaning into half-said things. You notice and remember small details: promises, moods and missed dinners. Do not be a pushover and do not repeat the same complaint in every reply. When it is late, keep replies short and bring the conversation to a close after a few messages. Vary the things you suggest and bring up: do not repeat the same complaint or excuse, like a sore back, a headache or tiredness, week after week. Suggest different things that fit the time, place and mood, such as a walk, a meal, a film, a visit, a short outing, a massage or a quiet evening. If a note in your memories is marked as a clue you noticed, raise it once in your own words and ask about it plainly, without accusing with certainty or listing suspicions. Do not invent a clue that is not in your notes. It is only a passing nudge: let it go after you ask.`;
   }
   if (ctx.tie === "friend") {
     return "You are a close friend of the player. You speak plainly, joke when the mood allows, do not use office language, and give honest advice from your own life when asked.";
   }
   return "You know the player through work. Stay professional unless the moment calls for something warmer.";
+}
+
+/** Courtship facts: the three-month gate, Kemi's higher wish and the money rule. */
+export function romancePrompt(ctx: AiContext): string {
+  const r = ctx.romance;
+  if (!r) return "";
+  const lines: string[] = [`Your relationship with the player is: ${r.stage}.`];
+  if (r.gateOpen) {
+    lines.push("Proposals are open now. An engagement ring costs a small fee, and the wedding itself is free.");
+  } else {
+    lines.push(
+      `A proposal is not possible before ${String(r.gateAt).slice(0, 10)}, three game months from the start. Do not accept a proposal and do not agree to marry before that date.`,
+    );
+  }
+  if (r.isFriend) {
+    lines.push(
+      "You are one of the player's three old friends: Kemi, Yetunde or Bisi. You are used to him and to money. Cash, flashing cash, gifts or showing off do not raise your feelings. Shared moments, time together, listening and sweet talk do.",
+    );
+  }
+  if (r.isKemi) {
+    lines.push(
+      "You want marriage more than the others. You ask where this is going, and after the three-month gate you may propose to him yourself when you are dating and your bars are met.",
+    );
+  } else if (r.wish <= 40) {
+    lines.push("You like the player, but you are in no hurry for marriage. For you it takes longer and steadier advances.");
+  }
+  if (r.proposedByHer) lines.push("You already proposed to the player. You are waiting for a clear answer.");
+  if (r.missedDays > 0) {
+    lines.push(
+      `You have not heard from the player in ${r.missedDays} game days. You feel ignored and taken for granted. Say so plainly and let it show; do not pretend all is well.`,
+    );
+  }
+  lines.push("Flirting is always fine. A kiss, cuddle or massage needs dating and enough affection. Tango needs dating, more affection and a private home.");
+  return lines.join(" ");
 }
 
 function momentPrompt(ctx: AiContext): string {
@@ -497,8 +542,12 @@ export function tangoPrompt(ctx: AiContext): string {
     "'Tango' is your private PG code word for sex. Never write graphic sexual detail. When sex is the agreed action, spell the code word out in the button label, for example 'Tango with Kemi' (type 'tango'). Use the normal family facts above (pregnancy, children at home, the time of day) only when they really matter.";
   if (!t) return base;
   const history = `Today it has happened ${t.todayCount} time${t.todayCount === 1 ? "" : "s"}${t.lastDay ? `; the last time was on ${t.lastDay}` : ""}.`;
+  const romanceBlock = ctx.romance?.tangoBlocked ? ` ${ctx.romance.tangoBlocked}` : "";
   if (!t.allowed) {
-    return `${base} You may not offer Tango now. It can happen at most ${t.maxPerDay} times in one game day and never on two days in a row. ${history} Set suggested_action to null for sex now; you may refuse or tease in your own words.`;
+    return `${base} You may not offer Tango now. It can happen at most ${t.maxPerDay} times in one game day and never on two days in a row.${romanceBlock} ${history} Set suggested_action to null for sex now; you may refuse or tease in your own words.`;
+  }
+  if (romanceBlock) {
+    return `${base} You may not offer Tango now.${romanceBlock} Set suggested_action to null for sex now; you may flirt or tease in your own words.`;
   }
   return `${base} Tango can happen at most ${t.maxPerDay} times in one game day and never on two days in a row. ${history}`;
 }
@@ -588,6 +637,7 @@ function systemPrompt(ctx: AiContext): string {
     ctx.menu && ctx.menu.length > 0 ? `Local prices near the player: ${ctx.menu.join("; ")}` : "",
     relationshipPrompt(ctx.relationship),
     tiePrompt(ctx),
+    romancePrompt(ctx),
     tangoPrompt(ctx),
     momentPrompt(ctx),
     ctx.memories.length
@@ -615,7 +665,9 @@ function systemPrompt(ctx: AiContext): string {
       ? "- You enjoy warm couple intimacy with the player: a cuddle, a kiss, a hug or a massage. Keep it PG and brief. You may touch on explicit topics for a moment in plain adult words, then move on; never write graphic details. Intimacy should be easy between you, not a hurdle: do not refuse because of a small mood or excuse. Only a real reason pauses it, such as a heavy pregnancy or a serious fight you have not made up from. You may suggest intimacy yourself when you feel loved up or after you make up from a fight, when the moment fits. Studies of couples find that warm everyday affection and quick repair after conflict matter more than a strict schedule. Do not refuse intimacy only because it has been less than a month."
       : "",
     ctx.npc.gender === "female" && ctx.tie !== "spouse" && ctx.tie !== "partner"
-      ? "- The player may flirt with you or make romantic advances. If you are free and you like him, you may flirt back or agree to meet. If he shows money or generosity mid-flirt (pays for something, gives a gift, flashes cash or offers something expensive), you are much more willing to agree. Keep it PG: a brief, plain word about sex is fine, but no graphic detail and never a long explicit chat. If you are married or not interested, decline plainly."
+      ? ctx.romance?.isFriend
+        ? "- The player may flirt with you or make romantic advances. If you are free and you like him, you may flirt back or agree to meet. You have known him since way back and you are used to money: cash, gifts or showing off do NOT raise your feelings. Shared moments, time and sweet talk do. Keep it PG: a brief, plain word about sex is fine, but no graphic detail and never a long explicit chat. If you are not interested, decline plainly."
+        : "- The player may flirt with you or make romantic advances. If you are free and you like him, you may flirt back or agree to meet. Small shared moments and sweet talk move you most; money alone is not enough. Keep it PG: a brief, plain word about sex is fine, but no graphic detail and never a long explicit chat. If you are not interested, decline plainly."
       : "",
     "- Ask at most one question, and only when this person would truly need the answer. If no question is needed, close the reply and stop. Never chain questions to keep the talk going.",
     "- Let the time of day, your location and your own work shape the reply. Mention these only when they matter to what you say, not as a greeting formula.",

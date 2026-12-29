@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
+import { spouseNpcId } from "./romance.ts";
 
 type Row = Record<string, unknown>;
 
@@ -262,10 +263,12 @@ export function advanceAdoption(playerId: string, now: string): void {
     const household = one("SELECT household_id FROM characters WHERE player_id = ?", playerId)?.household_id;
     if (!childId || !household) return;
     const home = one("SELECT location_id FROM households WHERE id = ?", household);
+    const spouseId = spouseNpcId(playerId);
     run(
-      "UPDATE npcs SET household_id = ?, location_id = ?, role = 'Adopted child', mother_id = 'npc-kemi', father_id = 'player' WHERE id = ?",
+      "UPDATE npcs SET household_id = ?, location_id = ?, role = 'Adopted child', mother_id = ?, father_id = 'player' WHERE id = ?",
       household,
       String(home?.location_id ?? "ogene-villa"),
+      spouseId,
       childId,
     );
     run(

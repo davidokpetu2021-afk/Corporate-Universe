@@ -1,5 +1,6 @@
-// Family life for CUNIVERSE: the fixed marriage, Kemi's two pregnancies,
-// childbirth at a hospital, child costs and hospital care.
+// Family life for CUNIVERSE: the marriage to the current spouse, up to two
+// pregnancies, childbirth at a hospital, child costs and hospital care.
+// The spouse is whoever the player married, not always Kemi.
 //
 // Pregnancy follows one state machine, in order:
 // not-pregnant -> suspected -> confirmed -> first -> second -> third -> labour
@@ -9,6 +10,7 @@ import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
 import { SCHOOLS } from "./world.ts";
+import { spouseNpcId, spouseOf } from "./romance.ts";
 
 type Row = Record<string, unknown>;
 
@@ -38,16 +40,29 @@ function money(amount: number): string {
   return `₦${Math.round(amount).toLocaleString("en-NG")}`;
 }
 
-const KEMI = "npc-kemi";
 const PLAYER_FATHER = "player";
+
+/** The spouse for this save, or null while the player is single. */
+function spouseIdFor(playerId: string): string | null {
+  return spouseNpcId(playerId);
+}
+/** First name of one NPC, for messages. */
+function firstOf(npcId: string | null | undefined, fallback = "She"): string {
+  if (!npcId) return fallback;
+  const row = one("SELECT name FROM npcs WHERE id = ?", npcId);
+  return String(row?.name ?? fallback).trim().split(/\s+/)[0] || fallback;
+}
 
 /** The player's saved game time. */
 function nowOf(playerId: string): string {
   return gameHooks().getNow(playerId);
 }
 
-/** Make Kemi the wife, open her own account and plan the first pregnancy. */
+/** Make the married woman the spouse, open her own account and plan the first pregnancy. */
 export function ensureMarriage(playerId: string): void {
+  const spouseId = spouseIdFor(playerId);
+  // Single players have no family to force. Old saves keep their Kemi marriage.
+  if (!spouseId) return;
   const character = one(
     "SELECT c.first_name, c.surname, c.marital_status, c.married_at FROM characters c WHERE c.player_id = ?",
     playerId,
@@ -62,14 +77,13 @@ export function ensureMarriage(playerId: string): void {
   const ready =
     String(character.marital_status) === "Married" &&
     Boolean(one("SELECT player_id FROM kemi_accounts WHERE player_id = ?", playerId)) &&
-    Boolean(one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ? AND kind = 'spouse'", playerId, KEMI)) &&
+    Boolean(one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ? AND kind = 'spouse'", playerId, spouseId)) &&
     planSane;
-  if (ready) return;
+  if (ready && first) return;
   const save = one("SELECT now FROM saves WHERE player_id = ?", playerId);
   const now = String(save?.now ?? new Date().toISOString());
   run("UPDATE characters SET marital_status = 'Married' WHERE player_id = ?", playerId);
-  run("UPDATE npcs SET spouse_id = ? WHERE id = ?", PLAYER_FATHER, KEMI);
-  const existing = one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, KEMI);
+  const existing = one("SELECT id FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, spouseId);
   if (existing) {
     run(
       "UPDATE relationships SET kind = 'spouse', stage = 'close', trust = MAX(trust, 75), affection = MAX(affection, 70), phone_shared = 1 WHERE id = ?",
@@ -78,10 +92,10 @@ export function ensureMarriage(playerId: string): void {
   } else {
     run(
       `INSERT INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared)
-       VALUES (?, ?, ?, 80, 60, 70, 75, 0, 0, 40, 'Your wife.', ?, 'spouse', 'close', 1)`,
+       VALUES (?, ?, ?, 80, 60, 70, 75, 0, 0, 40, 'Your spouse.', ?, 'spouse', 'close', 1)`,
       randomUUID(),
       playerId,
-      KEMI,
+      spouseId,
       now,
     );
   }
@@ -108,7 +122,7 @@ export function ensureMarriage(playerId: string): void {
     }
   }
   if (!pregnancy) {
-    // The game starts in January 2026. The marriage starts then.
+    // An old save without a recorded wedding date married at the game start.
     const marriedAt = character.married_at ? String(character.married_at) : new Date(Date.UTC(2026, 0, 5)).toISOString();
     run("UPDATE characters SET married_at = ? WHERE player_id = ? AND married_at IS NULL", marriedAt, playerId);
     // First conception is planned 9 to 18 months after the marriage starts.
@@ -121,7 +135,7 @@ export function ensureMarriage(playerId: string): void {
        VALUES (?, ?, ?, ?, ?, 'not-pregnant', ?, 1, ?)`,
       randomUUID(),
       playerId,
-      KEMI,
+      spouseId,
       PLAYER_FATHER,
       household,
       planAt,
@@ -140,13 +154,15 @@ function currentPregnancy(playerId: string): Row | undefined {
 
 const LEAVE_STAGES = "('confirmed','first','second','third','labour','delivery','postpartum')";
 
-/** Maternity leave details for one player's Kemi. */
+/** Maternity leave details for one player's spouse. */
 export function kemiMaternity(playerId: string): { onLeave: boolean; until: string | null } {
+  const spouseId = spouseIdFor(playerId);
+  if (!spouseId) return { onLeave: false, until: null };
   const pregnancy = one(
     `SELECT stage, due_at, delivered_at FROM family_pregnancies
      WHERE player_id = ? AND mother_id = ? AND stage IN ${LEAVE_STAGES} ORDER BY number DESC LIMIT 1`,
     playerId,
-    KEMI,
+    spouseId,
   );
   if (!pregnancy) return { onLeave: false, until: null };
   const until = pregnancy.delivered_at
@@ -162,13 +178,15 @@ export function kemiOnLeave(playerId: string): boolean {
   return kemiMaternity(playerId).onLeave;
 }
 
-/** Kemi's day while she is expecting. Null means her normal routine applies. */
+/** The spouse's day while she is expecting. Null means her normal routine applies. */
 export function kemiRoutine(now: string, homeLocation?: string, playerId?: string): { location: string; activity: string } | null {
   if (!playerId) return null;
+  const spouseId = spouseIdFor(playerId);
+  if (!spouseId) return null;
   const pregnancy = one(
     `SELECT * FROM family_pregnancies WHERE player_id = ? AND mother_id = ? AND stage IN ${LEAVE_STAGES} ORDER BY number DESC LIMIT 1`,
     playerId,
-    KEMI,
+    spouseId,
   );
   if (!pregnancy) return null;
   if (pregnancy.stage === "labour" || pregnancy.stage === "delivery") {
@@ -181,7 +199,7 @@ export function kemiRoutine(now: string, homeLocation?: string, playerId?: strin
     `SELECT hospital_id FROM hospital_visits WHERE player_id = ? AND patient_id = ? AND type IN ('antenatal','scan')
        AND status != 'cancelled' AND scheduled_at <= ? AND scheduled_at > ? ORDER BY scheduled_at DESC LIMIT 1`,
     playerId,
-    KEMI,
+    spouseId,
     now,
     visitFrom,
   );
@@ -208,7 +226,9 @@ const MATERNITY_REPORTS = [
 function scheduleAntenatal(playerId: string, pregnancy: Row): void {
   const conceivedAt = String(pregnancy.conceived_at);
   const hospital = SIM.maternityHospitals[hashText(String(pregnancy.id)) % SIM.maternityHospitals.length];
-  const name = String(one("SELECT name FROM npcs WHERE id = ?", KEMI)?.name ?? "Kemi");
+  const motherId = String(pregnancy.mother_id);
+  const name = String(one("SELECT name FROM npcs WHERE id = ?", motherId)?.name ?? "Your spouse");
+  const motherFirst = firstOf(motherId, "Your spouse");
   const meetings: { week: number; type: "antenatal" | "scan"; department: string; fee: number }[] = [
     { week: 12, type: "scan", department: "Ultrasound", fee: SIM.medicalFees.scan },
     { week: 16, type: "antenatal", department: "Antenatal clinic", fee: SIM.medicalFees.antenatal },
@@ -225,10 +245,10 @@ function scheduleAntenatal(playerId: string, pregnancy: Row): void {
     run(
       `INSERT INTO hospital_visits (id, player_id, patient_id, patient_name, relationship, hospital_id, department, type,
          status, scheduled_at, clinician, pregnancy_id, created_at)
-       VALUES (?, ?, ?, ?, 'Wife', ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, 'Spouse', ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
       randomUUID(),
       playerId,
-      KEMI,
+      motherId,
       name,
       hospital,
       meeting.department,
@@ -239,7 +259,7 @@ function scheduleAntenatal(playerId: string, pregnancy: Row): void {
       conceivedAt,
     );
     // The appointment belongs in her calendar as well as the hospital record.
-    const title = `${meeting.type === "scan" ? "Scan" : "Antenatal"} - Kemi`;
+    const title = `${meeting.type === "scan" ? "Scan" : "Antenatal"} - ${motherFirst}`;
     const inCalendar = one(
       "SELECT id FROM calendar_events WHERE player_id = ? AND title = ? AND start_time = ?",
       playerId,
@@ -253,7 +273,7 @@ function scheduleAntenatal(playerId: string, pregnancy: Row): void {
         randomUUID(),
         playerId,
         title,
-        `Kemi's ${meeting.type === "scan" ? "ultrasound scan" : "antenatal check"} at ${hospital.replace(/-/g, " ")}. ${name} must attend in person.`,
+        `${motherFirst}'s ${meeting.type === "scan" ? "ultrasound scan" : "antenatal check"} at ${hospital.replace(/-/g, " ")}. ${name} must attend in person.`,
         at,
         at,
         hospital,
@@ -300,7 +320,9 @@ function raiseBill(playerId: string, visit: Row, amount: number, title: string, 
 
 /** A child is born at the hospital, with a unique identity. */
 function deliverChild(playerId: string, pregnancy: Row, now: string): void {
-  const mother = one("SELECT name, household_id FROM npcs WHERE id = ?", KEMI);
+  const motherId = String(pregnancy.mother_id);
+  const motherFirst = firstOf(motherId, "Your spouse");
+  const mother = one("SELECT name, household_id FROM npcs WHERE id = ?", motherId);
   const character = one("SELECT surname, household_id FROM characters WHERE player_id = ?", playerId);
   const surname = String(character?.surname ?? "Adeyemi");
   const household = String(character?.household_id ?? mother?.household_id ?? pregnancy.household_id ?? "");
@@ -316,20 +338,20 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
        VALUES (?, ?, 'Baby', NULL, 0, 'New to the world.', ?, ?, ?, 'new-market-gardens', 'healthy', 1, ?, ?, 'infant', ?, ?, ?, 100)`,
       id,
       `Baby ${surname}`,
-      `${now.slice(0, 4)} baby of Kemi and ${character?.surname ?? "the family"}.`,
+      `${now.slice(0, 4)} baby of ${motherFirst} and ${character?.surname ?? "the family"}.`,
       String(home?.location_id ?? "ogene-villa"),
       "Nothing yet. A baby.",
       now,
       gender,
       household,
-      KEMI,
+      motherId,
       PLAYER_FATHER,
     );
     run(
       `INSERT INTO npc_life_events (id, npc_id, type, detail, created_at) VALUES (?, ?, 'life.born', ?, ?)`,
       randomUUID(),
       id,
-      `Born at ${String(pregnancy.hospital_id ?? "the hospital").replace(/-/g, " ")} to Kemi.`,
+      `Born at ${String(pregnancy.hospital_id ?? "the hospital").replace(/-/g, " ")} to ${motherFirst}.`,
       now,
     );
     // The child is a family contact with a fresh record.
@@ -381,7 +403,7 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
     playerId,
     "hospital",
     babies === 2 ? "Twins at the hospital" : "A baby at the hospital",
-    `Kemi delivered safely at the hospital. Open the Hospital app to read the report, pay the bill and name the ${babies === 2 ? "babies" : "baby"}.`,
+    `${motherFirst} delivered safely at the hospital. Open the Hospital app to read the report, pay the bill and name the ${babies === 2 ? "babies" : "baby"}.`,
     null,
     {
       sender: "Hospital",
@@ -399,6 +421,8 @@ export function advanceFamily(playerId: string, now: string): void {
   if (!pregnancy) return;
   const hook = gameHooks();
   const stage = String(pregnancy.stage);
+  const motherId = String(pregnancy.mother_id);
+  const motherFirst = firstOf(motherId, "Your spouse");
 
   if (stage === "not-pregnant" && pregnancy.plan_at && now >= String(pregnancy.plan_at)) {
     const conceived = String(pregnancy.plan_at);
@@ -417,11 +441,11 @@ export function advanceFamily(playerId: string, now: string): void {
     run(
       `INSERT INTO npc_life_events (id, npc_id, type, detail, created_at) VALUES (?, ?, 'life.pregnancy', ?, ?)`,
       randomUUID(),
-      KEMI,
-      "Kemi may be pregnant.",
+      motherId,
+      `${motherFirst} may be pregnant.`,
       conceived,
     );
-    hook.notify(playerId, "hospital", "Kemi may be pregnant", "Kemi missed her period. A test at the clinic will confirm it.", null, {
+    hook.notify(playerId, "hospital", `${motherFirst} may be pregnant`, `${motherFirst} missed her period. A test at the clinic will confirm it.`, null, {
       sender: "Family clinic",
       action: "/phone/hospital",
     });
@@ -459,7 +483,7 @@ export function advanceFamily(playerId: string, now: string): void {
   if (stage === "suspected" && weeks >= 1) {
     run("UPDATE family_pregnancies SET stage = 'confirmed' WHERE id = ?", pregnancy.id);
     // Her shared work record stays active. Leave is read per player from this pregnancy.
-    hook.notify(playerId, "hospital", "Pregnancy confirmed", "The clinic confirmed Kemi's pregnancy. She has started maternity leave.", null, {
+    hook.notify(playerId, "hospital", "Pregnancy confirmed", `The clinic confirmed ${motherFirst}'s pregnancy. She has started maternity leave.`, null, {
       sender: "Antenatal clinic",
       action: "/phone/hospital",
       priority: "high",
@@ -474,16 +498,16 @@ export function advanceFamily(playerId: string, now: string): void {
   // Labour: she is admitted at the hospital at the due date.
   if (pregnancy.due_at && now >= String(pregnancy.due_at) && ["confirmed", "first", "second", "third"].includes(stage)) {
     const hospital = SIM.maternityHospitals[hashText(String(pregnancy.id)) % SIM.maternityHospitals.length];
-    const name = String(one("SELECT name FROM npcs WHERE id = ?", KEMI)?.name ?? "Kemi");
+    const name = String(one("SELECT name FROM npcs WHERE id = ?", motherId)?.name ?? "Your spouse");
     const exists = one("SELECT id FROM hospital_visits WHERE player_id = ? AND pregnancy_id = ? AND type = 'delivery'", playerId, pregnancy.id);
     if (!exists) {
       run(
         `INSERT INTO hospital_visits (id, player_id, patient_id, patient_name, relationship, hospital_id, department, type,
            status, scheduled_at, admitted_at, clinician, pregnancy_id, created_at)
-         VALUES (?, ?, ?, ?, 'Wife', ?, 'Maternity', 'delivery', 'admitted', ?, ?, 'Midwife in charge', ?, ?)`,
+         VALUES (?, ?, ?, ?, 'Spouse', ?, 'Maternity', 'delivery', 'admitted', ?, ?, 'Midwife in charge', ?, ?)`,
         randomUUID(),
         playerId,
-        KEMI,
+        motherId,
         name,
         hospital,
         now,
@@ -494,8 +518,8 @@ export function advanceFamily(playerId: string, now: string): void {
       hook.notify(
         playerId,
         "hospital",
-        "Kemi has arrived at the hospital",
-        `Kemi is at ${hospital.replace(/-/g, " ")} in labour. Open the Hospital app to see her ward and travel there to be with her.`,
+        `${motherFirst} has arrived at the hospital`,
+        `${motherFirst} is at ${hospital.replace(/-/g, " ")} in labour. Open the Hospital app to see her ward and travel there to be with her.`,
         null,
         { sender: "Hospital", action: "/phone/hospital", priority: "high" },
       );
@@ -519,7 +543,7 @@ export function advanceFamily(playerId: string, now: string): void {
     const weeksAfter = (Date.parse(now) - Date.parse(String(pregnancy.delivered_at))) / (7 * 86400000);
     if (weeksAfter >= SIM.postpartumWeeks) {
       run("UPDATE family_pregnancies SET stage = 'complete' WHERE id = ?", pregnancy.id);
-      hook.notify(playerId, "mail", "Kemi is back at work", "Postpartum recovery is over. Kemi is back at her workplace.", null, {
+      hook.notify(playerId, "mail", `${motherFirst} is back at work`, `Postpartum recovery is over. ${motherFirst} is back at her workplace.`, null, {
         sender: "Human resources",
         action: "/life?focus=family",
       });
@@ -533,7 +557,7 @@ export function advanceFamily(playerId: string, now: string): void {
            VALUES (?, ?, ?, ?, ?, 'not-pregnant', ?, ?, ?)`,
           randomUUID(),
           playerId,
-          KEMI,
+          motherId,
           PLAYER_FATHER,
           household,
           addMonths(delivered, gap),
@@ -789,8 +813,18 @@ export function familyOverview(playerId: string) {
         household,
       )
     : [];
-  const kemi = one("SELECT name, role FROM npcs WHERE id = ?", KEMI);
+  const spouse = spouseOf(playerId);
   const account = one("SELECT balance, monthly_income FROM kemi_accounts WHERE player_id = ?", playerId);
+  const spouseInfo = spouse
+    ? {
+        id: String(spouse.npc_id),
+        name: String(spouse.name),
+        role: String(spouse.role ?? ""),
+        onLeave: kemiOnLeave(playerId),
+        balance: Number(account?.balance ?? 0),
+        monthlyIncome: Number(account?.monthly_income ?? 0),
+      }
+    : null;
   const expecting = pregnancy && ["suspected", "confirmed", "first", "second", "third"].includes(String(pregnancy.stage));
   const weeks =
     expecting && pregnancy?.conceived_at
@@ -810,14 +844,11 @@ export function familyOverview(playerId: string) {
   }));
   return {
     now,
-    married: true,
-    kemi: {
-      name: String(kemi?.name ?? "Kemi"),
-      role: String(kemi?.role ?? ""),
-      onLeave: kemiOnLeave(playerId),
-      balance: Number(account?.balance ?? 0),
-      monthlyIncome: Number(account?.monthly_income ?? 0),
-    },
+    married: Boolean(spouseInfo),
+    single: !spouseInfo,
+    spouse: spouseInfo,
+    // Kept for older screens. It now carries the current spouse, not always Kemi.
+    kemi: spouseInfo ?? { name: "", role: "", onLeave: false, balance: 0, monthlyIncome: 0 },
     pregnancy: pregnancy
       ? {
           id: pregnancy.id,
@@ -884,7 +915,7 @@ export function hospitalOverview(playerId: string) {
   };
 }
 
-/** Give the baby a name, or let Kemi choose. */
+/** Give the baby a name, or let the spouse choose. */
 export function nameChild(
   playerId: string,
   pregnancyId: unknown,
@@ -919,7 +950,7 @@ export function nameChild(
     "INSERT INTO npc_life_events (id, npc_id, type, detail, created_at) VALUES (?, ?, 'life.named', ?, ?)",
     randomUUID(),
     child.id,
-    `Named ${full}${delegate ? " by Kemi" : ""}.`,
+    `Named ${full}${delegate ? ` by ${firstOf(String(pregnancy.mother_id), "the mother")}` : ""}.`,
     now,
   );
   const hook = gameHooks();
@@ -940,13 +971,20 @@ export function completeBirthRegistration(playerId: string, visitId: unknown): {
   if (visit.status === "registered") throw new RuleError("This birth is already registered.");
   const now = nowOf(playerId);
   run("UPDATE hospital_visits SET status = 'registered', instructions = COALESCE(instructions,'') || ' Birth registered at the hospital.' WHERE id = ?", visit.id);
+  const spouseId = spouseIdFor(playerId);
   const childName = String(
-    one(
-      `SELECT n.name FROM npcs n JOIN characters c ON c.household_id = n.household_id
-       WHERE c.player_id = ? AND n.mother_id = ? AND n.death_date IS NULL ORDER BY n.birth_date DESC LIMIT 1`,
-      playerId,
-      KEMI,
-    )?.name ?? "the baby",
+    (spouseId
+      ? one(
+          `SELECT n.name FROM npcs n JOIN characters c ON c.household_id = n.household_id
+           WHERE c.player_id = ? AND n.mother_id = ? AND n.death_date IS NULL ORDER BY n.birth_date DESC LIMIT 1`,
+          playerId,
+          spouseId,
+        )
+      : one(
+          `SELECT n.name FROM npcs n JOIN characters c ON c.household_id = n.household_id
+           WHERE c.player_id = ? AND n.father_id = 'player' AND n.death_date IS NULL ORDER BY n.birth_date DESC LIMIT 1`,
+          playerId,
+        ))?.name ?? "the baby",
   );
   gameHooks().notify(playerId, "hospital", "Birth registered", `${childName} is registered at ${String(visit.hospital_id).replace(/-/g, " ")}.`, null, {
     sender: "Hospital records",

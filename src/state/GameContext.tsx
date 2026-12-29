@@ -125,6 +125,10 @@ interface GameContextValue {
   registerBirth: (visitId: string) => Promise<string | null>;
   startAdoption: () => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
+  askOut: (npcId: string) => Promise<string | null>;
+  proposeMarriage: (npcId: string) => Promise<string | null>;
+  answerProposal: (npcId: string, accept: boolean) => Promise<string | null>;
+  planWedding: (venueId: string, days: number) => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
   rotateRecoveryCode: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
@@ -1134,6 +1138,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
   const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
+  const askOut = useCallback((npcId: string) => act("romance", () => api.romanceAsk(npcId)), [act]);
+  const proposeMarriage = useCallback((npcId: string) => act("romance", () => api.romancePropose(npcId)), [act]);
+  const answerProposal = useCallback(
+    (npcId: string, accept: boolean) => act("romance", () => api.romanceAnswer(npcId, accept)),
+    [act],
+  );
+  const planWedding = useCallback(
+    (venueId: string, days: number) => act("romance", () => api.romanceWedding(venueId, days)),
+    [act],
+  );
   const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
   const buyInsurance = useCallback(() => act("insurance", () => api.buyInsurance()), [act]);
 
@@ -1269,6 +1283,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      askOut,
+      proposeMarriage,
+      answerProposal,
+      planWedding,
       restoreSave,
       rotateRecoveryCode,
       startNewGame,
@@ -1353,6 +1371,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      askOut,
+      proposeMarriage,
+      answerProposal,
+      planWedding,
       restoreSave,
       rotateRecoveryCode,
       startNewGame,

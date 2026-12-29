@@ -2,8 +2,9 @@
 //
 // Every flat in the four residential buildings has its own price. The price
 // depends on the flat size, the neighbourhood band and the building. The player
-// can move the whole family, and Kemi always moves too.
+// can move the whole family, and the spouse moves too.
 import { randomUUID } from "node:crypto";
+import { spouseNpcId } from "./romance.ts";
 import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
@@ -178,19 +179,21 @@ export function housingOverview(playerId: string) {
   const householdId = character?.household_id ? String(character.household_id) : null;
   const home = householdId ? one("SELECT * FROM households WHERE id = ?", householdId) : undefined;
   const tenancy = activeTenancy(playerId);
-  // Kemi is shown in every player's household, plus the children and family
-  // who physically live in this flat.
-  const kemiMember = householdId
-    ? one("SELECT id, name, age, gender, life_stage, role FROM npcs WHERE id = 'npc-kemi'")
+  // The spouse is shown in the player's household, plus the children and
+  // family who physically live in this flat.
+  const spouseId = spouseNpcId(playerId);
+  const spouseMember = householdId && spouseId
+    ? one("SELECT id, name, age, gender, life_stage, role FROM npcs WHERE id = ?", spouseId)
     : undefined;
   const otherMembers = householdId
     ? many(
         `SELECT id, name, age, gender, life_stage, role FROM npcs
-         WHERE household_id = ? AND death_date IS NULL AND id != 'npc-kemi' ORDER BY age DESC`,
+         WHERE household_id = ? AND death_date IS NULL AND id != ? ORDER BY age DESC`,
         householdId,
+        spouseId ?? "",
       )
     : [];
-  const members = [...(kemiMember ? [kemiMember] : []), ...otherMembers].sort(
+  const members = [...(spouseMember ? [spouseMember] : []), ...otherMembers].sort(
     (a, b) => Number(b.age ?? 0) - Number(a.age ?? 0),
   );
   // A flat with a resident is never on the market.
@@ -269,7 +272,10 @@ export function housingOverview(playerId: string) {
             : null,
         }
       : null,
-    members: members.map((m) => ({ ...m, relation: String(m.id) === "npc-kemi" ? "Wife" : "Household" })),
+    members: members.map((m) => ({
+      ...m,
+      relation: spouseId && String(m.id) === spouseId ? (String(m.gender) === "male" ? "Husband" : "Wife") : "Household",
+    })),
     monthlyCharges,
     listings,
     chargesNote: "Prices are game values. They are not official market quotations.",
@@ -381,15 +387,18 @@ function refreshListing(householdId: string): void {
 function moveHousehold(playerId: string, householdId: string, mode: string, rent: number, now: string): void {
   const character = one("SELECT household_id FROM characters WHERE player_id = ?", playerId);
   const oldHome = character?.household_id ? String(character.household_id) : null;
+  const spouseId = spouseNpcId(playerId);
+  // Only the player's own children move. A spouse row is shared by every save,
+  // so her home is resolved per player and is never written here.
   const members = oldHome
     ? many(
         `SELECT id FROM npcs WHERE household_id = ? AND death_date IS NULL
-         AND (id = 'npc-kemi' OR mother_id = 'npc-kemi' OR father_id = 'player')`,
+         AND (mother_id = ? OR father_id = 'player')`,
         oldHome,
+        spouseId ?? "",
       )
-    : [{ id: "npc-kemi" }];
+    : [];
   for (const member of members) run("UPDATE npcs SET household_id = ? WHERE id = ?", householdId, member.id);
-  run("UPDATE npcs SET household_id = ? WHERE id = 'npc-kemi'", householdId);
   run("UPDATE characters SET household_id = ? WHERE player_id = ?", householdId, playerId);
   run("UPDATE households SET kind = 'player', tenancy = ?, monthly_rent = ? WHERE id = ?", mode, rent, householdId);
   // The old flat becomes a normal home again and returns to the market.
@@ -583,11 +592,11 @@ export function moveInHome(playerId: string, householdId: unknown) {
     playerId,
     "mail",
     `Moved in - ${listing.label}`,
-    `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family moved with you.${oldLine}`,
+    `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Your spouse and family moved with you.${oldLine}`,
     eventId,
     { sender: "Estate office", action: "/phone/housing", priority: "high" },
   );
-  return { message: `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Kemi and the family came with you.${oldLine}` };
+  return { message: `You moved from ${oldPlace} to ${listing.label} in ${site.name}. Your household came with you.${oldLine}` };
 }
 
 /**

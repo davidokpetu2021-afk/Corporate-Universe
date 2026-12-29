@@ -298,7 +298,8 @@ export default function Onboarding() {
           <div className="field">
             <span className="field-label">Home life</span>
             <p className="small muted">
-              You are married. Kemi is your wife and she shares your home from the first day.
+              You start single. Kemi, Yetunde and Bisi are close friends who are open to a relationship. You can
+              propose after three game months.
             </p>
           </div>
           <div className="field">

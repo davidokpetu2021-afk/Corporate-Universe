@@ -1,6 +1,6 @@
 // Guards the AI reply filter. Run with: npx tsx scripts/ai-guard-check.ts
 import assert from "node:assert/strict";
-import { actionOffTopic, claimsCompletedState, continuesSameAction, tangoPrompt, tiePrompt, vitalsPrompt } from "../server/ai.ts";
+import { actionOffTopic, claimsCompletedState, continuesSameAction, romancePrompt, tangoPrompt, tiePrompt, vitalsPrompt } from "../server/ai.ts";
 import { detectRecordKind } from "../server/recordKind.ts";
 
 // The Calendar link depends on the action label and type reading as a record.
@@ -54,13 +54,36 @@ for (const text of mustPass) {
 }
 assert.equal(failed, 0, `${failed} AI guard cases failed`);
 
-// The wife-only AI rules apply to Kemi alone. Other spouses get the generic tone.
-const kemiPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", isKemi: true } } as never);
-assert.match(kemiPrompt, /wife, Kemi/, "Kemi gets her wife-only prompt");
-const otherSpousePrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-adaeze", isKemi: false } } as never);
-assert.doesNotMatch(otherSpousePrompt, /Kemi/, "another spouse must not get Kemi's rules");
-const spoofedPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", isKemi: false } } as never);
-assert.doesNotMatch(spoofedPrompt, /wife, Kemi/, "the id alone must not unlock Kemi's rules");
+// The spouse rules follow whoever the player married, with her own name.
+const kemiPrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-kemi", name: "Kemi Okonkwo", isKemi: true } } as never);
+assert.match(kemiPrompt, /wife, Kemi/, "Kemi gets the wife prompt with her own name");
+const otherSpousePrompt = tiePrompt({ tie: "spouse", npc: { id: "npc-adaeze", name: "Adaeze Nwosu", isKemi: false } } as never);
+assert.match(otherSpousePrompt, /wife, Adaeze/, "another wife gets the wife prompt with her own name");
+assert.doesNotMatch(otherSpousePrompt, /Kemi/, "another wife must not be called Kemi");
+const partnerPrompt = tiePrompt({ tie: "partner", npc: { id: "npc-bisi", name: "Bisi Adekunle" } } as never);
+assert.match(partnerPrompt, /partner, Bisi/, "a dating partner gets the warm partner prompt");
+
+// The romance prompt carries the three-month gate, Kemi's higher wish and the money rule.
+const kemiRomance = romancePrompt({
+  npc: { name: "Kemi Okonkwo" },
+  romance: {
+    stage: "dating",
+    gateOpen: false,
+    gateAt: "2026-04-05T08:00:00.000Z",
+    wish: 85,
+    isFriend: true,
+    isKemi: true,
+    proposedByHer: false,
+    missedDays: 3,
+    tangoBlocked: null,
+  },
+} as never);
+assert.match(kemiRomance, /three game months/, "the prompt states the three-month gate");
+assert.match(kemiRomance, /2026-04-05/, "the prompt gives the gate date");
+assert.match(kemiRomance, /do not raise your feelings/, "cash flaunting does not raise the old friends' feelings");
+assert.match(kemiRomance, /Shared moments/, "shared moments and sweet talk do move them");
+assert.match(kemiRomance, /You want marriage more than the others/, "Kemi pushes hardest for marriage");
+assert.match(kemiRomance, /not heard from the player in 3 game days/, "the missing-you rule reaches the prompt");
 
 // Bars must control complaints. Full bars forbid exhaustion talk; low bars report it.
 const fullBars = vitalsPrompt({

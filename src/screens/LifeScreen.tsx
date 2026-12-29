@@ -23,6 +23,13 @@ const LIFE_FOCUS: Record<string, LifeTab> = {
   adoption: "adoption",
 };
 
+const ROMANCE_STAGE_LABEL: Record<string, string> = {
+  friend: "Friend",
+  dating: "Dating",
+  engaged: "Engaged",
+  married: "Married",
+};
+
 export default function LifeScreen() {
   const state = useGameState();
   const [params] = useSearchParams();
@@ -43,13 +50,16 @@ export default function LifeScreen() {
     const next = LIFE_FOCUS[focus];
     if (next) setTab(next);
   }, [focus, navigate]);
-  const { busy, error, nameChild, startAdoption, clearAdoption } = useGame();
+  const { busy, error, nameChild, startAdoption, clearAdoption, askOut, proposeMarriage, answerProposal, planWedding } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [firstName, setFirstName] = useState("");
   const [surname, setSurname] = useState(state.character.surname ?? "");
+  const [venueId, setVenueId] = useState("");
 
   const family = state.family;
+  const romance = state.romance;
   const adoption = state.adoption;
+  const spouseFirst = (family?.spouse?.name ?? family?.kemi.name ?? "").split(" ")[0] || "her";
 
   const say = (line: string | null) => {
     if (line) setNotice(line);
@@ -74,24 +84,125 @@ export default function LifeScreen() {
       />
 
       {tab === "family" && family ? (
+        <>
         <Card className="accent">
           <span className="section-label">Marriage</span>
-          <div className="row between">
-            <span style={{ fontWeight: 650 }}>{family.kemi.name}</span>
-            <span className="pill good">Married</span>
-          </div>
-          <span className="small muted">
-            {family.kemi.role} {family.kemi.onLeave ? "· on maternity leave" : ""}
-          </span>
-          <div className="row between small">
-            <span className="muted">Her own account</span>
-            <span className="mono">{naira(family.kemi.balance)}</span>
-          </div>
-          <div className="row between small">
-            <span className="muted">Her monthly income</span>
-            <span className="mono">{naira(family.kemi.monthlyIncome)}</span>
-          </div>
+          {family.spouse ? (
+            <>
+              <div className="row between">
+                <span style={{ fontWeight: 650 }}>{family.spouse.name}</span>
+                <span className="pill good">Married</span>
+              </div>
+              <span className="small muted">
+                {family.spouse.role} {family.spouse.onLeave ? "· on maternity leave" : ""}
+              </span>
+              <div className="row between small">
+                <span className="muted">Spouse account</span>
+                <span className="mono">{naira(family.spouse.balance)}</span>
+              </div>
+              <div className="row between small">
+                <span className="muted">Her monthly income</span>
+                <span className="mono">{naira(family.spouse.monthlyIncome)}</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="row between">
+                <span style={{ fontWeight: 650 }}>Single</span>
+                <span className="pill">Not married</span>
+              </div>
+              <span className="small muted">
+                You are a bachelor. Kemi, Yetunde and Bisi are close friends who are open to a relationship.
+              </span>
+            </>
+          )}
+        </Card>
 
+        {romance ? (
+          <Card>
+            <span className="section-label">Romance</span>
+            {romance.spouse?.missedDays ? (
+              <span className="small" style={{ color: "var(--accent)" }}>
+                {romance.spouse.name} has not heard from you in {romance.spouse.missedDays} game days. Her affection is dropping. Send a message or spend time together.
+              </span>
+            ) : null}
+            <span className="small muted">
+              {romance.gateOpen
+                ? `Proposals are open. A ring costs ${naira(romance.ringCost)}. The wedding is free.`
+                : `You can propose after three game months, from ${shortDate(romance.gateAt)} (${romance.gateDaysLeft} game days). You can still ask a friend out now.`}
+            </span>
+            {romance.fiance ? (
+              <div className="row" style={{ gap: 6, alignItems: "center" }}>
+                <select
+                  className="input grow"
+                  aria-label="Wedding venue"
+                  value={venueId || romance.venues[0]?.id}
+                  onChange={(e) => setVenueId(e.target.value)}
+                >
+                  {romance.venues.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name}</option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => void planWedding(venueId || romance.venues[0]?.id, 7).then(say)}
+                >
+                  {romance.fiance.weddingAt ? "Move wedding" : "Plan wedding"} · 7 days
+                </button>
+              </div>
+            ) : null}
+            {romance.candidates.map((c) => (
+              <div key={c.npc_id} className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <div className="row between">
+                  <span style={{ fontWeight: 650 }}>{c.name}</span>
+                  <span className={`pill ${c.stage === "married" || c.stage === "engaged" ? "good" : ""}`}>
+                    {ROMANCE_STAGE_LABEL[c.stage] ?? c.stage}
+                  </span>
+                </div>
+                <span className="small muted">
+                  {c.role} · trust {c.trust} · affection {c.affection}
+                  {c.isKemi ? " · wants marriage most" : ""}
+                  {c.stage === "dating" ? ` · dating ${c.datingDays} days` : ""}
+                  {c.missedDays > 0 ? ` · misses you (${c.missedDays} days)` : ""}
+                </span>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  {c.canAskOut ? (
+                    <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void askOut(c.npc_id).then(say)}>
+                      Ask out
+                    </button>
+                  ) : null}
+                  {c.proposedByHer ? (
+                    <>
+                      <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void answerProposal(c.npc_id, true).then(say)}>
+                        Say yes · {naira(romance.ringCost)}
+                      </button>
+                      <button className="btn btn-sm" disabled={busy !== null} onClick={() => void answerProposal(c.npc_id, false).then(say)}>
+                        Not yet
+                      </button>
+                    </>
+                  ) : null}
+                  {c.stage === "dating" && !c.proposedByHer && c.canPropose ? (
+                    <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void proposeMarriage(c.npc_id).then(say)}>
+                      Propose · {naira(romance.ringCost)}
+                    </button>
+                  ) : null}
+                </div>
+                {c.stage === "friend" && c.askReason ? <span className="small muted">{c.askReason}</span> : null}
+                {c.stage === "dating" && !c.proposedByHer && !c.canPropose && c.proposeReason ? (
+                  <span className="small muted">{c.proposeReason}</span>
+                ) : null}
+                {c.stage === "engaged" ? (
+                  <span className="small muted">
+                    {c.weddingAt ? `Wedding set for ${shortDate(c.weddingAt)}.` : "The engagement is set. Choose a venue and plan the wedding."}
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </Card>
+        ) : null}
+
+        <Card className="accent">
           <span className="section-label">Pregnancy</span>
           {family.pregnancy ? (
             <div className="col" style={{ gap: 4 }}>
@@ -156,7 +267,7 @@ export default function LifeScreen() {
                   disabled={busy !== null}
                   onClick={() => void nameChild(family.pregnancy!.id, "", "", true).then(say)}
                 >
-                  Let Kemi name the baby
+                  Let {spouseFirst} name the baby
                 </button>
               </div>
             </>
@@ -173,9 +284,9 @@ export default function LifeScreen() {
                 </span>
                 <span className="muted">{shortDate(child.birth_date)}</span>
               </div>
-            ))
-          )}
+            )          ))}
         </Card>
+        </>
       ) : null}
 
       {tab === "adoption" && adoption ? (

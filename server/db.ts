@@ -517,7 +517,8 @@ ensureColumn("npcs", "household_id", "TEXT");
 ensureColumn("npcs", "death_date", "TEXT");
 ensureColumn("npcs", "stamina", "INTEGER NOT NULL DEFAULT 100");
 ensureColumn("characters", "household_id", "TEXT");
-ensureColumn("characters", "marital_status", "TEXT NOT NULL DEFAULT 'Married'");
+ensureColumn("characters", "marital_status", "TEXT NOT NULL DEFAULT 'Single'");
+ensureColumn("relationships", "last_interaction_at", "TEXT");
 // Gym training raises fitness. Fitness cuts energy drain up to 30%.
 ensureColumn("characters", "fitness", "REAL NOT NULL DEFAULT 0");
 ensureColumn("characters", "fitness_updated_at", "TEXT");
@@ -914,6 +915,31 @@ CREATE TABLE IF NOT EXISTS tango_memory (
   npc_id TEXT NOT NULL,
   day TEXT NOT NULL,
   happened_at TEXT NOT NULL
+);
+`);
+
+// Romance ladder per player and woman: friend -> dating -> engaged -> married.
+// Old saves with a Kemi spouse tie are read as married courtships.
+db.exec(`
+CREATE TABLE IF NOT EXISTS courtships (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'friend',
+  started_at TEXT,
+  engaged_at TEXT,
+  married_at TEXT,
+  wedding_at TEXT,
+  wedding_venue TEXT,
+  proposed_at TEXT,
+  proposed_by TEXT,
+  pushed_at TEXT,
+  ring_paid REAL NOT NULL DEFAULT 0,
+  last_interaction_at TEXT,
+  miss_steps INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (player_id, npc_id)
 );
 `);
 
