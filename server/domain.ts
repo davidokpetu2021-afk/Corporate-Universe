@@ -113,6 +113,7 @@ import {
   isIntimateAction,
   isMoneyFlaunt,
   isOldFriend,
+  isSexWorker,
   isTangoAction,
   recordTango,
   romanceContextFor,
@@ -5253,6 +5254,8 @@ export function getState(playerId: string) {
     family: familyOverview(playerId),
     romance: romanceOverview(playerId),
     hospital: hospitalOverview(playerId),
+    gameOver: character.game_over_at ? String(character.game_over_at) : null,
+    terminalIllnessUntil: character.terminal_illness_until ? String(character.terminal_illness_until) : null,
     story: {
       year: storyYear(save.now as string),
       ...storyBeat(save.now as string),
@@ -6499,6 +6502,12 @@ function processDay(playerId: string, now: string, i: number) {
   advanceHousing(playerId, now);
   advanceFamily(playerId, now);
   tickRomance(playerId, now);
+  // Terminal illness countdown from unsafe intimacy.
+  const termRow = one("SELECT terminal_illness_until, game_over_at FROM characters WHERE player_id = ?", playerId);
+  if (termRow?.terminal_illness_until && !termRow.game_over_at && Date.parse(now) >= Date.parse(String(termRow.terminal_illness_until))) {
+    run("UPDATE characters SET game_over_at = ? WHERE player_id = ?", now, playerId);
+    gameHooks().notify(playerId, "hospital", "Game over", "The illness ran its course. The game ends here.", null, { priority: "high" });
+  }
   advanceAdoption(playerId, now);
   settleMedicalBills(playerId, now);
   // Loan reviews and due reminders land while the player is away too.
@@ -9357,6 +9366,13 @@ function applyAiRelationshipAndAgreements(
       fear: clamp(Number(relationship.fear) + Number(d.fear || 0)),
       rivalry: clamp(Number(relationship.rivalry) + Number(d.rivalry || 0)),
     };
+    // Strangers and distant contacts never reach high affection on their own.
+    // Sex workers are business only. The three old friends are exempt.
+    if (isSexWorker(npcId)) next.affection = Math.min(next.affection, 5);
+    else if (!isOldFriend(npcId)) {
+      const cs = one("SELECT stage FROM courtships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+      if (!cs || String(cs.stage ?? "friend") === "friend") next.affection = Math.min(next.affection, 49);
+    }
     run(
       `UPDATE relationships SET trust = ?, respect = ?, loyalty = ?, affection = ?, fear = ?, rivalry = ?, updated_at = ?, stage = ?
        WHERE player_id = ? AND npc_id = ?`,
@@ -10544,6 +10560,19 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
   maybeLeakAffairToKemi(playerId, npcId, rawNpc, label, clock);
   // Timed Tango was recorded at its start; a quick Tango is recorded here.
   if (!wasInProgress && isTangoAction(action.kind, label)) recordTango(playerId, npcId, clock);
+  // Sex workers carry a high disease risk. A 70% chance of a terminal illness.
+  if (isSexWorker(npcId) && isTangoAction(action.kind, label) && Math.random() < 0.7) {
+    const until = new Date(Date.parse(clock) + 14 * 86400000).toISOString();
+    run("UPDATE characters SET terminal_illness_until = ?, game_over_at = NULL WHERE player_id = ?", until, playerId);
+    gameHooks().notify(
+      playerId,
+      "hospital",
+      "Terminal illness",
+      "A test came back positive. The doctor says you have about 14 game days to live. Open the Hospital app.",
+      null,
+      { sender: "Meridian General Hospital", action: "/phone/hospital", priority: "high" },
+    );
+  }
   let witnessCount = 0;
   const witnessRows = many("SELECT * FROM npcs WHERE death_date IS NULL AND COALESCE(extra, 0) = 0 AND id != ?", npcId);
   for (const row of witnessRows) {

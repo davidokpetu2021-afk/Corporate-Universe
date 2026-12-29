@@ -1878,7 +1878,7 @@ async function checkNpc(): Promise<void> {
   assert.equal(adaezeState.family?.spouse?.name, "Adaeze Nwosu", "the family page follows the new wife");
   assert.equal(adaezeState.relationships.find((r: any) => r.npc_id === "npc-kemi")?.kind, "friend", "Kemi stays a friend when another woman marries");
 
-  // One intimacy gate: friends flirt only, dating can kiss at 50, Tango at 60
+  // One intimacy gate: friends flirt only, dating can kiss at 60, intimacy at 70
   // and at home, and the third trimester pauses it.
   const intId = makeBachelor("romance-check-key-3456", "Tobi");
   db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), intId);
@@ -1887,14 +1887,14 @@ async function checkNpc(): Promise<void> {
   assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "friends may not kiss");
   assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "ogene-villa").allowed, false, "friends may not tango");
   db.prepare("DELETE FROM courtships WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
-  db.prepare("UPDATE relationships SET kind = 'partner', affection = 55 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  db.prepare("UPDATE relationships SET kind = 'partner', affection = 60 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
   romance.ensureCourtships(intId);
-  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, true, "dating at affection 55 may kiss");
-  db.prepare("UPDATE relationships SET affection = 45 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
-  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "dating below affection 50 may not kiss");
-  db.prepare("UPDATE relationships SET affection = 65 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, true, "dating at affection 60 may kiss");
+  db.prepare("UPDATE relationships SET affection = 55 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "dating below affection 60 may not kiss");
+  db.prepare("UPDATE relationships SET affection = 70 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(intId);
   db.prepare("DELETE FROM tango_memory WHERE player_id = ?").run(intId);
-  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "ogene-villa").allowed, true, "dating at affection 65 may tango at home");
+  assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "ogene-villa").allowed, true, "dating at affection 70 may tango at home");
   assert.equal(romance.intimacyCheck(intId, "npc-bisi", "tango", "Tango with Bisi", morning, "old-town-market").allowed, false, "tango is blocked in public");
   db.prepare(
     "INSERT INTO family_pregnancies (id, player_id, mother_id, father_id, household_id, stage, number, created_at) VALUES ('intim-third-check', ?, 'npc-bisi', 'player', NULL, 'third', 1, ?)",

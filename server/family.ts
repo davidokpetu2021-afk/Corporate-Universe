@@ -873,7 +873,7 @@ export function familyOverview(playerId: string) {
 export function hospitalOverview(playerId: string) {
   const hook = gameHooks();
   const now = hook.getNow(playerId);
-  const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId);
+  const character = one("SELECT location_id, terminal_illness_until, game_over_at FROM characters WHERE player_id = ?", playerId);
   const hospital = String(character?.location_id ?? "");
   const names: Record<string, string> = {
     "meridian-general-hospital": "Meridian General Hospital",
@@ -912,6 +912,8 @@ export function hospitalOverview(playerId: string) {
     patients,
     bills,
     note: "Only relatives under care here are shown.",
+    terminalIllnessUntil: character?.terminal_illness_until ? String(character.terminal_illness_until) : null,
+    gameOverAt: character?.game_over_at ? String(character.game_over_at) : null,
   };
 }
 

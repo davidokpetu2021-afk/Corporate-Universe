@@ -1532,6 +1532,8 @@ export interface GameState {
   family?: FamilyInfo;
   romance?: RomanceInfo;
   hospital?: HospitalInfo;
+  gameOver?: string | null;
+  terminalIllnessUntil?: string | null;
   player: Player;
   save: SaveInfo;
   character: Character;

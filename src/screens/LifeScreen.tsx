@@ -117,6 +117,7 @@ export default function LifeScreen() {
 
       {notice ? <Banner tone="good">{notice}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
+      {state.gameOver ? <Banner tone="bad">The illness ran its course on {shortDate(state.gameOver)}. The game ends here.</Banner> : null}
 
       <Tabs
         label="Life sections"

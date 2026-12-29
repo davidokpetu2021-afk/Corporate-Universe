@@ -167,6 +167,12 @@ export function isOldFriend(npcId: string): boolean {
   return (ROMANCE_FRIENDS as readonly string[]).includes(npcId);
 }
 
+/** Code-named women who work the lounges. Business only, never romance. */
+export const SEX_WORKERS = ["npc-sw-amber", "npc-sw-crystal", "npc-sw-sapphire"] as const;
+export function isSexWorker(npcId: string): boolean {
+  return (SEX_WORKERS as readonly string[]).includes(npcId);
+}
+
 // ---------------------------------------------------------------------------
 // Not every woman is single. Some are married or engaged and will not look at
 // anyone else. A few can compromise, and later choose the player over their
@@ -257,7 +263,54 @@ export function isMoneyFlaunt(text: string): boolean {
 // ---------------------------------------------------------------------------
 
 /** Create missing courtship rows from the saved ties. Old Kemi marriages stay married. */
+export function resetRomance(playerId: string): void {
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  // Reset every non-married courtship back to a clean friend state. Marriages stay.
+  const rows = many("SELECT id, npc_id, stage FROM courtships WHERE player_id = ?", playerId);
+  for (const row of rows) {
+    if (String(row.stage) === "married") continue;
+    run(
+      `UPDATE courtships SET stage = 'friend', started_at = NULL, engaged_at = NULL, proposed_at = NULL, proposed_by = NULL,
+         ring_paid = 0, ring_id = NULL, rejected_at = NULL, rival_at = NULL, rival_name = NULL, rival_accepted_at = NULL,
+         partner_left_at = NULL, last_interaction_at = ?, updated_at = ? WHERE id = ?`,
+      now,
+      now,
+      row.id,
+    );
+    run(
+      "UPDATE relationships SET kind = 'friend', phone_shared = 0, summary = NULL, updated_at = ?, last_interaction_at = ? WHERE player_id = ? AND npc_id = ?",
+      now,
+      now,
+      playerId,
+      row.npc_id,
+    );
+  }
+  // Clear intimacy history and suspicion clues.
+  run("DELETE FROM tango_memory WHERE player_id = ?", playerId);
+  run("DELETE FROM memories WHERE player_id = ? AND memory_type = 'suspicion'", playerId);
+  // Strangers and distant contacts never keep high affection outside a real romance.
+  const rels = many("SELECT npc_id FROM relationships WHERE player_id = ?", playerId);
+  for (const r of rels) {
+    const nid = String(r.npc_id);
+    if (isOldFriend(nid)) continue;
+    const rel = one("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, nid);
+    const capped = Math.min(Number(rel?.affection ?? 0), 49);
+    run("UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?", capped, now, playerId, nid);
+  }
+  run("UPDATE characters SET romance_reset_v2 = 1 WHERE player_id = ?", playerId);
+}
+
 export function ensureCourtships(playerId: string): void {
+  // One-time romance reset after the rework: wipe test dating state, keep marriages.
+  const flag = one("SELECT romance_reset_v2 FROM characters WHERE player_id = ?", playerId);
+  if (Number(flag?.romance_reset_v2 ?? 0) !== 1) {
+    try {
+      resetRomance(playerId);
+    } catch {
+      // ignore
+    }
+    run("UPDATE characters SET romance_reset_v2 = 1 WHERE player_id = ?", playerId);
+  }
   const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
   const rows = many(
     `SELECT r.npc_id, r.kind, r.updated_at, n.name, n.gender, n.death_date
@@ -437,7 +490,7 @@ function tangoHash(text: string): string {
 
 export function isTangoAction(kind: unknown, label: unknown): boolean {
   const text = `${String(kind ?? "")} ${String(label ?? "")}`.replace(/_/g, " ").toLowerCase();
-  return /\btango(?:s|ing)?\b/.test(text) || /\b(?:sex|make love|lovemaking|sleep together)\b/.test(text);
+  return /\b(?:tango|intimacy)(?:s|ing)?\b/.test(text) || /\b(?:sex|make love|lovemaking|sleep together)\b/.test(text);
 }
 export function isIntimateAction(kind: unknown, label: unknown): boolean {
   const text = `${String(kind ?? "")} ${String(label ?? "")}`.replace(/_/g, " ").toLowerCase();
@@ -535,19 +588,26 @@ export function intimacyCheck(
   const dating = stage === "dating" || stage === "engaged" || stage === "married";
   if (tango) {
     if (!dating) return { allowed: false, reason: "You are only friends. Tango needs dating first.", stage, affection };
-    if (affection < 60) return { allowed: false, reason: "She is not ready for Tango yet. Build more affection first.", stage, affection };
+    if (affection < 70) return { allowed: false, reason: "She is not ready for intimacy yet. Build more affection first.", stage, affection };
     if (heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for Tango.", stage, affection };
     const home = playerHomeLocationId(playerId);
     const place = locationId ? String(locationId) : null;
-    if (!home || place !== home) return { allowed: false, reason: "Tango belongs at home, in private.", stage, affection };
+    if (!home || place !== home) return { allowed: false, reason: "Intimacy belongs at home, in private.", stage, affection };
     if (!tangoStateFor(playerId, npcId, now).allowed) {
-      return { allowed: false, reason: "Tango can happen at most 2 times in one game day and never on two days in a row.", stage, affection };
+      return { allowed: false, reason: "Intimacy can happen at most 2 times in one game day and never on two days in a row.", stage, affection };
     }
     return { allowed: true, reason: null, stage, affection };
   }
-  if (flirt && !intimate) return { allowed: true, reason: null, stage, affection };
+  if (flirt && !intimate) {
+    // Only the three old friends take love talk for free. Everyone else needs
+    // real affection before she lets it in.
+    if (!isOldFriend(npcId) && affection < 50) {
+      return { allowed: false, reason: "She is not open to that talk yet. Build affection first.", stage, affection };
+    }
+    return { allowed: true, reason: null, stage, affection };
+  }
   if (!dating) return { allowed: false, reason: "You are only friends. You can flirt, but not more yet.", stage, affection };
-  if (intimate && affection < 50) return { allowed: false, reason: "She is not ready for that yet. Build more affection first.", stage, affection };
+  if (intimate && affection < 60) return { allowed: false, reason: "She is not ready for that yet. Build more affection first.", stage, affection };
   if (intimate && heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for that.", stage, affection };
   return { allowed: true, reason: null, stage, affection };
 }
@@ -1950,9 +2010,9 @@ export function romanceContextFor(playerId: string, npcId: string, now: string) 
   const dating = stage === "dating" || stage === "engaged" || stage === "married";
   const tangoState = tangoStateFor(playerId, npcId, now);
   let tangoBlocked: string | null = null;
-  if (!dating) tangoBlocked = "You are only friends, so Tango is not possible yet.";
-  else if (Number(rel?.affection ?? 0) < 60) tangoBlocked = "Your affection is below 60, so Tango is not possible yet.";
-  else if (!tangoState.allowed) tangoBlocked = "Tango has reached its limit (twice a day, never two days in a row).";
+  if (!dating) tangoBlocked = "You are only friends, so intimacy is not possible yet.";
+  else if (Number(rel?.affection ?? 0) < 70) tangoBlocked = "Your affection is below 70, so intimacy is not possible yet.";
+  else if (!tangoState.allowed) tangoBlocked = "Intimacy has reached its limit (twice a day, never two days in a row).";
   const since = String(courtship?.last_interaction_at ?? courtship?.started_at ?? now);
   const stageTyped = stage;
   const missed = missedDaysFor(stageTyped, since, now);

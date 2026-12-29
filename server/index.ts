@@ -91,7 +91,7 @@ import {
   setupAdminPassword,
 } from "./admin.ts";
 import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
-import { answerProposal, askOut, bookHoneymoon, planDateNight, planWedding, propose as proposeRomance } from "./romance.ts";
+import { answerProposal, askOut, bookHoneymoon, planDateNight, planWedding, propose as proposeRomance, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { one } from "./domain.ts";
@@ -728,6 +728,16 @@ app.post("/api/romance/date", (req, res, next) => {
     const player = requirePlayer(req.body?.playerKey);
     const result = planDateNight(player.id as string, req.body?.npcId, req.body?.placeId, req.body?.days);
     res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/reset", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    resetRomance(player.id as string);
+    res.json({ ok: true, state: getState(player.id as string) });
   } catch (error) {
     next(error);
   }
