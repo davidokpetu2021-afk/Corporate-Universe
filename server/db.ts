@@ -942,6 +942,53 @@ CREATE TABLE IF NOT EXISTS courtships (
   UNIQUE (player_id, npc_id)
 );
 `);
+// Ring choice, an attached woman choosing the player, a hurt answer, a rival
+// suitor and the pregnancy reveal flag.
+ensureColumn("courtships", "ring_id", "TEXT");
+ensureColumn("courtships", "partner_left_at", "TEXT");
+ensureColumn("courtships", "rejected_at", "TEXT");
+ensureColumn("courtships", "rival_at", "TEXT");
+ensureColumn("courtships", "rival_name", "TEXT");
+ensureColumn("courtships", "rival_accepted_at", "TEXT");
+ensureColumn("family_pregnancies", "reveal_at", "TEXT");
+
+// The wedding planner: outfit, vows, guests and their answers, toast, the
+// ceremony record and the honeymoon. One row per player.
+db.exec(`
+CREATE TABLE IF NOT EXISTS wedding_plans (
+  player_id TEXT PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+  ring_id TEXT,
+  outfit TEXT NOT NULL DEFAULT 'classic',
+  vow_style TEXT NOT NULL DEFAULT 'memories',
+  guest_ids TEXT NOT NULL DEFAULT '[]',
+  rsvps TEXT NOT NULL DEFAULT '{}',
+  toast_npc_id TEXT,
+  ceremony_at TEXT,
+  ceremony TEXT,
+  honeymoon_id TEXT,
+  honeymoon_at TEXT,
+  honeymoon_done_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`);
+
+// Dates, anniversaries and in-law visits that come due on a game day.
+db.exec(`
+CREATE TABLE IF NOT EXISTS romance_schedule (
+  id TEXT PRIMARY KEY,
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  npc_id TEXT,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  ref TEXT,
+  at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'scheduled',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+`);
 
 // ---------------------------------------------------------------------------
 // Personal business ownership (section 12) and BOARDROOM (section 13).

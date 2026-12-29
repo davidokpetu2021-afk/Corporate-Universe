@@ -92,6 +92,13 @@ export interface AiContext {
     proposedByHer: boolean;
     missedDays: number;
     tangoBlocked: string | null;
+    availability?: string;
+    partnerName?: string | null;
+    partnerStatus?: string | null;
+    leftPartner?: boolean;
+    rivalName?: string | null;
+    rivalDaysLeft?: number;
+    recentlyRejected?: boolean;
   } | null;
 }
 
@@ -423,6 +430,27 @@ export function romancePrompt(ctx: AiContext): string {
     );
   } else if (r.wish <= 40) {
     lines.push("You like the player, but you are in no hurry for marriage. For you it takes longer and steadier advances.");
+  }
+  if (r.availability === "attached-closed") {
+    lines.push(
+      `You are ${r.partnerStatus === "engaged" ? "engaged" : "married"} to ${r.partnerName}. You are loyal to your partner. You do not flirt back, you do not date the player and you do not agree to marry him. Keep him at a friendly distance.`,
+    );
+  } else if (r.availability === "attached-open" && !r.leftPartner) {
+    lines.push(
+      `You are ${r.partnerStatus === "separated" ? "separated from your husband" : `in a relationship with ${r.partnerName}`}. You are lonely and tempted, but you do not cheat easily. It takes deep trust, real affection and time to win you. Do not promise marriage while your partner is still in your life.`,
+    );
+  } else if (r.availability === "chosen") {
+    lines.push("You left your old partner for the player. You chose him, and you want this to work.");
+  } else if (r.availability === "taken") {
+    lines.push(`You are engaged to ${r.partnerName}. The player waited too long. You will not date him again.`);
+  }
+  if (r.recentlyRejected) {
+    lines.push("You proposed to the player and they said not yet. You are still hurt. Be cool and short with him for now.");
+  }
+  if (r.rivalName && r.rivalDaysLeft && r.rivalDaysLeft > 0) {
+    lines.push(
+      `${r.rivalName} has been asking you out. You are tired of waiting for the player. If he does not propose within ${r.rivalDaysLeft} game days, you will say yes to ${r.rivalName}. You may mention this once, plainly.`,
+    );
   }
   if (r.proposedByHer) lines.push("You already proposed to the player. You are waiting for a clear answer.");
   if (r.missedDays > 0) {

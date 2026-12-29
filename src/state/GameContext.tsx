@@ -126,9 +126,15 @@ interface GameContextValue {
   startAdoption: () => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
   askOut: (npcId: string) => Promise<string | null>;
-  proposeMarriage: (npcId: string) => Promise<string | null>;
-  answerProposal: (npcId: string, accept: boolean) => Promise<string | null>;
-  planWedding: (venueId: string, days: number) => Promise<string | null>;
+  proposeMarriage: (npcId: string, ringId?: string) => Promise<string | null>;
+  answerProposal: (npcId: string, accept: boolean, ringId?: string) => Promise<string | null>;
+  planWedding: (
+    venueId: string,
+    days: number,
+    details?: { outfit?: string; vowStyle?: string; guests?: string[]; toastNpcId?: string | null },
+  ) => Promise<string | null>;
+  bookHoneymoon: (destinationId: string) => Promise<string | null>;
+  planDateNight: (npcId: string, placeId?: string, days?: number) => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
   rotateRecoveryCode: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
@@ -1139,13 +1145,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
   const askOut = useCallback((npcId: string) => act("romance", () => api.romanceAsk(npcId)), [act]);
-  const proposeMarriage = useCallback((npcId: string) => act("romance", () => api.romancePropose(npcId)), [act]);
+  const proposeMarriage = useCallback(
+    (npcId: string, ringId?: string) => act("romance", () => api.romancePropose(npcId, ringId)),
+    [act],
+  );
   const answerProposal = useCallback(
-    (npcId: string, accept: boolean) => act("romance", () => api.romanceAnswer(npcId, accept)),
+    (npcId: string, accept: boolean, ringId?: string) => act("romance", () => api.romanceAnswer(npcId, accept, ringId)),
     [act],
   );
   const planWedding = useCallback(
-    (venueId: string, days: number) => act("romance", () => api.romanceWedding(venueId, days)),
+    (
+      venueId: string,
+      days: number,
+      details?: { outfit?: string; vowStyle?: string; guests?: string[]; toastNpcId?: string | null },
+    ) => act("romance", () => api.romanceWedding(venueId, days, details)),
+    [act],
+  );
+  const bookHoneymoon = useCallback(
+    (destinationId: string) => act("romance", () => api.romanceHoneymoon(destinationId)),
+    [act],
+  );
+  const planDateNight = useCallback(
+    (npcId: string, placeId?: string, days?: number) => act("romance", () => api.romanceDate(npcId, placeId, days)),
     [act],
   );
   const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
@@ -1287,6 +1308,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       proposeMarriage,
       answerProposal,
       planWedding,
+      bookHoneymoon,
+      planDateNight,
       restoreSave,
       rotateRecoveryCode,
       startNewGame,
@@ -1375,6 +1398,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       proposeMarriage,
       answerProposal,
       planWedding,
+      bookHoneymoon,
+      planDateNight,
       restoreSave,
       rotateRecoveryCode,
       startNewGame,

@@ -1901,7 +1901,364 @@ async function checkNpc(): Promise<void> {
   ).run(intId, morning);
   assert.equal(romance.intimacyCheck(intId, "npc-bisi", "kiss", "Kiss Bisi", morning, "ogene-villa").allowed, false, "the third trimester pauses intimacy");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, and the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) all work.");
+  // 43. Extended romance: attached women and compromise, rings, rejection
+  // aftermath, the Kemi rival, wedding details and ceremony, honeymoon, date
+  // nights, anniversaries, pregnancy reveal and in-law visits.
+  const attachedId = makeBachelor("romance-check-key-7890", "Femi");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), attachedId);
+  let attachedState = await getState(attachedId);
+  const zainab = attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-zainab");
+  assert.equal(zainab?.availability, "attached-closed", "Zainab is engaged and not available");
+  assert.equal(zainab?.partnerName, "Tunde Bakare", "an attached woman shows her partner");
+  assert.equal(zainab?.canAskOut, false, "an engaged woman cannot be asked out");
+  assert.match(String(zainab?.askReason), /engaged to Tunde Bakare/, "the reason names her partner");
+  const adaezeCand = attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-adaeze");
+  assert.equal(adaezeCand?.availability, "attached-open", "Adaeze can compromise");
+  assert.match(String(adaezeCand?.askReason), /can compromise/, "compromise needs deep trust");
+  for (const singleId of ["npc-kemi", "npc-bisi", "npc-friend-yetunde"]) {
+    assert.equal(
+      attachedState.romance?.candidates.find((c: any) => c.npc_id === singleId)?.availability,
+      "single",
+      `${singleId} starts single`,
+    );
+  }
+  assert.throws(() => romance.askOut(attachedId, "npc-zainab", morning), /engaged to Tunde Bakare/, "a closed attached woman refuses a date");
+  db.prepare("UPDATE relationships SET trust = 70, respect = 70, affection = 70 WHERE player_id = ? AND npc_id = 'npc-ngozi'").run(attachedId);
+  const ngoziYes = romance.askOut(attachedId, "npc-ngozi", morning);
+  assert.match(ngoziYes.message, /keep it quiet/, "a compromising woman dates in secret");
+  attachedState = await getState(attachedId);
+  assert.equal(attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-ngozi")?.stage, "dating", "Ngozi is dating on the quiet");
+  const compromiseDay = "2026-05-20T12:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(compromiseDay, new Date().toISOString(), attachedId);
+  assert.throws(
+    () => romance.propose(attachedId, "npc-ngozi", compromiseDay),
+    /will not marry you while that is true/,
+    "she stays with her partner until she trusts you fully",
+  );
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 85 WHERE player_id = ? AND npc_id = 'npc-ngozi'").run(attachedId);
+  attachedState = await getState(attachedId);
+  assert.equal(
+    attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-ngozi")?.canPropose,
+    true,
+    "she can be proposed to once the bars are met",
+  );
+  const ngoziEngaged = romance.propose(attachedId, "npc-ngozi", compromiseDay);
+  assert.match(ngoziEngaged.message, /engaged/i, "she says yes after choosing the player");
+  assert.ok(
+    db.prepare("SELECT partner_left_at FROM courtships WHERE player_id = ? AND npc_id = 'npc-ngozi'").get(attachedId)?.partner_left_at,
+    "she left her old partner for the player",
+  );
+  attachedState = await getState(attachedId);
+  assert.equal(
+    attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-ngozi")?.availability,
+    "chosen",
+    "the view shows she chose the player",
+  );
+
+  // Ring shopping: the chosen ring sets the price and shows in the ceremony.
+  const ringPlayer = makeBachelor("romance-check-key-2468", "Kola");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), ringPlayer);
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 80 WHERE player_id = ? AND npc_id = 'npc-bisi'").run(ringPlayer);
+  romance.askOut(ringPlayer, "npc-bisi", morning);
+  const ringDay = "2026-04-06T12:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(ringDay, new Date().toISOString(), ringPlayer);
+  const ringWallet = () =>
+    Number(
+      (db
+        .prepare(
+          "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND status = 'posted' AND account_id = (SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal')",
+        )
+        .get(ringPlayer, ringPlayer) as { total: number }).total,
+    );
+  const beforeClassic = ringWallet();
+  const classicNow = romance.propose(ringPlayer, "npc-bisi", ringDay, "classic");
+  assert.match(classicNow.message, /engaged/i, "a better ring still closes the engagement");
+  assert.equal(beforeClassic - ringWallet(), 250_000, "the classic solitaire costs its own price");
+  const ringRow = db.prepare("SELECT ring_id, ring_paid FROM courtships WHERE player_id = ? AND npc_id = 'npc-bisi'").get(ringPlayer) as {
+    ring_id: string;
+    ring_paid: number;
+  };
+  assert.equal(ringRow.ring_id, "classic", "the chosen ring is saved");
+  assert.equal(ringRow.ring_paid, 250_000, "the classic ring price is recorded");
+
+  // Rejection aftermath: a "not yet" hurts, starts a cooldown and a rival.
+  const rejId = makeBachelor("romance-check-key-1357", "Bola");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), rejId);
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 80 WHERE player_id = ? AND npc_id = 'npc-kemi'").run(rejId);
+  romance.askOut(rejId, "npc-kemi", morning);
+  const rejGate = "2026-04-06T10:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(rejGate, new Date().toISOString(), rejId);
+  romance.tickRomance(rejId, rejGate);
+  let rejState = await getState(rejId);
+  assert.equal(
+    rejState.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi")?.proposedByHer,
+    true,
+    "Kemi proposes at the gate",
+  );
+  const notYet = romance.answerProposal(rejId, "npc-kemi", false, rejGate);
+  assert.match(notYet.message, /not yet/i, "the player can say not yet");
+  rejState = await getState(rejId);
+  const kemiRej = rejState.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi");
+  assert.equal(kemiRej?.recentlyRejected, true, "the rejection is remembered");
+  assert.match(String(kemiRej?.proposeReason), /needs time after you said not yet/, "she needs time before another proposal");
+  assert.ok(kemiRej?.rivalName, "a rival suitor appears after a not-yet answer");
+  assert.equal(kemiRej?.rivalDaysLeft, 21, "the rival gives 21 game days");
+  assert.throws(
+    () => romance.propose(rejId, "npc-kemi", "2026-04-10T10:00:00.000Z"),
+    /needs time after you said not yet/,
+    "no proposal during the cooling period",
+  );
+  const winDay = "2026-04-17T10:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(winDay, new Date().toISOString(), rejId);
+  const winBack = romance.propose(rejId, "npc-kemi", winDay);
+  assert.match(winBack.message, /engaged/i, "the player can win Kemi back before the rival does");
+  const rivalCleared = db.prepare("SELECT rival_at, rival_accepted_at FROM courtships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(rejId) as {
+    rival_at: string | null;
+    rival_accepted_at: string | null;
+  };
+  assert.equal(rivalCleared.rival_at, null, "an engagement ends the rival threat");
+
+  // A stalled courtship lets the rival win Kemi.
+  const rivalId = makeBachelor("romance-check-key-8642", "Uche");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), rivalId);
+  db.prepare("UPDATE relationships SET trust = 80, respect = 80, affection = 80 WHERE player_id = ? AND npc_id = 'npc-kemi'").run(rivalId);
+  romance.askOut(rivalId, "npc-kemi", morning);
+  const stallDay = "2026-04-21T10:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(stallDay, new Date().toISOString(), rivalId);
+  romance.tickRomance(rivalId, stallDay);
+  let rivalState = await getState(rivalId);
+  let kemiRival = rivalState.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi");
+  assert.ok(kemiRival?.rivalName, "a rival appears when the player stalls after the gate");
+  assert.equal(kemiRival?.rivalDaysLeft, 21, "the rival countdown starts at 21 days");
+  const tooLate = new Date(Date.parse(stallDay) + 22 * 86400000).toISOString();
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(tooLate, new Date().toISOString(), rivalId);
+  romance.tickRomance(rivalId, tooLate);
+  rivalState = await getState(rivalId);
+  kemiRival = rivalState.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi");
+  assert.equal(kemiRival?.availability, "taken", "Kemi moves on after the countdown");
+  assert.equal(kemiRival?.stage, "friend", "Kemi is no longer dating the player");
+  assert.equal(kemiRival?.canAskOut, false, "the player cannot ask her out again");
+  assert.match(String(kemiRival?.askReason), /engaged to .*will not date you/, "her reason names the rival");
+  assert.ok(
+    String(rivalState.relationships.find((r: any) => r.npc_id === "npc-kemi")?.summary).includes("She chose"),
+    "the relationship shows she chose the rival",
+  );
+
+  // Wedding planner, ceremony beats, guest RSVPs, Kemi's cold moment, the
+  // honeymoon, date nights, anniversaries, the pregnancy reveal and in-laws.
+  const wedId = makeBachelor("romance-check-key-1122", "Jide");
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), wedId);
+  db.prepare("UPDATE relationships SET trust = 85, respect = 80, affection = 85 WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").run(wedId);
+  romance.askOut(wedId, "npc-friend-yetunde", morning);
+  db.prepare(
+    "INSERT INTO memories (id, player_id, npc_id, event_id, memory_type, summary, importance, created_at) VALUES ('wed-shared-memory', ?, 'npc-friend-yetunde', NULL, 'romance', ?, 10, ?)",
+  ).run(wedId, "You once waited two hours in the rain to walk her home.", morning);
+  const wedGate = "2026-04-06T12:00:00.000Z";
+  db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(wedGate, new Date().toISOString(), wedId);
+  const wedYes = romance.propose(wedId, "npc-friend-yetunde", wedGate, "royal");
+  assert.match(wedYes.message, /engaged/i, "Yetunde accepts at the gate with the royal ring");
+  romance.planWedding(wedId, "unity-community-park", 5, wedGate, {
+    outfit: "traditional",
+    vowStyle: "memories",
+    guests: ["npc-kemi", "npc-bisi", "npc-zainab", "npc-ngozi"],
+    toastNpcId: "npc-bisi",
+  });
+  let wedState = await getState(wedId);
+  const planned = wedState.romance?.wedding;
+  assert.equal(planned?.outfit, "traditional", "the outfit is saved");
+  assert.equal(planned?.vowStyle, "memories", "the vow style is saved");
+  const rsvpOf = (id: string) => planned?.guests.find((g: any) => g.npc_id === id)?.rsvp;
+  assert.equal(rsvpOf("npc-kemi"), "no", "Kemi declines a wedding where she is not the bride");
+  assert.equal(rsvpOf("npc-bisi"), "yes", "Bisi accepts");
+  assert.equal(rsvpOf("npc-zainab"), "yes", "a trusted guest accepts");
+  assert.equal(rsvpOf("npc-ngozi"), "maybe", "a distant contact is not sure");
+  assert.equal(planned?.toastNpcId, "npc-bisi", "the toast speaker is saved");
+  domain.advanceTime(wedId, 6);
+  wedState = await getState(wedId);
+  assert.equal(wedState.romance?.spouse?.name, "Yetunde Salami", "Yetunde becomes the wife");
+  const ceremony = wedState.romance?.wedding.ceremony;
+  assert.ok(ceremony, "the wedding day is recorded");
+  assert.equal(ceremony?.ring, "Royal diamond set", "the ceremony names the ring");
+  assert.equal(ceremony?.outfit, "Traditional agbada", "the ceremony names the outfit");
+  assert.match(String(ceremony?.vows), /two hours in the rain/, "the vows echo a shared memory");
+  assert.ok(
+    ceremony?.witnesses.includes("Bisi Adekunle") && ceremony?.witnesses.includes("Zainab Yusuf"),
+    "guests who said yes stand as witnesses",
+  );
+  assert.ok(
+    ceremony?.absent.some((a: any) => a.name === "Kemi Okonkwo" && a.rsvp === "no"),
+    "the absent list names Kemi",
+  );
+  assert.equal(ceremony?.toast?.by, "Bisi Adekunle", "the chosen guest gives the toast");
+  const ceremonyText = (ceremony?.lines ?? []).join(" ");
+  assert.match(ceremonyText, /exchanged rings/, "the ceremony has the ring exchange");
+  assert.match(ceremonyText, /kissed/, "the ceremony has the kiss");
+  assert.match(ceremonyText, /signed the marriage register/, "the couple signs the register");
+  assert.match(ceremonyText, /moved her things into your flat/, "the spouse moves in that night");
+  assert.ok(
+    ceremony?.reactions.some((line: string) => /Kemi did not come/.test(line) && /cold/.test(line)),
+    "Kemi has a cold moment when she is not the bride",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-kemi' AND summary LIKE '%heart was cold%' LIMIT 1").get(wedId),
+    "Kemi remembers the cold day",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM notifications WHERE player_id = ? AND title = 'Kemi kept her distance' LIMIT 1").get(wedId),
+    "the player hears that Kemi stayed away",
+  );
+  assert.ok(
+    wedState.housing.members.some((m: any) => m.name === "Yetunde Salami"),
+    "the spouse is listed in the player's household",
+  );
+
+  // Honeymoon booking and the trip itself.
+  const wedNow = String(wedState.save.now);
+  const wedWallet = () =>
+    Number(
+      (db
+        .prepare(
+          "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND status = 'posted' AND account_id = (SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal')",
+        )
+        .get(wedId, wedId) as { total: number }).total,
+    );
+  const beforeHoney = wedWallet();
+  const honeyBooked = romance.bookHoneymoon(wedId, "cape-town", wedNow);
+  assert.match(honeyBooked.message, /Cape Town/, "the honeymoon is booked");
+  assert.equal(beforeHoney - wedWallet(), 300_000, "the honeymoon charges its price once");
+  wedState = await getState(wedId);
+  assert.equal(wedState.romance?.wedding.honeymoon?.name, "Cape Town escape", "the honeymoon shows on the romance card");
+  assert.ok(
+    wedState.calendar.some((e: any) => e.source_id === `romance-honeymoon-${wedId}` && e.status === "scheduled"),
+    "the honeymoon is in the Calendar",
+  );
+  const affBeforeHoney = Number(
+    (db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").get(wedId) as { affection: number }).affection,
+  );
+  domain.advanceTime(wedId, 3);
+  wedState = await getState(wedId);
+  assert.ok(wedState.romance?.wedding.honeymoon?.doneAt, "the honeymoon completes on its day");
+  const affAfterHoney = Number(
+    (db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").get(wedId) as { affection: number }).affection,
+  );
+  assert.ok(affAfterHoney > affBeforeHoney, "the honeymoon brings the couple closer");
+
+  // Date night comes due and leaves a memory.
+  const afterHoney = String(wedState.save.now);
+  const dateBooked = romance.planDateNight(wedId, "npc-friend-yetunde", "cinema", 2, afterHoney);
+  assert.match(dateBooked.message, /Cinema night/, "a date night is booked");
+  assert.ok(
+    (await getState(wedId)).calendar.some((e: any) => e.source_id === `romance-date-${wedId}-npc-friend-yetunde`),
+    "the date night is in the Calendar",
+  );
+  domain.advanceTime(wedId, 3);
+  const dateRow = db.prepare("SELECT status FROM romance_schedule WHERE player_id = ? AND kind = 'date_night' ORDER BY at DESC LIMIT 1").get(wedId) as { status: string };
+  assert.equal(dateRow.status, "done", "the date night comes due and happens");
+  assert.ok(
+    db.prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-friend-yetunde' AND summary LIKE '%cinema night%' LIMIT 1").get(wedId),
+    "the date night leaves a memory",
+  );
+
+  // Anniversaries: a forgotten one stings, a shared one is celebrated.
+  const marriedAt = String(
+    (db.prepare("SELECT married_at FROM characters WHERE player_id = ?").get(wedId) as { married_at: string }).married_at,
+  );
+  const ann1 = new Date(Date.parse(marriedAt) + 30 * 86400000).toISOString();
+  const ann1Pre = new Date(Date.parse(ann1) - 2 * 86400000).toISOString();
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(ann1Pre, wedId);
+  romance.tickRomance(wedId, ann1Pre);
+  assert.ok(
+    (await getState(wedId)).calendar.some((e: any) => e.source_id === `romance-anniversary-${wedId}` && e.status === "scheduled"),
+    "the anniversary lands in the Calendar ahead of time",
+  );
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(ann1, wedId);
+  romance.tickRomance(wedId, ann1);
+  const ann1Row = db.prepare("SELECT id, status FROM romance_schedule WHERE player_id = ? AND kind = 'anniversary' ORDER BY at ASC LIMIT 1").get(wedId) as {
+    id: string;
+    status: string;
+  };
+  assert.equal(ann1Row.status, "due", "the anniversary day is marked due");
+  const ann1Next = new Date(Date.parse(ann1) + 86400000).toISOString();
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(ann1Next, wedId);
+  romance.tickRomance(wedId, ann1Next);
+  assert.equal(
+    (db.prepare("SELECT status FROM romance_schedule WHERE id = ?").get(ann1Row.id) as { status: string }).status,
+    "missed",
+    "a forgotten anniversary is marked missed",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM notifications WHERE player_id = ? AND title = 'You missed your anniversary' LIMIT 1").get(wedId),
+    "the player is told about the missed anniversary",
+  );
+  const ann2 = new Date(Date.parse(marriedAt) + 60 * 86400000).toISOString();
+  const ann2Pre = new Date(Date.parse(ann2) - 2 * 86400000).toISOString();
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(ann2Pre, wedId);
+  romance.tickRomance(wedId, ann2Pre);
+  const ann2Row = db.prepare("SELECT id FROM romance_schedule WHERE player_id = ? AND kind = 'anniversary' AND status = 'scheduled' ORDER BY at DESC LIMIT 1").get(wedId) as {
+    id: string;
+  } | undefined;
+  assert.ok(ann2Row, "the next anniversary is scheduled");
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(ann2, wedId);
+  romance.tickRomance(wedId, ann2);
+  romance.touchRomance(wedId, "npc-friend-yetunde", ann2);
+  assert.equal(
+    (db.prepare("SELECT status FROM romance_schedule WHERE id = ?").get(ann2Row!.id) as { status: string }).status,
+    "celebrated",
+    "time together on the day celebrates the anniversary",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM notifications WHERE player_id = ? AND title = 'Anniversary celebrated' LIMIT 1").get(wedId),
+    "the player hears the anniversary went well",
+  );
+
+  // Pregnancy reveal and in-law visits.
+  const revealNow = ann2;
+  db.prepare(
+    "UPDATE family_pregnancies SET stage = 'confirmed', conceived_at = ?, due_at = ?, reveal_at = NULL WHERE player_id = ? AND number = 1",
+  ).run(
+    new Date(Date.parse(revealNow) - 30 * 86400000).toISOString(),
+    new Date(Date.parse(revealNow) + 250 * 86400000).toISOString(),
+    wedId,
+  );
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(revealNow, wedId);
+  romance.tickRomance(wedId, revealNow);
+  assert.ok(
+    db.prepare("SELECT reveal_at FROM family_pregnancies WHERE player_id = ? AND number = 1").get(wedId)?.reveal_at,
+    "the pregnancy is revealed once",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM notifications WHERE player_id = ? AND title = 'We are having a baby' LIMIT 1").get(wedId),
+    "the player hears the reveal",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM memories WHERE player_id = ? AND npc_id = 'npc-bisi' AND summary LIKE '%pregnant%' LIMIT 1").get(wedId),
+    "friends remember the news",
+  );
+  const inlawRow = db.prepare("SELECT id, at, status FROM romance_schedule WHERE player_id = ? AND kind = 'inlaw_visit' ORDER BY at DESC LIMIT 1").get(wedId) as {
+    id: string;
+    at: string;
+    status: string;
+  };
+  assert.equal(inlawRow.status, "scheduled", "an in-law visit is scheduled");
+  assert.ok(
+    (await getState(wedId)).calendar.some((e: any) => e.source_id === `romance-inlaw-${wedId}` && e.status === "scheduled"),
+    "the in-law visit is in the Calendar",
+  );
+  const visitAt = String(inlawRow.at);
+  db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run(visitAt, wedId);
+  romance.touchRomance(wedId, "npc-friend-yetunde", visitAt);
+  romance.tickRomance(wedId, visitAt);
+  assert.equal(
+    (db.prepare("SELECT status FROM romance_schedule WHERE id = ?").get(inlawRow.id) as { status: string }).status,
+    "done",
+    "the in-law visit happens on its day",
+  );
+  assert.ok(
+    db.prepare("SELECT id FROM notifications WHERE player_id = ? AND title = 'A warm in-law visit' LIMIT 1").get(wedId),
+    "a warm visit is reported",
+  );
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) and the extended romance (attached women, compromise, rings, rejection aftermath, Kemi's rival, wedding planner, guests and RSVPs, ceremony beats, Kemi's cold moment, honeymoon, date nights, anniversaries, pregnancy reveal and in-law visits) all work.");
 }
 
 if (mode === "child") {

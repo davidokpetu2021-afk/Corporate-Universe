@@ -84,6 +84,42 @@ assert.match(kemiRomance, /do not raise your feelings/, "cash flaunting does not
 assert.match(kemiRomance, /Shared moments/, "shared moments and sweet talk do move them");
 assert.match(kemiRomance, /You want marriage more than the others/, "Kemi pushes hardest for marriage");
 assert.match(kemiRomance, /not heard from the player in 3 game days/, "the missing-you rule reaches the prompt");
+const attachedRomance = romancePrompt({
+  npc: { name: "Zainab Yusuf" },
+  romance: {
+    stage: "friend",
+    gateOpen: false,
+    gateAt: "2026-04-05T08:00:00.000Z",
+    wish: 35,
+    isFriend: false,
+    isKemi: false,
+    proposedByHer: false,
+    missedDays: 0,
+    tangoBlocked: null,
+    availability: "attached-closed",
+    partnerName: "Tunde Bakare",
+    partnerStatus: "engaged",
+  },
+} as never);
+assert.match(attachedRomance, /engaged to Tunde Bakare/, "an attached woman's prompt names her partner");
+assert.match(attachedRomance, /do not flirt back/, "an attached woman stays loyal in the prompt");
+const rivalRomance = romancePrompt({
+  npc: { name: "Kemi Okonkwo" },
+  romance: {
+    stage: "dating",
+    gateOpen: true,
+    gateAt: "2026-04-05T08:00:00.000Z",
+    wish: 85,
+    isFriend: true,
+    isKemi: true,
+    proposedByHer: false,
+    missedDays: 0,
+    tangoBlocked: null,
+    rivalName: "Tobi Adeyemi",
+    rivalDaysLeft: 12,
+  },
+} as never);
+assert.match(rivalRomance, /Tobi Adeyemi has been asking you out/, "the rival suitor reaches Kemi's prompt");
 
 // Bars must control complaints. Full bars forbid exhaustion talk; low bars report it.
 const fullBars = vitalsPrompt({

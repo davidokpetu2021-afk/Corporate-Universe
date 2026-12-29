@@ -467,12 +467,19 @@ export const api = {
     }),
   romanceAsk: (npcId: string) =>
     request<{ message: string; state: GameState }>("/api/romance/ask", { playerKey: getPlayerKey(), npcId }),
-  romancePropose: (npcId: string) =>
-    request<{ message: string; state: GameState }>("/api/romance/propose", { playerKey: getPlayerKey(), npcId }),
-  romanceAnswer: (npcId: string, accept: boolean) =>
-    request<{ message: string; state: GameState }>("/api/romance/answer", { playerKey: getPlayerKey(), npcId, accept }),
-  romanceWedding: (venueId: string, days: number) =>
-    request<{ message: string; state: GameState }>("/api/romance/wedding", { playerKey: getPlayerKey(), venueId, days }),
+  romancePropose: (npcId: string, ringId?: string) =>
+    request<{ message: string; state: GameState }>("/api/romance/propose", { playerKey: getPlayerKey(), npcId, ringId }),
+  romanceAnswer: (npcId: string, accept: boolean, ringId?: string) =>
+    request<{ message: string; state: GameState }>("/api/romance/answer", { playerKey: getPlayerKey(), npcId, accept, ringId }),
+  romanceWedding: (
+    venueId: string,
+    days: number,
+    details?: { outfit?: string; vowStyle?: string; guests?: string[]; toastNpcId?: string | null },
+  ) => request<{ message: string; state: GameState }>("/api/romance/wedding", { playerKey: getPlayerKey(), venueId, days, ...details }),
+  romanceHoneymoon: (destinationId: string) =>
+    request<{ message: string; state: GameState }>("/api/romance/honeymoon", { playerKey: getPlayerKey(), destinationId }),
+  romanceDate: (npcId: string, placeId?: string, days?: number) =>
+    request<{ message: string; state: GameState }>("/api/romance/date", { playerKey: getPlayerKey(), npcId, placeId, days }),
   adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
   adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>

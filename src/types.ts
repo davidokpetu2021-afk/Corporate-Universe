@@ -1165,6 +1165,29 @@ export interface RomanceCandidateInfo {
   weddingVenue: string | null;
   datingDays: number;
   missedDays: number;
+  availability: string;
+  partnerName: string | null;
+  partnerStatus: string | null;
+  canCompromise: boolean;
+  rivalName: string | null;
+  rivalDaysLeft: number;
+  leftPartner: boolean;
+  recentlyRejected: boolean;
+}
+
+export interface CeremonyInfo {
+  at: string;
+  venueId: string;
+  venueName: string;
+  bride: string;
+  outfit: string;
+  vows: string;
+  ring: string;
+  witnesses: string[];
+  absent: { name: string; rsvp: string }[];
+  toast: { by: string | null; line: string } | null;
+  lines: string[];
+  reactions: string[];
 }
 
 export interface RomanceInfo {
@@ -1174,6 +1197,11 @@ export interface RomanceInfo {
   gateDaysLeft: number;
   ringCost: number;
   venues: { id: string; name: string; blurb: string }[];
+  rings: { id: string; name: string; cost: number; affection: number; blurb: string }[];
+  outfits: { id: string; name: string; line: string }[];
+  vowStyles: { id: string; name: string }[];
+  honeymoons: { id: string; name: string; cost: number; days: number; line: string }[];
+  datePlaces: { id: string; name: string; cost: number; affection: number; line: string; detail: string }[];
   married: boolean;
   engaged: boolean;
   spouse: { id: string; name: string; role: string; marriedAt: string | null; weddingVenue: string | null; missedDays: number } | null;
@@ -1186,6 +1214,14 @@ export interface RomanceInfo {
     weddingVenue: string | null;
     proposedByHer: boolean;
   } | null;
+  wedding: {
+    outfit: string;
+    vowStyle: string;
+    guests: { npc_id: string; name: string; rsvp: string }[];
+    toastNpcId: string | null;
+    ceremony: CeremonyInfo | null;
+    honeymoon: { id: string; name: string; cost: number; at: string | null; doneAt: string | null } | null;
+  };
   candidates: RomanceCandidateInfo[];
 }
 

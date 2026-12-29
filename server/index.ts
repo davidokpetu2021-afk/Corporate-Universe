@@ -91,7 +91,7 @@ import {
   setupAdminPassword,
 } from "./admin.ts";
 import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
-import { answerProposal, askOut, planWedding, propose as proposeRomance } from "./romance.ts";
+import { answerProposal, askOut, bookHoneymoon, planDateNight, planWedding, propose as proposeRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { one } from "./domain.ts";
@@ -681,7 +681,7 @@ app.post("/api/romance/ask", (req, res, next) => {
 app.post("/api/romance/propose", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
-    const result = proposeRomance(player.id as string, req.body?.npcId);
+    const result = proposeRomance(player.id as string, req.body?.npcId, undefined, req.body?.ringId);
     res.json({ ...result, state: getState(player.id as string) });
   } catch (error) {
     next(error);
@@ -691,7 +691,7 @@ app.post("/api/romance/propose", (req, res, next) => {
 app.post("/api/romance/answer", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
-    const result = answerProposal(player.id as string, req.body?.npcId, req.body?.accept === true);
+    const result = answerProposal(player.id as string, req.body?.npcId, req.body?.accept === true, undefined, req.body?.ringId);
     res.json({ ...result, state: getState(player.id as string) });
   } catch (error) {
     next(error);
@@ -701,7 +701,32 @@ app.post("/api/romance/answer", (req, res, next) => {
 app.post("/api/romance/wedding", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
-    const result = planWedding(player.id as string, req.body?.venueId, req.body?.days);
+    const result = planWedding(player.id as string, req.body?.venueId, req.body?.days, undefined, {
+      outfit: req.body?.outfit,
+      vowStyle: req.body?.vowStyle,
+      guests: req.body?.guests,
+      toastNpcId: req.body?.toastNpcId,
+    });
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/honeymoon", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = bookHoneymoon(player.id as string, req.body?.destinationId);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/date", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = planDateNight(player.id as string, req.body?.npcId, req.body?.placeId, req.body?.days);
     res.json({ ...result, state: getState(player.id as string) });
   } catch (error) {
     next(error);
