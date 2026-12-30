@@ -262,7 +262,7 @@ export function adminDeletePlayer(rawPlayerId: unknown): { ok: true; id: string 
 
 /** Read-only summary of every player in the current database. */
 export function adminPlayers() {
-  const players = many("SELECT id, display_name, created_at FROM players ORDER BY created_at DESC");
+  const players = many("SELECT id, display_name, created_at, password_hash FROM players ORDER BY created_at DESC");
   const summaries = players.map((player) => {
     const playerId = String(player.id);
     const save = one(
@@ -331,6 +331,7 @@ export function adminPlayers() {
       id: playerId,
       displayName: String(player.display_name),
       createdAt: String(player.created_at),
+      hasPassword: Boolean(player.password_hash),
       game: save
         ? {
             now,

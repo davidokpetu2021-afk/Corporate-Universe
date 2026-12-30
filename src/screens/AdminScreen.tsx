@@ -29,6 +29,16 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
+const DORMANT_DAYS = 7;
+const DORMANT_MS = DORMANT_DAYS * 86400000;
+
+/** A save is dormant when it was never seen or has been idle for 7 days. */
+function isDormant(player: AdminPlayerSummary): boolean {
+  const seen = player.game?.lastSeenAt;
+  if (!seen) return true;
+  return Date.now() - Date.parse(seen) > DORMANT_MS;
+}
+
 function PlayerCard({ player, onDelete }: { player: AdminPlayerSummary; onDelete: (id: string) => Promise<void> }) {
   const char = player.character;
   const active = char?.status === "Active";
@@ -43,7 +53,10 @@ function PlayerCard({ player, onDelete }: { player: AdminPlayerSummary; onDelete
             {char ? `${char.name}, ${char.age}` : "No character yet"} · joined {shortDate(player.createdAt)}
           </span>
         </div>
-        <span className={`pill ${active ? "good" : char ? "warn" : ""}`.trim()}>{char?.status ?? "No character"}</span>
+        <div className="row" style={{ gap: 4 }}>
+          {!player.hasPassword ? <span className="pill warn">No password</span> : null}
+          <span className={`pill ${active ? "good" : char ? "warn" : ""}`.trim()}>{char?.status ?? "No character"}</span>
+        </div>
       </div>
 
       <dl className="admin-facts">
@@ -195,6 +208,7 @@ export default function AdminScreen() {
   const [busy, setBusy] = useState(false);
   const [data, setData] = useState<AdminPlayersResponse | null>(null);
   const [query, setQuery] = useState("");
+  const [saveFilter, setSaveFilter] = useState<"all" | "dormant" | "nopassword" | "both">("all");
   const [refreshing, setRefreshing] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState("");
@@ -449,12 +463,23 @@ export default function AdminScreen() {
     setStorageNotice(null);
   };
 
+  const filterCounts = useMemo(() => {
+    const players = data?.players ?? [];
+    const dormant = players.filter(isDormant).length;
+    const noPassword = players.filter((p) => !p.hasPassword).length;
+    const both = players.filter((p) => isDormant(p) && !p.hasPassword).length;
+    return { all: players.length, dormant, nopassword: noPassword, both };
+  }, [data]);
+
   const filtered = useMemo(() => {
     if (!data) return [];
     const needle = query.trim().toLowerCase();
-    if (!needle) return data.players;
-    return data.players.filter((player) =>
-      [
+    return data.players.filter((player) => {
+      if (saveFilter === "dormant" && !isDormant(player)) return false;
+      if (saveFilter === "nopassword" && player.hasPassword) return false;
+      if (saveFilter === "both" && !(isDormant(player) && !player.hasPassword)) return false;
+      if (!needle) return true;
+      return [
         player.displayName,
         player.character?.name ?? "",
         player.character?.locationName ?? "",
@@ -465,9 +490,9 @@ export default function AdminScreen() {
       ]
         .join(" ")
         .toLowerCase()
-        .includes(needle),
-    );
-  }, [data, query]);
+        .includes(needle);
+    });
+  }, [data, query, saveFilter]);
 
   return (
     <div className="app-shell admin-shell">
@@ -717,13 +742,27 @@ export default function AdminScreen() {
                 )}
               </div>
             ) : null}
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search a player, job, business or place"
-              aria-label="Search players"
-            />
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <select
+                className="input grow"
+                value={saveFilter}
+                onChange={(e) => setSaveFilter(e.target.value as typeof saveFilter)}
+                aria-label="Filter players by save state"
+              >
+                <option value="all">All players ({filterCounts.all})</option>
+                <option value="dormant">Dormant {DORMANT_DAYS}+ days ({filterCounts.dormant})</option>
+                <option value="nopassword">No password ({filterCounts.nopassword})</option>
+                <option value="both">Dormant and no password ({filterCounts.both})</option>
+              </select>
+              <input
+                type="search"
+                className="grow"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search a player, job, business or place"
+                aria-label="Search players"
+              />
+            </div>
             {filtered.length === 0 ? (
               <div className="card muted">
                 {data.players.length === 0 ? "No players have started yet." : "No player matches this search."}

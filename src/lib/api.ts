@@ -80,6 +80,7 @@ export interface AdminPlayerSummary {
   id: string;
   displayName: string;
   createdAt: string;
+  hasPassword: boolean;
   game: { now: string | null; day: number; objective: string; lastSeenAt: string | null } | null;
   character: {
     name: string;
