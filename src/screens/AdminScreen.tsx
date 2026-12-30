@@ -29,9 +29,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-function PlayerCard({ player }: { player: AdminPlayerSummary }) {
+function PlayerCard({ player, onDelete }: { player: AdminPlayerSummary; onDelete: (id: string) => Promise<void> }) {
   const char = player.character;
   const active = char?.status === "Active";
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   return (
     <article className="card admin-player">
       <div className="row between admin-player-head">
@@ -146,6 +148,40 @@ function PlayerCard({ player }: { player: AdminPlayerSummary }) {
           </dd>
         </div>
       </dl>
+
+      <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+        {confirmDelete ? (
+          <>
+            <span className="small muted" style={{ flex: "1 1 100%" }}>
+              Delete this profile and all of its game data? This cannot be undone.
+            </span>
+            <button
+              className="btn btn-sm btn-ghost"
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </button>
+            <button
+              className="btn btn-sm btn-danger"
+              type="button"
+              disabled={deleting}
+              onClick={async () => {
+                setDeleting(true);
+                await onDelete(player.id);
+                setDeleting(false);
+              }}
+            >
+              {deleting ? "Deleting…" : "Confirm delete"}
+            </button>
+          </>
+        ) : (
+          <button className="btn btn-sm btn-ghost" type="button" onClick={() => setConfirmDelete(true)}>
+            Delete profile
+          </button>
+        )}
+      </div>
     </article>
   );
 }
@@ -376,6 +412,23 @@ export default function AdminScreen() {
       setError(err instanceof Error ? err.message : "Could not restore the backup.");
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const removePlayer = async (playerId: string) => {
+    const token = getAdminToken();
+    if (!token) return;
+    setError(null);
+    try {
+      await api.adminDeletePlayer(token, playerId);
+      await loadPlayers(token);
+    } catch (err) {
+      if (err instanceof ApiError && /sign|expired|required/i.test(err.message)) {
+        setAdminToken("");
+        setData(null);
+        setHasPassword(true);
+      }
+      setError(err instanceof Error ? err.message : "Could not delete that profile.");
     }
   };
 
@@ -678,7 +731,7 @@ export default function AdminScreen() {
             ) : (
               <div className="col" style={{ gap: 10 }}>
                 {filtered.map((player) => (
-                  <PlayerCard key={player.id} player={player} />
+                  <PlayerCard key={player.id} player={player} onDelete={removePlayer} />
                 ))}
               </div>
             )}

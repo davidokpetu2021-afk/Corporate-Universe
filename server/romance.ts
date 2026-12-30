@@ -288,13 +288,13 @@ export function resetRomance(playerId: string): void {
   // Clear intimacy history and suspicion clues.
   run("DELETE FROM tango_memory WHERE player_id = ?", playerId);
   run("DELETE FROM memories WHERE player_id = ? AND memory_type = 'suspicion'", playerId);
-  // Strangers and distant contacts never keep high affection outside a real romance.
+  // Strangers and distant contacts stop below a real romance.
   const rels = many("SELECT npc_id FROM relationships WHERE player_id = ?", playerId);
   for (const r of rels) {
     const nid = String(r.npc_id);
     if (isOldFriend(nid)) continue;
     const rel = one("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, nid);
-    const capped = Math.min(Number(rel?.affection ?? 0), 49);
+    const capped = Math.min(Number(rel?.affection ?? 0), 69);
     run("UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?", capped, now, playerId, nid);
   }
   run("UPDATE characters SET romance_reset_v2 = 1 WHERE player_id = ?", playerId);
@@ -1876,11 +1876,10 @@ export function romanceOverview(playerId: string) {
      LEFT JOIN courtships c ON c.player_id = r.player_id AND c.npc_id = r.npc_id
      WHERE r.player_id = ? AND n.gender = 'female' AND n.death_date IS NULL AND n.age >= 21 AND COALESCE(n.extra, 0) = 0
        AND r.kind NOT IN ('family','mother','father','sibling','daughter','son')
-       AND (r.kind IN ('friend','partner','spouse') OR n.id IN ('npc-kemi','npc-bisi','npc-friend-yetunde','npc-adaeze','npc-ngozi') OR r.trust >= 45)
+       AND (n.id IN ('npc-kemi','npc-bisi','npc-friend-yetunde') OR COALESCE(c.stage, 'friend') != 'friend' OR r.affection >= 65)
      ORDER BY CASE COALESCE(c.stage, 'friend')
        WHEN 'engaged' THEN 0 WHEN 'married' THEN 1 WHEN 'dating' THEN 2 ELSE 3 END,
-       COALESCE(c.last_interaction_at, r.updated_at) DESC, r.affection DESC
-     LIMIT 12`,
+       COALESCE(c.last_interaction_at, r.updated_at) DESC, r.affection DESC`,
     playerId,
   );
   const candidates: RomanceCandidate[] = rows.map((row) => {

@@ -80,6 +80,8 @@ async function checkNpc(): Promise<void> {
   } = domain;
 
   const playerId = createCharacter("npc-check-key-1234", {
+    playerName: "Npc Check",
+    password: "secret123",
     firstName: "Tunde",
     surname: "Bello",
     age: 28,
@@ -1519,6 +1521,8 @@ async function checkNpc(): Promise<void> {
   // 41. Dynamic DealRoom contracts need a staff quota, more staff means more
   // contracts at once, and bought businesses show their own income.
   const dealsId = createCharacter("npc-deals-check-key-5678", {
+    playerName: "Deals Check",
+    password: "secret123",
     firstName: "Ada",
     surname: "Obi",
     age: 30,
@@ -1720,8 +1724,11 @@ async function checkNpc(): Promise<void> {
   // 42. Romance rewire: single start, hidden dating, the 3-month gate, Kemi's
   // push, the ring cost, the wedding day, missing-you, the money rule, other
   // women marrying with longer advances, and the one intimacy gate.
+  let bachelorCount = 0;
   const makeBachelor = (key: string, firstName: string) =>
     createCharacter(key, {
+      playerName: `B${++bachelorCount} ${firstName}`.slice(0, 30),
+      password: "secret123",
       firstName,
       surname: "Ojo",
       age: 28,
@@ -1907,7 +1914,15 @@ async function checkNpc(): Promise<void> {
   const attachedId = makeBachelor("romance-check-key-7890", "Femi");
   db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(morning, new Date().toISOString(), attachedId);
   let attachedState = await getState(attachedId);
+  assert.deepEqual(
+    (attachedState.romance?.candidates ?? []).map((c: any) => c.npc_id).sort(),
+    ["npc-bisi", "npc-friend-yetunde", "npc-kemi"],
+    "romance starts with the three close friends only",
+  );
+  db.prepare("UPDATE relationships SET affection = 65 WHERE player_id = ? AND npc_id IN ('npc-zainab','npc-adaeze')").run(attachedId);
+  attachedState = await getState(attachedId);
   const zainab = attachedState.romance?.candidates.find((c: any) => c.npc_id === "npc-zainab");
+  assert.ok(zainab, "a woman enters the romance list at affection 65")
   assert.equal(zainab?.availability, "attached-closed", "Zainab is engaged and not available");
   assert.equal(zainab?.partnerName, "Tunde Bakare", "an attached woman shows her partner");
   assert.equal(zainab?.canAskOut, false, "an engaged woman cannot be asked out");

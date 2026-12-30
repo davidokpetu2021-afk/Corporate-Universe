@@ -327,6 +327,8 @@ function ensureColumn(table: string, column: string, definition: string) {
   }
 }
 
+ensureColumn("players", "password_salt", "TEXT");
+ensureColumn("players", "password_hash", "TEXT");
 ensureColumn("messages", "meta", "TEXT");
 ensureColumn("messages", "channel", "TEXT NOT NULL DEFAULT 'phone'");
 ensureColumn("saves", "last_seen_at", "TEXT");

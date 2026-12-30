@@ -19,8 +19,10 @@ const ATTIRE = ["Business formal", "Smart casual", "Corporate minimal", "Creativ
 const STEPS = ["Identity", "Background", "Drive", "Path", "Attributes", "Review"];
 
 export default function Onboarding() {
-  const { config, createCharacter, restoreSave, error, busy, offline } = useGame();
+  const { config, createCharacter, restoreSave, loginPlayer, error, busy, offline } = useGame();
   const [step, setStep] = useState(0);
+  const [playerName, setPlayerName] = useState("");
+  const [password, setPassword] = useState("");
   const [firstName, setFirstName] = useState("");
   const [surname, setSurname] = useState("");
   const [age, setAge] = useState(27);
@@ -45,6 +47,9 @@ export default function Onboarding() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [recovery, setRecovery] = useState("");
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const [loginName, setLoginName] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
 
   // Hooks must run in the same order on every render, so this stays above the early return.
   const spent = useMemo(() => Object.values(allocation).reduce((a, b) => a + b, 0), [allocation]);
@@ -76,7 +81,12 @@ export default function Onboarding() {
   };
 
   const canContinue = [
-    firstName.trim().length >= 2 && surname.trim().length >= 2 && age >= 21 && age <= 60,
+    playerName.trim().length >= 2 &&
+      password.length >= 6 &&
+      firstName.trim().length >= 2 &&
+      surname.trim().length >= 2 &&
+      age >= 21 &&
+      age <= 60,
     Boolean(background),
     Boolean(personality),
     Boolean(path),
@@ -85,13 +95,17 @@ export default function Onboarding() {
   ][step];
 
   const problem = [
-    firstName.trim().length < 2
-      ? "Enter a first name of at least 2 letters."
-      : surname.trim().length < 2
-        ? "Enter a surname of at least 2 letters."
-        : age < 21 || age > 60
-          ? "Age must be from 21 to 60."
-          : "",
+    playerName.trim().length < 2
+      ? "Enter a player name of at least 2 letters."
+      : password.length < 6
+        ? "Use at least 6 characters for the password."
+        : firstName.trim().length < 2
+          ? "Enter a first name of at least 2 letters."
+          : surname.trim().length < 2
+            ? "Enter a surname of at least 2 letters."
+            : age < 21 || age > 60
+              ? "Age must be from 21 to 60."
+              : "",
     "Choose one background to continue.",
     "Choose one personality orientation to continue.",
     "Choose one starting path to continue.",
@@ -116,6 +130,8 @@ export default function Onboarding() {
   const submit = async () => {
     setLocalError(null);
     await createCharacter({
+      playerName: playerName.trim(),
+      password,
       firstName: firstName.trim(),
       surname: surname.trim(),
       age,
@@ -136,10 +152,58 @@ export default function Onboarding() {
       <div className="col" style={{ gap: 8 }}>
         <span className="brand-mark">THE CORPORATE UNIVERSE</span>
         <h1 className="page-title">{STEPS[step]}</h1>
-        <Collapse title="Restore a saved game" summary="Recovery code">
+        <Collapse title="Open a saved game" summary="Sign in or recovery code">
+          <div className="col" style={{ gap: 8 }}>
+            <label className="field-label" htmlFor="onboard-login-name">
+              Player name
+            </label>
+            <input
+              id="onboard-login-name"
+              className="input"
+              value={loginName}
+              onChange={(e) => {
+                setLoginName(e.target.value);
+                setLoginError(null);
+              }}
+              placeholder="Your player name"
+              autoComplete="username"
+            />
+            <label className="field-label" htmlFor="onboard-login-password">
+              Password
+            </label>
+            <input
+              id="onboard-login-password"
+              className="input"
+              type="password"
+              value={loginPassword}
+              onChange={(e) => {
+                setLoginPassword(e.target.value);
+                setLoginError(null);
+              }}
+              placeholder="Your password"
+              autoComplete="current-password"
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy !== null || loginName.trim().length < 2 || loginPassword.length < 6}
+              onClick={async () => {
+                setLoginError(null);
+                const problem = await loginPlayer(loginName, loginPassword);
+                if (problem) setLoginError(problem);
+              }}
+            >
+              Sign in
+            </button>
+            {loginError ? (
+              <span className="small" style={{ color: "var(--bad)" }}>
+                {loginError}
+              </span>
+            ) : null}
+          </div>
           <div className="col" style={{ gap: 8 }}>
             <label className="field-label" htmlFor="onboard-recovery">
-              Recovery code
+              Or use a recovery code
             </label>
             <input
               id="onboard-recovery"
@@ -188,6 +252,40 @@ export default function Onboarding() {
 
       {step === 0 ? (
         <div className="col" style={{ gap: 14 }}>
+          <div className="row" style={{ gap: 10 }}>
+            <div className="field grow">
+              <label className="field-label" htmlFor="playerName">
+                Player name
+              </label>
+              <input
+                id="playerName"
+                name="playerName"
+                autoComplete="username"
+                autoCapitalize="words"
+                inputMode="text"
+                enterKeyHint="next"
+                value={playerName}
+                onChange={(e) => setPlayerName(e.target.value)}
+                maxLength={30}
+              />
+              <span className="small muted">Use it with your password to open this game.</span>
+            </div>
+            <div className="field grow">
+              <label className="field-label" htmlFor="playerPassword">
+                Password
+              </label>
+              <input
+                id="playerPassword"
+                name="playerPassword"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                maxLength={100}
+              />
+              <span className="small muted">At least 6 characters.</span>
+            </div>
+          </div>
           <div className="row" style={{ gap: 10 }}>
             <div className="field grow">
               <label className="field-label" htmlFor="firstName">

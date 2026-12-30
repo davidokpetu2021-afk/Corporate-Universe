@@ -137,6 +137,8 @@ export interface AdminCheckResponse {
 export const api = {
   config: () => request<GameConfig>("/api/config"),
   deleteGame: () => request<{ ok: boolean }>("/api/player/delete", { playerKey: getPlayerKey() }),
+  loginPlayer: (name: string, password: string) =>
+    request<{ playerKey: string }>("/api/player/login", { name, password }),
   rotateRecoveryCode: (playerKey: string) =>
     request<{ playerKey: string }>("/api/player/rotate", { playerKey }),
   adminStatus: () => request<{ hasPassword: boolean; hasRecoveryCode: boolean }>("/api/admin/status"),
@@ -151,6 +153,8 @@ export const api = {
   adminLogout: (token: string) => request<{ ok: boolean }>("/api/admin/logout", { token }),
   adminPlayers: (token: string) =>
     request<AdminPlayersResponse>("/api/admin/players", undefined, { Authorization: `Bearer ${token}` }),
+  adminDeletePlayer: (token: string, playerId: string) =>
+    request<{ ok: boolean; id: string }>("/api/admin/players/delete", { playerId }, { Authorization: `Bearer ${token}` }),
   adminStorage: (token: string) =>
     request<AdminStorageResponse>("/api/admin/storage", undefined, { Authorization: `Bearer ${token}` }),
   adminCheckBackup: (token: string, name: string) =>

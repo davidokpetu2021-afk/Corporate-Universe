@@ -20,6 +20,7 @@ const BusinessScreen = lazy(() => import("./screens/BusinessScreen"));
 const ProfileScreen = lazy(() => import("./screens/ProfileScreen"));
 const LifeScreen = lazy(() => import("./screens/LifeScreen"));
 const AboutScreen = lazy(() => import("./screens/AboutScreen"));
+const GameOverScreen = lazy(() => import("./screens/GameOverScreen"));
 const PhoneScreen = lazy(() => import("./screens/phone/PhoneScreen"));
 
 function LazyFallback() {
@@ -62,6 +63,14 @@ function Root() {
     return (
       <Suspense fallback={<LazyFallback />}>
         <Onboarding />
+      </Suspense>
+    );
+  }
+
+  if (state.gameOver) {
+    return (
+      <Suspense fallback={<LazyFallback />}>
+        <GameOverScreen />
       </Suspense>
     );
   }

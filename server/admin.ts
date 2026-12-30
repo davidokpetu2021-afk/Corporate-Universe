@@ -3,6 +3,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { db } from "./db.ts";
 import { RuleError } from "./hooks.ts";
+import { deletePlayerById } from "./account.ts";
 import { LOCATIONS } from "./world.ts";
 
 type Row = Record<string, unknown>;
@@ -250,6 +251,13 @@ function lifeStatus(character: Row | undefined, now: string | null): string {
   if (character.jail_until && now && String(character.jail_until) > now) return "In a police cell";
   if (character.hospital_until && now && String(character.hospital_until) > now) return "In hospital";
   return "Active";
+}
+
+/** Delete one player profile and all of its save data. */
+export function adminDeletePlayer(rawPlayerId: unknown): { ok: true; id: string } {
+  const id = String(rawPlayerId ?? "");
+  deletePlayerById(id);
+  return { ok: true, id };
 }
 
 /** Read-only summary of every player in the current database. */

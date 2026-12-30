@@ -28,6 +28,8 @@ async function checkMoney(): Promise<void> {
   } = await import("../server/domain.ts");
   const key = `money-check-${Date.now()}-abcdef`;
   const playerId = createCharacter(key, {
+    playerName: "Money Check",
+    password: "secret123",
     firstName: "Tola",
     surname: "Bello",
     age: 28,

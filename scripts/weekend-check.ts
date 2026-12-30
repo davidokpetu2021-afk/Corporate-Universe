@@ -25,6 +25,8 @@ async function checkWeekend(): Promise<void> {
   } = await import("../server/domain.ts");
 
   const playerId = createCharacter("weekend-check-key-1234", {
+    playerName: "Weekend Check",
+    password: "secret123",
     firstName: "Ada",
     surname: "Eze",
     age: 27,

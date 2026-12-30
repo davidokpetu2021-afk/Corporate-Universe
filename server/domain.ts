@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
+import { newPlayerPassword } from "./account.ts";
 import { monthlySpendingFromRows, weeklySummaryFor } from "./weekly.ts";
 import { decideNoticeAction, isLifeEventNotification, noticeTitle } from "./noticeRules.ts";
 import { storyBeat, storyEffect, storyEffectLine, storyYear } from "./storyline.ts";
@@ -647,6 +648,7 @@ const ROUTINE_KINDS = new Set([
   "sports",
   "civic",
   "social",
+  "nightlife",
   "away",
 ]);
 
@@ -764,6 +766,13 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
     if (hour >= 13 && hour < 17) return { location: baseWork, activity: "working" };
     if (hour >= 8 && hour < 9) return { location: HOME_LOCATION, activity: "getting ready" };
     return { location: HOME_LOCATION, activity: "at home" };
+  }
+
+  // Night lounge regulars: out at the lounge from 19:00 until midnight.
+  if (kind === "nightlife") {
+    if (hour >= 19) return { location: baseWork, activity: "working the lounge" };
+    if (hour >= 18) return { location: HOME_LOCATION, activity: "getting ready for the night" };
+    return { location: HOME_LOCATION, activity: hour < 6 ? "asleep" : "at home" };
   }
 
   // Social regulars: out at the mall or park in the afternoon and evening.
@@ -1263,6 +1272,10 @@ export function requirePlayer(playerKey: unknown): Row {
   }
   const player = one("SELECT * FROM players WHERE player_key = ?", playerKey);
   if (!player) throw new GameError("No save on this device. Create a character.", 404);
+  // A game that has ended cannot take any more actions.
+  if (one("SELECT game_over_at FROM characters WHERE player_id = ? AND game_over_at IS NOT NULL", player.id)) {
+    throw new GameError("This game has ended. Start a new game to play again.", 410);
+  }
   return player;
 }
 
@@ -3103,6 +3116,8 @@ run(`UPDATE relationships SET stage = CASE
 END WHERE stage IS NULL OR stage = 'stranger'`);
 
 export interface CharacterInput {
+  playerName: string;
+  password: string;
   firstName: string;
   surname: string;
   preferredName?: string;
@@ -3156,6 +3171,14 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   const surname = (input.surname ?? "").trim();
   if (firstName.length < 2 || firstName.length > 30) throw new GameError("First name must be 2-30 characters.");
   if (surname.length < 2 || surname.length > 30) throw new GameError("Surname must be 2-30 characters.");
+  const playerName = (input.playerName ?? "").trim();
+  if (playerName.length < 2 || playerName.length > 30) {
+    throw new GameError("Player name must be 2-30 characters.");
+  }
+  const password = newPlayerPassword(input.password);
+  if (one("SELECT id FROM players WHERE lower(display_name) = lower(?)", playerName)) {
+    throw new GameError("That player name is taken. Choose another.");
+  }
   if (!Number.isInteger(input.age) || input.age < 21 || input.age > 60) {
     throw new GameError("Age must be between 21 and 60.");
   }
@@ -3171,14 +3194,15 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
   const { attributes, background } = computeAttributes(input);
   const playerId = randomUUID();
   const characterId = randomUUID();
-  const displayName = `${firstName} ${surname}`;
   const startTime = START_TIME;
 
-  db.prepare("INSERT INTO players (id, player_key, display_name, created_at) VALUES (?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO players (id, player_key, display_name, created_at, password_salt, password_hash) VALUES (?, ?, ?, ?, ?, ?)").run(
     playerId,
     playerKey,
-    displayName,
+    playerName,
     nowIso(),
+    password.salt,
+    password.hash,
   );
   run(
     `INSERT INTO saves (id, player_id, world_id, now, day, objective, settings, save_version, last_seen_at)
@@ -6506,7 +6530,7 @@ function processDay(playerId: string, now: string, i: number) {
   const termRow = one("SELECT terminal_illness_until, game_over_at FROM characters WHERE player_id = ?", playerId);
   if (termRow?.terminal_illness_until && !termRow.game_over_at && Date.parse(now) >= Date.parse(String(termRow.terminal_illness_until))) {
     run("UPDATE characters SET game_over_at = ? WHERE player_id = ?", now, playerId);
-    gameHooks().notify(playerId, "hospital", "Game over", "The illness ran its course. The game ends here.", null, { priority: "high" });
+    notify(playerId, "hospital", "Game over", "The illness ran its course. The game ends here.", null, { priority: "high" });
   }
   advanceAdoption(playerId, now);
   settleMedicalBills(playerId, now);
@@ -9366,12 +9390,12 @@ function applyAiRelationshipAndAgreements(
       fear: clamp(Number(relationship.fear) + Number(d.fear || 0)),
       rivalry: clamp(Number(relationship.rivalry) + Number(d.rivalry || 0)),
     };
-    // Strangers and distant contacts never reach high affection on their own.
-    // Sex workers are business only. The three old friends are exempt.
+    // Strangers and distant contacts stop below a real romance. Sex workers
+    // are business only. The three old friends are exempt.
     if (isSexWorker(npcId)) next.affection = Math.min(next.affection, 5);
     else if (!isOldFriend(npcId)) {
       const cs = one("SELECT stage FROM courtships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-      if (!cs || String(cs.stage ?? "friend") === "friend") next.affection = Math.min(next.affection, 49);
+      if (!cs || String(cs.stage ?? "friend") === "friend") next.affection = Math.min(next.affection, 69);
     }
     run(
       `UPDATE relationships SET trust = ?, respect = ?, loyalty = ?, affection = ?, fear = ?, rivalry = ?, updated_at = ?, stage = ?
@@ -10564,7 +10588,7 @@ export function finalizeNpcAction(playerId: string, action: any, completionTime:
   if (isSexWorker(npcId) && isTangoAction(action.kind, label) && Math.random() < 0.7) {
     const until = new Date(Date.parse(clock) + 14 * 86400000).toISOString();
     run("UPDATE characters SET terminal_illness_until = ?, game_over_at = NULL WHERE player_id = ?", until, playerId);
-    gameHooks().notify(
+    notify(
       playerId,
       "hospital",
       "Terminal illness",

@@ -390,6 +390,7 @@ const COMMUNITY_OF_LOCATION: Record<string, string | null> = {
   "market-row": "market-row-quarter",
   "old-town-market": "old-town-lanes",
   "meridian-galleria": "galleria-leisure",
+  "ivory-lounge": "galleria-leisure",
   "meridian-fitness-club": "galleria-leisure",
   "innovation-hub": "innovation-crescent",
   "cedar-green-park": "cedar-heights",
@@ -964,6 +965,17 @@ export const LOCATIONS: LocationDef[] = [
       { id: "browse", name: "Browse shops", detail: "Look around the mall." },
       { id: "buy", name: "Buy", detail: "Purchase from a shop." },
       { id: "eat", name: "Eat", detail: "Visit the food court or a cafe." },
+    ],
+  },
+  {
+    id: "ivory-lounge",
+    name: "Ivory Lounge",
+    district: "Commercial",
+    districtId: "retail-entertainment",
+    blurb: "A late lounge near the Galleria. Music, drinks and a mixed crowd after dark.",
+    actions: [
+      { id: "meet", name: "Meet people", detail: "Talk to the crowd at the bar." },
+      { id: "drink", name: "Order a drink", detail: "Stay for one round." },
     ],
   },
   {
@@ -1558,6 +1570,7 @@ export const LOCATION_HOURS: Record<string, LocationHoursDef> = {
   "lagoon-view-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "cedar-court-hotel": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
   "unity-park-suites": { weekday: "00:00-24:00", weekend: "00:00-24:00", holiday: "00:00-24:00" },
+  "ivory-lounge": { weekday: "19:00-24:00", weekend: "19:00-24:00", holiday: "19:00-24:00" },
   "crown-district": { weekday: "08:00-18:00", weekend: "closed", holiday: "closed" },
   "vault-quarter": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
   "civic-square": { weekday: "08:00-16:00", weekend: "closed", holiday: "closed" },
@@ -1766,6 +1779,7 @@ export type NpcRoutineKind =
   | "sports"
   | "civic"
   | "social"
+  | "nightlife"
   | "away";
 
 export interface NpcRoutineSeed {
@@ -1829,6 +1843,9 @@ export const NPC_ROUTINES: Record<string, NpcRoutineSeed> = {
   "npc-friend-nnamdi": { kind: "away", work: "airport-hub" },
   "npc-friend-yetunde": { kind: "office" },
   "npc-friend-amara": { kind: "flexible" },
+  "npc-sw-amber": { kind: "nightlife", work: "ivory-lounge" },
+  "npc-sw-crystal": { kind: "nightlife", work: "ivory-lounge" },
+  "npc-sw-sapphire": { kind: "nightlife", work: "ivory-lounge" },
 };
 
 export const NPCS: NpcSeed[] = [
@@ -2897,7 +2914,7 @@ export const NPCS: NpcSeed[] = [
     companyId: null,
     age: 26,
     personality: "Cold, business-like, speaks in short lines. Does not waste time on small talk.",
-    bio: "Known only by her code name. Found in the lounges at night. Strictly about business and never entertains love talk.",
+    bio: "Known only by her code name. Found in the Ivory Lounge at night. Strictly about business and never entertains love talk.",
     locationId: "meridian-galleria",
     neighbourhoodId: "palm-grove-estate",
     schoolId: null,
@@ -2920,7 +2937,7 @@ export const NPCS: NpcSeed[] = [
     companyId: null,
     age: 24,
     personality: "Sharp, sometimes hostile, never softens for free.",
-    bio: "Known only by her code name. Found in the lounges at night. Strictly about business and never entertains love talk.",
+    bio: "Known only by her code name. Found in the Ivory Lounge at night. Strictly about business and never entertains love talk.",
     locationId: "meridian-galleria",
     neighbourhoodId: "palm-grove-estate",
     schoolId: null,
@@ -2943,7 +2960,7 @@ export const NPCS: NpcSeed[] = [
     companyId: null,
     age: 27,
     personality: "Quiet, watchful, hostile when pushed. Business only.",
-    bio: "Known only by her code name. Found in the lounges at night. Strictly about business and never entertains love talk.",
+    bio: "Known only by her code name. Found in the Ivory Lounge at night. Strictly about business and never entertains love talk.",
     locationId: "meridian-galleria",
     neighbourhoodId: "palm-grove-estate",
     schoolId: null,

@@ -1,6 +1,6 @@
 // Permanent deletion of one player account and all data tied to it.
 // Used when the player starts a new game: the old game is erased for good.
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { db } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 
@@ -87,6 +87,41 @@ export function rotatePlayerKey(rawPlayerKey: unknown): { playerKey: string } {
   return { playerKey: nextKey };
 }
 
+/** True when the password has a usable shape. */
+export function checkPlayerPasswordShape(raw: unknown): string {
+  if (typeof raw !== "string" || raw.length < 6) {
+    throw new RuleError("Password must be at least 6 characters.");
+  }
+  if (raw.length > 100) throw new RuleError("Password is too long.");
+  return raw;
+}
+
+/** Hash one player password with a fresh salt. */
+export function newPlayerPassword(raw: unknown): { salt: string; hash: string } {
+  const password = checkPlayerPasswordShape(raw);
+  const salt = randomBytes(16).toString("hex");
+  return { salt, hash: scryptSync(password, salt, 64).toString("hex") };
+}
+
+/** Open a save with the player name and password set at character creation. */
+export function loginPlayer(rawName: unknown, rawPassword: unknown): { playerKey: string } {
+  const name = typeof rawName === "string" ? rawName.trim().toLowerCase() : "";
+  const password = typeof rawPassword === "string" ? rawPassword : "";
+  if (!name || !password) throw new RuleError("Enter your player name and password.", 401);
+  const players = rows("SELECT id, player_key, password_salt, password_hash FROM players WHERE lower(display_name) = ?", name);
+  for (const player of players) {
+    const salt = player.password_salt ? String(player.password_salt) : "";
+    const stored = player.password_hash ? String(player.password_hash) : "";
+    if (!salt || !stored) continue;
+    const expected = Buffer.from(stored, "hex");
+    const actual = Buffer.from(scryptSync(password, salt, 64).toString("hex"), "hex");
+    if (expected.length === actual.length && timingSafeEqual(expected, actual)) {
+      return { playerKey: String(player.player_key) };
+    }
+  }
+  throw new RuleError("Wrong player name or password.", 401);
+}
+
 /**
  * Delete a player and every row that belongs to their game. Shared world data
  * (seeded NPCs, other players, Kemi, the orphanage children) is kept.
@@ -97,6 +132,16 @@ export function deletePlayerByKey(rawPlayerKey: unknown): { ok: true } {
   }
   const player = row("SELECT id FROM players WHERE player_key = ?", rawPlayerKey);
   if (!player) throw new RuleError("No save to delete on this device.", 404);
+  return deletePlayerById(String(player.id));
+}
+
+/** Delete one player profile by its id. Admins use this to clear old saves. */
+export function deletePlayerById(rawPlayerId: unknown): { ok: true } {
+  if (typeof rawPlayerId !== "string" || rawPlayerId.length < 8) {
+    throw new RuleError("Choose a player to delete.", 400);
+  }
+  const player = row("SELECT id FROM players WHERE id = ?", rawPlayerId);
+  if (!player) throw new RuleError("That player no longer exists.", 404);
   const playerId = String(player.id);
 
   db.exec("PRAGMA defer_foreign_keys = ON");

@@ -136,6 +136,7 @@ interface GameContextValue {
   bookHoneymoon: (destinationId: string) => Promise<string | null>;
   planDateNight: (npcId: string, placeId?: string, days?: number) => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
+  loginPlayer: (name: string, password: string) => Promise<string | null>;
   rotateRecoveryCode: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
@@ -1192,6 +1193,24 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Open a save with the player name and password set at character creation.
+  const loginPlayer = useCallback(async (name: string, password: string) => {
+    setBusy("login");
+    setError(null);
+    try {
+      const result = await api.loginPlayer(name.trim(), password);
+      setPlayerKey(result.playerKey);
+      const next = await api.loadStateForKey(result.playerKey);
+      if (!("player" in next) || !next.player) return "No save was found for that player.";
+      setState(next as GameState);
+      return null;
+    } catch (e) {
+      return e instanceof ApiError ? e.message : "Could not open that save.";
+    } finally {
+      setBusy(null);
+    }
+  }, []);
+
   const rotateRecoveryCode = useCallback(async () => {
     setBusy("rotate");
     setError(null);
@@ -1311,6 +1330,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       bookHoneymoon,
       planDateNight,
       restoreSave,
+      loginPlayer,
       rotateRecoveryCode,
       startNewGame,
     }),
@@ -1401,6 +1421,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       bookHoneymoon,
       planDateNight,
       restoreSave,
+      loginPlayer,
       rotateRecoveryCode,
       startNewGame,
     ],

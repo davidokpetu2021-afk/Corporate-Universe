@@ -79,6 +79,7 @@ import {
 } from "./domain.ts";
 import { aiEnabled, aiHealth, aiModelInfo } from "./ai.ts";
 import {
+  adminDeletePlayer,
   adminLogin,
   adminLogout,
   adminPlayers,
@@ -90,7 +91,7 @@ import {
   resetAdminPassword,
   setupAdminPassword,
 } from "./admin.ts";
-import { deletePlayerByKey, rotatePlayerKey } from "./account.ts";
+import { deletePlayerByKey, loginPlayer, rotatePlayerKey } from "./account.ts";
 import { answerProposal, askOut, bookHoneymoon, planDateNight, planWedding, propose as proposeRomance, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
@@ -207,6 +208,11 @@ app.get("/api/admin/players", (req, res) => {
   res.json(adminPlayers());
 });
 
+app.post("/api/admin/players/delete", (req, res) => {
+  requireAdmin(req.headers.authorization);
+  res.json(adminDeletePlayer(req.body?.playerId));
+});
+
 app.get("/api/admin/storage", (req, res) => {
   requireAdmin(req.headers.authorization);
   res.json(backupStatus());
@@ -230,6 +236,10 @@ app.post("/api/admin/backup/restore", (req, res) => {
 app.post("/api/player/delete", (req, res) => {
   const result = deletePlayerByKey(req.body?.playerKey);
   res.json(result);
+});
+
+app.post("/api/player/login", (req, res) => {
+  res.json(loginPlayer(req.body?.name, req.body?.password));
 });
 
 app.post("/api/player/rotate", (req, res) => {
