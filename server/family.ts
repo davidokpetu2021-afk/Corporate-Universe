@@ -873,7 +873,10 @@ export function familyOverview(playerId: string) {
 export function hospitalOverview(playerId: string) {
   const hook = gameHooks();
   const now = hook.getNow(playerId);
-  const character = one("SELECT location_id, terminal_illness_until, game_over_at FROM characters WHERE player_id = ?", playerId);
+  const character = one("SELECT location_id, terminal_illness_until, game_over_at, final_care_day FROM characters WHERE player_id = ?", playerId);
+  const terminalUntil = character?.terminal_illness_until ? String(character.terminal_illness_until) : null;
+  const finalDaysLeft = terminalUntil ? Math.max(0, Math.ceil((Date.parse(terminalUntil) - Date.parse(now)) / 86400000)) : null;
+  const finalCareDoneToday = String(character?.final_care_day ?? "") === String(now).slice(0, 10);
   const hospital = String(character?.location_id ?? "");
   const names: Record<string, string> = {
     "meridian-general-hospital": "Meridian General Hospital",
@@ -881,7 +884,18 @@ export function hospitalOverview(playerId: string) {
     "railway-maternity-clinic": "Railway Maternity & Child Clinic",
   };
   if (!names[hospital]) {
-    return { atHospital: false, hospitalId: null, hospitalName: null, patients: [], bills: [], note: "Open a hospital in World to see the family ward." };
+    return {
+      atHospital: false,
+      hospitalId: null,
+      hospitalName: null,
+      patients: [],
+      bills: [],
+      note: "Open a hospital in World to see the family ward.",
+      terminalIllnessUntil: terminalUntil,
+      gameOverAt: character?.game_over_at ? String(character.game_over_at) : null,
+      finalDaysLeft,
+      finalCareDoneToday,
+    };
   }
   const visits = many(
     "SELECT * FROM hospital_visits WHERE player_id = ? AND hospital_id = ? ORDER BY scheduled_at DESC LIMIT 20",
@@ -912,9 +926,53 @@ export function hospitalOverview(playerId: string) {
     patients,
     bills,
     note: "Only relatives under care here are shown.",
-    terminalIllnessUntil: character?.terminal_illness_until ? String(character.terminal_illness_until) : null,
+    terminalIllnessUntil: terminalUntil,
     gameOverAt: character?.game_over_at ? String(character.game_over_at) : null,
+    finalDaysLeft,
+    finalCareDoneToday,
   };
+}
+
+/** One small choice for each day of the final illness countdown. */
+export function finalCareChoice(playerId: string, rawChoice: unknown): { message: string } {
+  const choice = String(rawChoice ?? "");
+  if (!["loved-ones", "affairs", "rest"].includes(choice)) throw new RuleError("Choose how to spend the day.");
+  const now = nowOf(playerId);
+  const character = one("SELECT terminal_illness_until, game_over_at, final_care_day, energy FROM characters WHERE player_id = ?", playerId);
+  if (!character?.terminal_illness_until || character.game_over_at) {
+    throw new RuleError("You are not in the final countdown.");
+  }
+  const today = now.slice(0, 10);
+  if (String(character.final_care_day ?? "") === today) {
+    throw new RuleError("You already chose how to spend today. Choose again tomorrow.");
+  }
+  run("UPDATE characters SET final_care_day = ? WHERE player_id = ?", today, playerId);
+  const daysLeft = Math.max(0, Math.ceil((Date.parse(String(character.terminal_illness_until)) - Date.parse(now)) / 86400000));
+  let message = "";
+  if (choice === "loved-ones") {
+    const spouseId = spouseNpcId(playerId);
+    const friendIds = ["npc-kemi", "npc-bisi", "npc-friend-yetunde"];
+    const ids = spouseId ? [spouseId, ...friendIds.filter((id) => id !== spouseId)] : friendIds;
+    for (const id of ids) {
+      run(
+        "UPDATE relationships SET affection = MIN(100, affection + 6), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+        now,
+        playerId,
+        id,
+      );
+    }
+    message = "You spent the day with the people you love. The room felt warm and full.";
+  } else if (choice === "affairs") {
+    message = "You spent the day putting your affairs in order: papers, promises and quiet goodbyes.";
+  } else {
+    run("UPDATE characters SET energy = MIN(100, energy + 25) WHERE player_id = ?", playerId);
+    message = "You rested through the day. The pain eased a little.";
+  }
+  gameHooks().notify(playerId, "hospital", "Final days", `${message} ${daysLeft} day${daysLeft === 1 ? "" : "s"} left.`, null, {
+    sender: "Hospital",
+    action: "/phone/hospital",
+  });
+  return { message: `${message} ${daysLeft} day${daysLeft === 1 ? "" : "s"} left.` };
 }
 
 /** Give the baby a name, or let the spouse choose. */

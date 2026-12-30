@@ -742,6 +742,58 @@ export default function AdminScreen() {
                 )}
               </div>
             ) : null}
+            {data.build ? (
+              <Collapse title="Build details" summary={data.build.worldId}>
+                <div className="row between small">
+                  <span className="muted">AI chat</span>
+                  <span className={`pill ${data.build.aiAvailable ? "good" : ""}`.trim()}>
+                    {data.build.aiAvailable ? "on" : "off"}
+                  </span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Main model</span>
+                  <span className="mono">{data.build.aiModels.primary}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Fallback models</span>
+                  <span className="mono">
+                    {data.build.aiModels.fallbacks?.length ? data.build.aiModels.fallbacks.join(", ") : "none"}
+                  </span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">World</span>
+                  <span className="mono">{data.build.worldId}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Save version</span>
+                  <span className="mono">{data.build.saveVersion}</span>
+                </div>
+                <div className="row between small">
+                  <span className="muted">Time scale</span>
+                  <span className="mono">
+                    {data.build.timeScale} · {data.build.realHoursPerGameDay}h real per game day
+                  </span>
+                </div>
+                <div className="col" style={{ gap: 4, marginTop: 8 }}>
+                  <span className="section-label">Build status</span>
+                  {[
+                    "Server save and player keys",
+                    "Character creation and attributes",
+                    "Time, salary, rent, notifications",
+                    "Relationships and scripted messages",
+                    "AI conversations with memory",
+                    "Applications, interviews, offers",
+                    "Work tasks and performance reviews",
+                    "Markets, deals, boardroom",
+                  ].map((label) => (
+                    <div key={label} className="row between small">
+                      <span className="muted">{label}</span>
+                      <span className="pill good">done</span>
+                    </div>
+                  ))}
+                </div>
+              </Collapse>
+            ) : null}
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               <select
                 className="input grow"

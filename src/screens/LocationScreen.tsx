@@ -269,7 +269,7 @@ function EatAndSleep({ locationId, onNotice }: { locationId: string; onNotice: (
 
 export default function LocationScreen() {
   const { locationId } = useParams();
-  const { config, visit, purchase, busy, error, complainToHr, requestReview, completeOnboarding } = useGame();
+  const { config, visit, waitUntil, purchase, busy, error, complainToHr, requestReview, completeOnboarding } = useGame();
   const state = useGameState();
   const navigate = useNavigate();
   const [params] = useSearchParams();
@@ -277,18 +277,10 @@ export default function LocationScreen() {
   const [hrTopic, setHrTopic] = useState<string>("salary");
 
   const location = config?.locations.find((l) => l.id === locationId);
-  const HOMES = ["ogene-villa", "akinola-court", "bode-close", "eko-terraces"];
   const community = config?.communities?.find((c) => c.id === location?.communityId);
   const sameCommunity =
     community && community.id === config?.locations.find((l) => l.id === state.character.location_id)?.communityId;
   const moveLabel = sameCommunity ? "Visit" : "Travel here";
-
-  useEffect(() => {
-    if (!location || !config || HOMES.includes(location.id)) return;
-    if (!isOpenNow(config.locationHours?.[location.id], state.save.now, config.publicHolidays ?? [])) {
-      navigate("/world", { replace: true });
-    }
-  }, [location, config, state.save.now, navigate]);
 
   // A care notification opens this hospital. If the player is already inside,
   // go straight to the family ward card. Otherwise the normal travel action stays.
@@ -365,7 +357,44 @@ export default function LocationScreen() {
         {state.character.location_id !== location.id ? (
           <span className="small muted">{moveLabel} to use these actions.</span>
         ) : (
-          location.actions.map((action) => (
+          <>
+          {!isOpenNow(config?.locationHours?.[location.id], state.save.now, config?.publicHolidays ?? []) ? (
+            <div className="row between" style={{ gap: 10 }}>
+              <div className="col grow">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>This place is closed now</span>
+                <span className="small muted">Wait here until opening hours to use its services.</span>
+              </div>
+              <button
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null}
+                onClick={async () => {
+                  const msg = await waitUntil("opening");
+                  if (msg) setSummary(msg);
+                }}
+              >
+                Wait until it opens
+              </button>
+            </div>
+          ) : null}
+          {new Date(state.save.now).getUTCHours() < 19 ? (
+            <div className="row between" style={{ gap: 10 }}>
+              <div className="col grow">
+                <span style={{ fontWeight: 600, fontSize: 13.5 }}>Wait for the evening</span>
+                <span className="small muted">Skip the day to 19:00. The lounges open then.</span>
+              </div>
+              <button
+                className="btn btn-sm"
+                disabled={busy !== null}
+                onClick={async () => {
+                  const msg = await waitUntil("evening");
+                  if (msg) setSummary(msg);
+                }}
+              >
+                Wait until evening
+              </button>
+            </div>
+          ) : null}
+          {location.actions.map((action) => (
             <div key={action.id} className="row between" style={{ gap: 10 }}>
               <div className="col grow">
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>{action.name}</span>
@@ -382,7 +411,8 @@ export default function LocationScreen() {
                 Go
               </button>
             </div>
-          ))
+          ))}
+          </>
         )}
       </Card>
 

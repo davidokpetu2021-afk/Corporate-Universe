@@ -7,7 +7,7 @@ import { ATTRIBUTES } from "../types";
 
 export default function ProfileScreen() {
   const state = useGameState();
-  const { startNewGame, restoreSave, rotateRecoveryCode, config, lastSyncedAt, busy } = useGame();
+  const { startNewGame, restoreSave, rotateRecoveryCode, setSavePassword, config, busy } = useGame();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The file holds the recovery code only. It opens the live save on the
@@ -60,6 +60,26 @@ export default function ProfileScreen() {
   const [importError, setImportError] = useState(false);
   const [recoveryInput, setRecoveryInput] = useState("");
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [passwordMessage, setPasswordMessage] = useState<string | null>(null);
+  const submitPassword = async () => {
+    setPasswordMessage(null);
+    if (passwordInput.length < 6) {
+      setPasswordMessage("Use at least 6 characters for the password.");
+      return;
+    }
+    if (passwordInput !== passwordConfirm) {
+      setPasswordMessage("The two passwords do not match.");
+      return;
+    }
+    const problem = await setSavePassword(passwordInput);
+    setPasswordMessage(problem ?? "Password set. Use your player name and password to sign in.");
+    if (!problem) {
+      setPasswordInput("");
+      setPasswordConfirm("");
+    }
+  };
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
   const recoveryCode = getPlayerKey();
   const copyRecovery = async () => {
@@ -153,34 +173,7 @@ export default function ProfileScreen() {
         )}
       </Collapse>
 
-      <Collapse title="Conversation models" summary={config?.aiModels?.primary ?? "—"}>
-        <div className="row between small">
-          <span className="muted">Main model</span>
-          <span className="mono">{config?.aiModels?.primary ?? "—"}</span>
-        </div>
-        {config?.aiModels?.fallbacks?.length ? (
-          <div className="col profile-models" style={{ gap: 6 }}>
-            <span className="small muted">Fallback models, tried in order</span>
-            {config.aiModels.fallbacks.map((model, index) => (
-              <div key={model} className="row between small">
-                <span className="muted">{index + 1}</span>
-                <span className="mono model-name">{model}</span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="row between small">
-            <span className="muted">Fallback models</span>
-            <span className="mono">none</span>
-          </div>
-        )}
-      </Collapse>
-
       <Collapse title="Save" summary={`Day ${state.save.day}`}>
-        <div className="row between small">
-          <span className="muted">World</span>
-          <span className="mono">{state.save.worldId}</span>
-        </div>
         <div className="row between small">
           <span className="muted">Game date</span>
           <span>{fullDate(state.save.now)}</span>
@@ -189,13 +182,52 @@ export default function ProfileScreen() {
           <span className="muted">Day count</span>
           <span>{state.save.day}</span>
         </div>
-        <div className="row between small">
-          <span className="muted">Save version</span>
-          <span>{state.save.version}</span>
-        </div>
-        <div className="row between small">
-          <span className="muted">Last synced</span>
-          <span>{new Date(lastSyncedAt).toLocaleTimeString()}</span>
+        <div className="col" style={{ gap: 6, marginTop: 8 }}>
+          <span className="small muted">Password</span>
+          {state.player.hasPassword ? (
+            <span className="small muted">
+              Your password is set. Use your player name and password to open this game on another device.
+            </span>
+          ) : (
+            <>
+              <span className="small muted">
+                This save has no password yet. Set one so you can sign in with your player name.
+              </span>
+              <input
+                id="set-password"
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                value={passwordInput}
+                onChange={(e) => {
+                  setPasswordInput(e.target.value);
+                  setPasswordMessage(null);
+                }}
+                placeholder="New password, at least 6 characters"
+              />
+              <input
+                id="confirm-password"
+                className="input"
+                type="password"
+                autoComplete="new-password"
+                value={passwordConfirm}
+                onChange={(e) => {
+                  setPasswordConfirm(e.target.value);
+                  setPasswordMessage(null);
+                }}
+                placeholder="Type the password again"
+              />
+              <button
+                type="button"
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null || passwordInput.length < 6}
+                onClick={() => void submitPassword()}
+              >
+                {busy === "password" ? "Saving…" : "Set password"}
+              </button>
+            </>
+          )}
+          {passwordMessage ? <span className="small muted">{passwordMessage}</span> : null}
         </div>
         <div className="col" style={{ gap: 8, marginTop: 8 }}>
           <button type="button" className="btn btn-sm btn-ghost" onClick={exportSave}>
@@ -296,28 +328,6 @@ export default function ProfileScreen() {
             </span>
           ) : null}
         </div>
-        <div className="row between small">
-          <span className="muted">Object</span>
-          <span className="mono small">{state.player.id.slice(0, 8)}…</span>
-        </div>
-      </Collapse>
-
-      <Collapse title="Build status">
-        {[
-          ["Server save and device key", "done"],
-          ["Character creation and attributes", "done"],
-          ["Time, salary, rent, notifications", "done"],
-          ["Relationships and scripted messages", "done"],
-          ["AI conversations with memory", "done"],
-          ["Applications, interviews, offers", "done"],
-          ["Work tasks and performance reviews", "done"],
-          ["Markets, deals, boardroom", "done"],
-        ].map(([label, status]) => (
-          <div key={label} className="row between small">
-            <span className="muted">{label}</span>
-            <span className={`pill ${status === "done" ? "good" : ""}`}>{status}</span>
-          </div>
-        ))}
       </Collapse>
 
       <Card className="flat">

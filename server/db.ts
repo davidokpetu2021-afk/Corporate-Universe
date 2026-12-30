@@ -526,6 +526,7 @@ ensureColumn("characters", "fitness", "REAL NOT NULL DEFAULT 0");
 ensureColumn("characters", "fitness_updated_at", "TEXT");
 ensureColumn("characters", "married_at", "TEXT");
 ensureColumn("characters", "terminal_illness_until", "TEXT");
+ensureColumn("characters", "final_care_day", "TEXT");
 ensureColumn("characters", "game_over_at", "TEXT");
 ensureColumn("characters", "romance_reset_v2", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("employments", "maternity_until", "TEXT");

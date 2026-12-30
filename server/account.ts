@@ -122,6 +122,19 @@ export function loginPlayer(rawName: unknown, rawPassword: unknown): { playerKey
   throw new RuleError("Wrong player name or password.", 401);
 }
 
+/** Give a password to an old save that has none yet. */
+export function setPlayerPassword(rawPlayerKey: unknown, rawPassword: unknown): { ok: true } {
+  if (typeof rawPlayerKey !== "string" || rawPlayerKey.length < 8) {
+    throw new RuleError("Missing player key.", 401);
+  }
+  const player = row("SELECT id, password_hash FROM players WHERE player_key = ?", rawPlayerKey);
+  if (!player) throw new RuleError("No save was found for that key.", 404);
+  if (player.password_hash) throw new RuleError("This save already has a password.");
+  const { salt, hash } = newPlayerPassword(rawPassword);
+  db.prepare("UPDATE players SET password_salt = ?, password_hash = ? WHERE id = ?").run(salt, hash, String(player.id));
+  return { ok: true };
+}
+
 /**
  * Delete a player and every row that belongs to their game. Shared world data
  * (seeded NPCs, other players, Kemi, the orphanage children) is kept.

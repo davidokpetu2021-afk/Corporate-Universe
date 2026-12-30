@@ -5217,7 +5217,7 @@ export function getState(playerId: string) {
   );
 
   return {
-    player: { id: player.id, displayName: player.display_name, createdAt: player.created_at },
+    player: { id: player.id, displayName: player.display_name, createdAt: player.created_at, hasPassword: Boolean(player.password_hash) },
     save: {
       id: save.id,
       worldId: save.world_id,
@@ -6863,6 +6863,25 @@ export function advanceTime(playerId: string, days: unknown): { now: string; day
   return { now, days: requested };
 }
 
+function clockTextOf(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** What to tell the player when a place is shut at this hour. */
+function closedNoticeFor(locationId: string, name: string, iso: string): string | null {
+  if (locationOpen(locationId, new Date(iso))) return null;
+  const isHolidayAt = (dayIso: string) => PUBLIC_HOLIDAYS.has(dayIso.slice(0, 10));
+  const hours = locationHoursAt(locationId, iso, isHolidayAt(iso));
+  const mins = new Date(iso).getUTCHours() * 60 + new Date(iso).getUTCMinutes();
+  if (hours && mins < hours.open) return `${name} is not open yet. It opens at ${clockTextOf(hours.open)}.`;
+  for (let d = 1; d <= 7; d += 1) {
+    const nextIso = addDays(iso, d);
+    const next = locationHoursAt(locationId, nextIso, isHolidayAt(nextIso));
+    if (next) return `${name} is closed now. It opens ${d === 1 ? "tomorrow" : `in ${d} days`} at ${clockTextOf(next.open)}.`;
+  }
+  return `${name} is closed now.`;
+}
+
 export function visitLocation(playerId: string, locationId: unknown) {
   tickPlayerTime(playerId);
   assertFree(playerId);
@@ -6870,26 +6889,6 @@ export function visitLocation(playerId: string, locationId: unknown) {
   if (!save) throw new GameError("Save not found.", 404);
   const location = LOCATIONS.find((l) => l.id === locationId);
   if (!location) throw new GameError("Unknown location.");
-  const isWorkplace = (() => {
-    const emp = activeEmployment(playerId);
-    if (!emp) return false;
-    const comp = one("SELECT headquarters FROM companies WHERE id = ?", emp.company_id);
-    return String(comp?.headquarters ?? "") === location.id;
-  })();
-  if (!locationOpen(location.id, new Date(save.now as string))) {
-    // Allow entering the active workplace three hours before it opens.
-    let earlyAllowed = false;
-    if (isWorkplace) {
-      const hours = locationHoursAt(location.id, save.now as string, PUBLIC_HOLIDAYS.has(String(save.now).slice(0, 10)));
-      if (hours) {
-        const mins = new Date(save.now as string).getUTCHours() * 60 + new Date(save.now as string).getUTCMinutes();
-        if (mins >= hours.open - 180 && mins < hours.open) earlyAllowed = true;
-      }
-    }
-    if (!earlyAllowed) {
-      throw new GameError(`${location.name} is closed at this hour.`);
-    }
-  }
   const character = one("SELECT location_id, energy, hunger, food FROM characters WHERE player_id = ?", playerId)!;
   const fromId = character.location_id;
   // Leaving the place ends any in-progress face-to-face action there.
@@ -6974,7 +6973,9 @@ export function visitLocation(playerId: string, locationId: unknown) {
   const homeSummary = atOwnHome
     ? `You go home to ${location.name}, cook, and sleep properly for the first time this week.`
     : null;
+  const closedNote = closedNoticeFor(location.id, location.name, now);
   const summary =
+    closedNote ? `${closedNote} You can wait here until it opens.` :
     collapseMessage ??
     homeSummary ??
     tone[location.id] ??
@@ -6985,6 +6986,60 @@ export function visitLocation(playerId: string, locationId: unknown) {
   notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
   maybePostNews(playerId, now);
   return { now, summary };
+}
+
+/** Wait at the current place until it opens, or wait for the evening. */
+export function waitUntil(playerId: string, rawTarget: unknown) {
+  tickPlayerTime(playerId);
+  assertFree(playerId);
+  const save = one("SELECT * FROM saves WHERE player_id = ?", playerId);
+  if (!save) throw new GameError("Save not found.", 404);
+  const start = String(save.now);
+  const startMs = Date.parse(start);
+  const target = String(rawTarget ?? "opening");
+  let targetIso: string | null = null;
+  let message = "";
+  if (target === "evening") {
+    const day = new Date(start);
+    const evening = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 19, 0, 0, 0);
+    const at = evening > startMs ? evening : evening + 86400000;
+    targetIso = new Date(at).toISOString();
+    message = `You wait until 19:00${at === evening ? "" : " tomorrow"}. The lounges open now.`;
+  } else if (target === "opening") {
+    const character = one("SELECT location_id FROM characters WHERE player_id = ?", playerId)!;
+    const locationId = String(character.location_id);
+    const name = LOCATIONS.find((l) => l.id === locationId)?.name ?? locationId;
+    if (locationOpen(locationId, new Date(start))) throw new GameError(`${name} is already open.`);
+    for (let d = 0; d <= 7 && !targetIso; d += 1) {
+      const dayIso = addDays(start, d);
+      const hours = locationHoursAt(locationId, dayIso, PUBLIC_HOLIDAYS.has(dayIso.slice(0, 10)));
+      if (!hours) continue;
+      const openMs = Date.parse(`${dayIso.slice(0, 10)}T00:00:00.000Z`) + hours.open * 60000;
+      if (openMs > startMs) {
+        targetIso = new Date(openMs).toISOString();
+        message = `You wait until ${name} opens${d === 0 ? "" : d === 1 ? " tomorrow" : ` in ${d} days`} at ${clockTextOf(hours.open)}.`;
+      }
+    }
+    if (!targetIso) throw new GameError(`${name} does not open in the next week.`);
+  } else {
+    throw new GameError("Choose what to wait for.");
+  }
+  // Settle each day crossed, then land on the target time.
+  const toMs = Date.parse(targetIso);
+  const oldDay = Math.floor(startMs / 86400000);
+  const newDay = Math.floor(toMs / 86400000);
+  let crossed = 0;
+  for (let d = oldDay + 1; d <= newDay; d += 1) {
+    const atMs = Math.min((d + 1) * 86400000 - 1, toMs);
+    processDay(playerId, new Date(atMs).toISOString(), crossed);
+    crossed += 1;
+  }
+  drainEnergy(playerId, startMs, toMs);
+  run("UPDATE saves SET now = ?, day = ? WHERE player_id = ?", targetIso, dayOf(targetIso), playerId);
+  runDaysBetween(playerId, start, targetIso);
+  const eventId = recordEvent(playerId, "life.waited", { until: target, at: targetIso }, "player_action");
+  notify(playerId, "world", "Waited", message, eventId);
+  return { message };
 }
 
 // Sleep at home (free, up to 5 hours, energy up to 65) or at a hotel (a fee

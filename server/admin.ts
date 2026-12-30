@@ -4,7 +4,9 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { db } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { deletePlayerById } from "./account.ts";
-import { LOCATIONS } from "./world.ts";
+import { aiEnabled, aiModelInfo } from "./ai.ts";
+import { SIM } from "./sim.ts";
+import { LOCATIONS, WORLD_ID } from "./world.ts";
 
 type Row = Record<string, unknown>;
 
@@ -395,9 +397,18 @@ export function adminPlayers() {
       activity: { unreadNotifications: unread, contacts, messages },
     };
   });
+  const saveVersion = Number(one("SELECT MAX(save_version) AS v FROM saves")?.v ?? 1);
   return {
     generatedAt: new Date().toISOString(),
     totalPlayers: summaries.length,
     players: summaries,
+    build: {
+      aiAvailable: aiEnabled(),
+      aiModels: aiModelInfo(),
+      worldId: WORLD_ID,
+      saveVersion,
+      timeScale: SIM.timeScale,
+      realHoursPerGameDay: SIM.realHoursPerGameDay,
+    },
   };
 }

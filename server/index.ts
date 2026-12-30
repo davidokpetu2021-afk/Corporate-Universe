@@ -29,6 +29,7 @@ import {
   registerBusiness,
   dealOffersFor,
   requirePlayer,
+  waitUntil,
   respondToOffer,
   sendMessage,
   executeNpcAction,
@@ -91,7 +92,8 @@ import {
   resetAdminPassword,
   setupAdminPassword,
 } from "./admin.ts";
-import { deletePlayerByKey, loginPlayer, rotatePlayerKey } from "./account.ts";
+import { deletePlayerByKey, loginPlayer, rotatePlayerKey, setPlayerPassword } from "./account.ts";
+import { finalCareChoice } from "./family.ts";
 import { answerProposal, askOut, bookHoneymoon, planDateNight, planWedding, propose as proposeRomance, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
@@ -242,6 +244,10 @@ app.post("/api/player/login", (req, res) => {
   res.json(loginPlayer(req.body?.name, req.body?.password));
 });
 
+app.post("/api/player/password", (req, res) => {
+  res.json(setPlayerPassword(req.body?.playerKey, req.body?.password));
+});
+
 app.post("/api/player/rotate", (req, res) => {
   const ip = adminClientIp(req);
   checkAdminRateLimit("rotate", ip);
@@ -323,6 +329,12 @@ app.post("/api/time", (req, res) => {
 app.post("/api/visit", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   const result = visitLocation(player.id as string, req.body?.locationId);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
+app.post("/api/wait", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = waitUntil(player.id as string, req.body?.target);
   res.json({ ...result, state: getState(player.id as string) });
 });
 
@@ -668,6 +680,12 @@ app.post("/api/hospital/bills/:id/pay", (req, res) => {
   res.json(hospitalPayBill(player.id as string, req.params.id));
 });
 
+app.post("/api/hospital/final-care", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const result = finalCareChoice(player.id as string, req.body?.choice);
+  res.json({ ...result, state: getState(player.id as string) });
+});
+
 app.post("/api/family/name", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(familyNameChild(player.id as string, req.body?.pregnancyId, req.body?.firstName, req.body?.surname, req.body?.delegate));
@@ -950,8 +968,13 @@ app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route.
 // Serve the built client in production (single-service deployment).
 const dist = resolve("dist");
 if (existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get("*", (_req, res) => res.sendFile(resolve(dist, "index.html")));
+  // The page shell is never cached, so a new deploy cannot point an old tab at
+  // missing files. Hashed assets keep their default cache rules.
+  app.use(express.static(dist, { index: false }));
+  app.get("*", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendFile(resolve(dist, "index.html"));
+  });
 }
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

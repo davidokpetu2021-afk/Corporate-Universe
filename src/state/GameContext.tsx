@@ -25,6 +25,7 @@ interface GameContextValue {
   createCharacter: (input: Record<string, unknown>) => Promise<void>;
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
+  waitUntil: (target: "opening" | "evening") => Promise<string | null>;
   sleep: (hours: number) => Promise<string | null>;
   purchase: (businessId: string, category: string, quantity?: number) => Promise<string | null>;
   transfer: (fromAccountId: string, toAccountId: string, amount: number) => Promise<string | null>;
@@ -121,6 +122,7 @@ interface GameContextValue {
   buyHome: (householdId: string, mode: "buy" | "mortgage") => Promise<string | null>;
   moveInHome: (householdId: string) => Promise<string | null>;
   payHospitalBill: (billId: string) => Promise<string | null>;
+  finalCare: (choice: "loved-ones" | "affairs" | "rest") => Promise<string | null>;
   nameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) => Promise<string | null>;
   registerBirth: (visitId: string) => Promise<string | null>;
   startAdoption: () => Promise<string | null>;
@@ -137,6 +139,7 @@ interface GameContextValue {
   planDateNight: (npcId: string, placeId?: string, days?: number) => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
   loginPlayer: (name: string, password: string) => Promise<string | null>;
+  setSavePassword: (password: string) => Promise<string | null>;
   rotateRecoveryCode: () => Promise<string | null>;
   startNewGame: () => Promise<void>;
 }
@@ -255,6 +258,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
       }),
     [wrap],
   );
+
+  const waitUntil = useCallback(async (target: "opening" | "evening") => {
+    setBusy("visit");
+    setError(null);
+    try {
+      const result = await api.waitUntil(target);
+      setState(result.state);
+      return result.message;
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That action did not complete.");
+      return null;
+    } finally {
+      setBusy(null);
+    }
+  }, []);
 
   const advanceTime = useCallback(
     (days: number) => wrap("time", async () => (await api.advanceTime(days)).state),
@@ -1137,6 +1155,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [act],
   );
   const payHospitalBill = useCallback((billId: string) => act("hospital", () => api.hospitalPayBill(billId)), [act]);
+  const finalCare = useCallback(
+    (choice: "loved-ones" | "affairs" | "rest") => act("hospital", () => api.hospitalFinalCare(choice)),
+    [act],
+  );
   const nameChild = useCallback(
     (pregnancyId: string, firstName: string, surname: string, delegate: boolean) =>
       act("family", () => api.familyNameChild(pregnancyId, firstName, surname, delegate)),
@@ -1211,6 +1233,20 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const setSavePassword = useCallback(async (password: string) => {
+    setBusy("password");
+    setError(null);
+    try {
+      await api.setPlayerPassword(password);
+      await refresh();
+      return null;
+    } catch (e) {
+      return e instanceof ApiError ? e.message : "Could not set the password.";
+    } finally {
+      setBusy(null);
+    }
+  }, [refresh]);
+
   const rotateRecoveryCode = useCallback(async () => {
     setBusy("rotate");
     setError(null);
@@ -1258,6 +1294,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
+      waitUntil,
       sleep,
       purchase,
       transfer,
@@ -1319,6 +1356,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyHome,
       moveInHome,
       payHospitalBill,
+      finalCare,
       nameChild,
       registerBirth,
       startAdoption,
@@ -1331,6 +1369,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       planDateNight,
       restoreSave,
       loginPlayer,
+      setSavePassword,
       rotateRecoveryCode,
       startNewGame,
     }),
@@ -1349,6 +1388,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       createCharacter,
       advanceTime,
       visit,
+      waitUntil,
       sleep,
       purchase,
       transfer,
@@ -1410,6 +1450,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       buyHome,
       moveInHome,
       payHospitalBill,
+      finalCare,
       nameChild,
       registerBirth,
       startAdoption,
@@ -1422,6 +1463,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       planDateNight,
       restoreSave,
       loginPlayer,
+      setSavePassword,
       rotateRecoveryCode,
       startNewGame,
     ],

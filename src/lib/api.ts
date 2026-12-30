@@ -113,10 +113,20 @@ export interface AdminPlayerSummary {
   activity: { unreadNotifications: number; contacts: number; messages: number };
 }
 
+export interface AdminBuildInfo {
+  aiAvailable: boolean;
+  aiModels: { primary: string; fallbacks?: string[] };
+  worldId: string;
+  saveVersion: number;
+  timeScale: number;
+  realHoursPerGameDay: number;
+}
+
 export interface AdminPlayersResponse {
   generatedAt: string;
   totalPlayers: number;
   players: AdminPlayerSummary[];
+  build?: AdminBuildInfo;
 }
 
 export interface AdminStorageResponse {
@@ -140,6 +150,8 @@ export const api = {
   deleteGame: () => request<{ ok: boolean }>("/api/player/delete", { playerKey: getPlayerKey() }),
   loginPlayer: (name: string, password: string) =>
     request<{ playerKey: string }>("/api/player/login", { name, password }),
+  setPlayerPassword: (password: string) =>
+    request<{ ok: boolean }>("/api/player/password", { playerKey: getPlayerKey(), password }),
   rotateRecoveryCode: (playerKey: string) =>
     request<{ playerKey: string }>("/api/player/rotate", { playerKey }),
   adminStatus: () => request<{ hasPassword: boolean; hasRecoveryCode: boolean }>("/api/admin/status"),
@@ -177,6 +189,8 @@ export const api = {
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),
+  waitUntil: (target: "opening" | "evening") =>
+    request<{ message: string; state: GameState }>("/api/wait", { playerKey: getPlayerKey(), target }),
   meals: () => request<{ place: "home" | "restaurant" | "hotel"; meals: MealOption[] }>(`/api/meals?key=${encodeURIComponent(getPlayerKey())}`),
   deliveryMeals: () =>
     request<{ place: "delivery"; deliveryFee: number; meals: MealOption[] }>(
@@ -461,6 +475,11 @@ export const api = {
   hospitalPayBill: (billId: string) =>
     request<{ message: string; state: GameState }>(`/api/hospital/bills/${encodeURIComponent(billId)}/pay`, {
       playerKey: getPlayerKey(),
+    }),
+  hospitalFinalCare: (choice: "loved-ones" | "affairs" | "rest") =>
+    request<{ message: string; state: GameState }>("/api/hospital/final-care", {
+      playerKey: getPlayerKey(),
+      choice,
     }),
   familyNameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) =>
     request<{ message: string; state: GameState }>("/api/family/name", {

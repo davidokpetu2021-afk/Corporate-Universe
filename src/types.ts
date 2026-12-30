@@ -303,6 +303,7 @@ export interface Player {
   id: string;
   displayName: string;
   createdAt: string;
+  hasPassword?: boolean;
 }
 
 export interface SaveInfo {
@@ -1262,6 +1263,10 @@ export interface HospitalInfo {
   patients: HospitalVisitInfo[];
   bills: MedicalBillInfo[];
   note: string;
+  terminalIllnessUntil?: string | null;
+  gameOverAt?: string | null;
+  finalDaysLeft?: number | null;
+  finalCareDoneToday?: boolean;
 }
 
 export interface AdoptionInfo {

@@ -6,7 +6,7 @@ import { clock, naira, shortDate } from "../../../lib/format";
 
 export function HospitalApp() {
   const state = useGameState();
-  const { payHospitalBill, registerBirth, busy, error } = useGame();
+  const { payHospitalBill, registerBirth, finalCare, busy, error } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const hospital = state.hospital;
   const bills = state.family?.medicalBills ?? [];
@@ -39,6 +39,41 @@ export function HospitalApp() {
 
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {notice ? <Banner tone="good">{notice}</Banner> : null}
+
+      {hospital.terminalIllnessUntil ? (
+        <Card className="accent">
+          <span className="section-label">Final days</span>
+          <span style={{ fontWeight: 650, fontSize: 14 }}>
+            {hospital.finalDaysLeft ?? 0} day{hospital.finalDaysLeft === 1 ? "" : "s"} left
+          </span>
+          <span className="small muted">
+            The illness will take your life when the countdown ends. Choose how to spend each day.
+          </span>
+          {hospital.finalCareDoneToday ? (
+            <span className="small muted">You already chose for today. Rest and come back tomorrow.</span>
+          ) : (
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <button
+                className="btn btn-sm"
+                disabled={busy !== null}
+                onClick={() => void finalCare("loved-ones").then(say)}
+              >
+                Spend the day with loved ones
+              </button>
+              <button
+                className="btn btn-sm"
+                disabled={busy !== null}
+                onClick={() => void finalCare("affairs").then(say)}
+              >
+                Put affairs in order
+              </button>
+              <button className="btn btn-sm" disabled={busy !== null} onClick={() => void finalCare("rest").then(say)}>
+                Rest through the day
+              </button>
+            </div>
+          )}
+        </Card>
+      ) : null}
 
       {hospital.atHospital ? (
         <>
