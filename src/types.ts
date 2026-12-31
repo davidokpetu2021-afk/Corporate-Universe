@@ -1205,7 +1205,17 @@ export interface RomanceInfo {
   datePlaces: { id: string; name: string; cost: number; affection: number; line: string; detail: string }[];
   married: boolean;
   engaged: boolean;
-  spouse: { id: string; name: string; role: string; marriedAt: string | null; weddingVenue: string | null; missedDays: number } | null;
+  spouse: {
+    id: string;
+    name: string;
+    role: string;
+    marriedAt: string | null;
+    weddingVenue: string | null;
+    missedDays: number;
+    prenupSignedAt?: string | null;
+    divorceSuggested?: boolean;
+    divorceAttemptPending?: boolean;
+  } | null;
   fiance: {
     id: string;
     name: string;

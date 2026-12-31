@@ -2882,7 +2882,7 @@ export const NPCS: NpcSeed[] = [
     civicInstitutionId: null,
     corporateLocationId: null,
     knows: "Relationships, marriage, family talks, conflict and how people change.",
-    base: { trust: 76, respect: 64, loyalty: 66, affection: 60, fear: 0, rivalry: 2, influence: 30 },
+    base: { trust: 76, respect: 64, loyalty: 66, affection: 65, fear: 0, rivalry: 2, influence: 30 },
   },
   {
     id: "npc-friend-amara",

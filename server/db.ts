@@ -956,6 +956,16 @@ ensureColumn("courtships", "rejected_at", "TEXT");
 ensureColumn("courtships", "rival_at", "TEXT");
 ensureColumn("courtships", "rival_name", "TEXT");
 ensureColumn("courtships", "rival_accepted_at", "TEXT");
+ensureColumn("courtships", "prenup_signed_at", "TEXT");
+ensureColumn("courtships", "divorce_suggested_at", "TEXT");
+ensureColumn("courtships", "divorce_declined_at", "TEXT");
+ensureColumn("courtships", "divorce_attempt_at", "TEXT");
+ensureColumn("courtships", "divorced_at", "TEXT");
+// Affection grows with consistent days, not one big gesture.
+ensureColumn("relationships", "affection_day", "TEXT");
+ensureColumn("relationships", "affection_today", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("relationships", "affection_streak", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("relationships", "affection_days", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("family_pregnancies", "reveal_at", "TEXT");
 
 // The wedding planner: outfit, vows, guests and their answers, toast, the

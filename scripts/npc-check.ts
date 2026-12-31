@@ -1799,7 +1799,9 @@ async function checkNpc(): Promise<void> {
   assert.equal(rWallet(), beforeRing - romance.RING_COST, "the small ring cost leaves the wallet once");
   rs = await getState(romanceId);
   assert.equal(rs.romance?.fiance?.name, "Kemi Okonkwo", "Kemi is now the fiancee");
-  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-bisi")?.stage, "friend", "an accepted proposal ends the other dating track");
+  const bisiAfterEngage = db.prepare("SELECT stage FROM courtships WHERE player_id = ? AND npc_id = 'npc-bisi'").get(romanceId) as { stage: string };
+  assert.equal(bisiAfterEngage.stage, "friend", "an accepted proposal ends the other dating track");
+  assert.equal(rs.romance?.candidates.find((c: any) => c.npc_id === "npc-bisi"), undefined, "a childhood friend below 65 affection drops off the romance chart");
 
   // Plan the wedding: it lands in the Calendar, and the wedding day marries them.
   romance.planWedding(romanceId, "gracefield-community-church", 3, gateDay);
@@ -2061,10 +2063,11 @@ async function checkNpc(): Promise<void> {
   romance.tickRomance(rivalId, tooLate);
   rivalState = await getState(rivalId);
   kemiRival = rivalState.romance?.candidates.find((c: any) => c.npc_id === "npc-kemi");
-  assert.equal(kemiRival?.availability, "taken", "Kemi moves on after the countdown");
-  assert.equal(kemiRival?.stage, "friend", "Kemi is no longer dating the player");
-  assert.equal(kemiRival?.canAskOut, false, "the player cannot ask her out again");
-  assert.match(String(kemiRival?.askReason), /engaged to .*will not date you/, "her reason names the rival");
+  assert.equal(kemiRival, undefined, "Kemi drops off the romance chart after the heartbreak");
+  const kemiAfterRival = db.prepare("SELECT stage, rival_accepted_at FROM courtships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(rivalId) as { stage: string; rival_accepted_at: string | null };
+  assert.equal(kemiAfterRival.stage, "friend", "Kemi is no longer dating the player");
+  assert.ok(kemiAfterRival.rival_accepted_at, "Kemi moved on after the countdown");
+  assert.match(String((db.prepare("SELECT summary FROM relationships WHERE player_id = ? AND npc_id = 'npc-kemi'").get(rivalId) as { summary: string }).summary), /chose .* over you/i, "her reason names the rival");
   assert.ok(
     String(rivalState.relationships.find((r: any) => r.npc_id === "npc-kemi")?.summary).includes("She chose"),
     "the relationship shows she chose the rival",

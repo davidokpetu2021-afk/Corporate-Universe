@@ -62,6 +62,7 @@ export default function LifeScreen() {
     planWedding,
     bookHoneymoon,
     planDateNight,
+    divorceMarriage,
   } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [firstName, setFirstName] = useState("");
@@ -149,6 +150,9 @@ export default function LifeScreen() {
                 <span className="muted">Her monthly income</span>
                 <span className="mono">{naira(family.spouse.monthlyIncome)}</span>
               </div>
+              <span className="small muted">
+                50:50 prenup signed during courtship. If the marriage ends, she takes half of your shared cash and half of your company shares.
+              </span>
             </>
           ) : (
             <>
@@ -315,6 +319,47 @@ export default function LifeScreen() {
                 {plan.ceremony.reactions.map((line, i) => (
                   <span key={`reaction-${i}`} className="small muted">{line}</span>
                 ))}
+              </div>
+            ) : null}
+            {romance.spouse?.divorceSuggested ? (
+              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <span className="section-label">Divorce</span>
+                <span className="small" style={{ color: "var(--accent)" }}>
+                  {romance.spouse.name} wants a divorce. She says the marriage has gone cold. The 50:50 prenup applies: she will take half of your shared cash and half of your company shares.
+                </span>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy !== null}
+                    onClick={() => void divorceMarriage("accept").then(say)}
+                  >
+                    Agree to divorce
+                  </button>
+                  <button
+                    className="btn btn-sm btn-accent"
+                    disabled={busy !== null}
+                    onClick={() => void divorceMarriage("decline").then(say)}
+                  >
+                    Ask her to stay
+                  </button>
+                </div>
+              </div>
+            ) : null}
+            {romance.spouse ? (
+              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+                <span className="section-label">Marriage</span>
+                <span className="small muted">
+                  Divorce needs trust and affection at rock bottom, about 20. If she still loves you, your first request only hurts her and she asks you to think again.
+                </span>
+                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy !== null || romance.spouse.divorceSuggested}
+                    onClick={() => void divorceMarriage("suggest").then(say)}
+                  >
+                    {romance.spouse.divorceAttemptPending ? "Insist on divorce" : "Suggest divorce"}
+                  </button>
+                </div>
               </div>
             ) : null}
             {romance.spouse ? (

@@ -99,7 +99,7 @@ export const ATTACHED_MIN_TRUST = 65;
 export const ATTACHED_MIN_AFFECTION = 65;
 /** She leaves her partner for the player only after this much. */
 export const LEAVE_MIN_TRUST = 75;
-export const LEAVE_MIN_AFFECTION = 80;
+export const LEAVE_MIN_AFFECTION = 75;
 export const LEAVE_MIN_DAYS = 45;
 export const MAX_WEDDING_GUESTS = 6;
 
@@ -171,6 +171,105 @@ export function isOldFriend(npcId: string): boolean {
 export const SEX_WORKERS = ["npc-sw-amber", "npc-sw-crystal", "npc-sw-sapphire"] as const;
 export function isSexWorker(npcId: string): boolean {
   return (SEX_WORKERS as readonly string[]).includes(npcId);
+}
+
+/** Affection caps. Only a wife can reach 100. */
+export const AFFECTION_CAP_OTHER = 79;
+export const AFFECTION_CAP_FRIEND = 89;
+export const AFFECTION_CAP_WIFE = 100;
+/** Below this affection no one shows on the romance chart, not even old friends. */
+export const ROMANCE_CHART_MIN = 65;
+/** Divorce needs trust and affection at rock bottom, about 20. */
+export const DIVORCE_LOW_BARS = 20;
+/** A wife suggests divorce only after months of neglect. */
+export const DIVORCE_NEGLECT_DAYS = 60;
+/** How long a player's first divorce request counts as persistence. */
+export const DIVORCE_PERSIST_DAYS = 14;
+/** A declined divorce suggestion can return after this many days. */
+export const DIVORCE_RETRY_DAYS = 30;
+
+const PRIVATE_NPCS = new Set(["npc-tosin-park"]);
+
+/** True for a woman who likes her privacy and warms up slowly. */
+export function likesPrivacy(npcId: string): boolean {
+  if (PRIVATE_NPCS.has(npcId)) return true;
+  const row = one("SELECT personality, bio FROM npcs WHERE id = ?", npcId);
+  if (!row) return false;
+  const text = `${String(row.personality ?? "")} ${String(row.bio ?? "")}`;
+  return /\b(reserved|guarded|keeps? (?:her|his|their) (?:arrangements )?to (?:her|him|them)sel(?:f|ves)|keeps? (?:her|his) distance|private (?:person|woman|man|by nature|about))\b/i.test(text);
+}
+
+/** Highest affection this woman can reach with the player right now. */
+export function affectionCapFor(playerId: string, npcId: string): number {
+  if (isSexWorker(npcId)) return 5;
+  if (spouseNpcId(playerId) === npcId) return AFFECTION_CAP_WIFE;
+  if (isOldFriend(npcId)) return AFFECTION_CAP_FRIEND;
+  return AFFECTION_CAP_OTHER;
+}
+
+/**
+ * The one writer for affection gains. Consistency across days matters most:
+ * each day has a small gain limit, and a streak slowly raises that limit.
+ * Affection is always clamped to the woman's cap.
+ */
+export function applyAffectionChange(playerId: string, npcId: string, rawDelta: number, now: string, opts?: { full?: boolean }): number {
+  const row = one(
+    "SELECT affection, affection_day, affection_today, affection_streak, affection_days FROM relationships WHERE player_id = ? AND npc_id = ?",
+    playerId,
+    npcId,
+  );
+  if (!row) return 0;
+  const cap = affectionCapFor(playerId, npcId);
+  const current = Number(row.affection ?? 0);
+  const delta = Math.trunc(Number(rawDelta) || 0);
+  const day = String(now).slice(0, 10);
+  const lastDay = row.affection_day ? String(row.affection_day) : null;
+  const yesterday = new Date(Date.parse(`${day}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+  let today = lastDay === day ? Number(row.affection_today ?? 0) : 0;
+  let streak = Number(row.affection_streak ?? 0);
+  let days = Number(row.affection_days ?? 0);
+  if (delta > 0) {
+    if (lastDay !== day) {
+      streak = lastDay === yesterday ? streak + 1 : 1;
+      days += 1;
+    }
+    const base = isOldFriend(npcId) ? 3 : likesPrivacy(npcId) ? 1 : 2;
+    const dailyLimit = base + Math.min(3, Math.floor(streak / 3));
+    const room = opts?.full ? cap : Math.max(0, dailyLimit - today);
+    const gain = Math.max(0, Math.min(delta, room));
+    const next = Math.min(cap, current + gain);
+    today += Math.max(0, next - current);
+    run(
+      "UPDATE relationships SET affection = ?, affection_day = ?, affection_today = ?, affection_streak = ?, affection_days = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      next,
+      day,
+      today,
+      streak,
+      days,
+      now,
+      playerId,
+      npcId,
+    );
+    return next;
+  }
+  const next = delta < 0 ? Math.max(0, Math.min(cap, current + delta)) : Math.min(cap, current);
+  if (next !== current) {
+    run("UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?", next, now, playerId, npcId);
+  }
+  return next;
+}
+
+/** Pull any over-cap affection down to the current cap. */
+export function enforceAffectionCaps(playerId: string): void {
+  const spouse = spouseNpcId(playerId);
+  const rows = many("SELECT npc_id, affection FROM relationships WHERE player_id = ?", playerId);
+  for (const row of rows) {
+    const id = String(row.npc_id);
+    const cap = isSexWorker(id) ? 5 : id === spouse ? AFFECTION_CAP_WIFE : isOldFriend(id) ? AFFECTION_CAP_FRIEND : AFFECTION_CAP_OTHER;
+    if (Number(row.affection ?? 0) > cap) {
+      run("UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?", cap, String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME), playerId, id);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -294,7 +393,7 @@ export function resetRomance(playerId: string): void {
     const nid = String(r.npc_id);
     if (isOldFriend(nid)) continue;
     const rel = one("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, nid);
-    const capped = Math.min(Number(rel?.affection ?? 0), 69);
+    const capped = Math.min(Number(rel?.affection ?? 0), AFFECTION_CAP_OTHER);
     run("UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?", capped, now, playerId, nid);
   }
   run("UPDATE characters SET romance_reset_v2 = 1 WHERE player_id = ?", playerId);
@@ -438,8 +537,9 @@ function celebrateAnniversary(playerId: string, npcId: string, now: string): voi
   );
   if (!row || String(row.at).slice(0, 10) !== today) return;
   run("UPDATE romance_schedule SET status = 'celebrated', updated_at = ? WHERE id = ?", now, row.id);
+  applyAffectionChange(playerId, npcId, 4, now);
   run(
-    "UPDATE relationships SET affection = MIN(100, affection + 4), trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+    "UPDATE relationships SET trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
     now,
     playerId,
     npcId,
@@ -496,7 +596,7 @@ export function isIntimateAction(kind: unknown, label: unknown): boolean {
   const text = `${String(kind ?? "")} ${String(label ?? "")}`.replace(/_/g, " ").toLowerCase();
   return (
     isTangoAction(kind, label) ||
-    /\b(?:kiss|kisses|kissing|cuddle|cuddles|cuddling|massage|massaging|intimate|intimacy|romance|romantic|bed|bedroom|make out|snuggle|foreplay)\b/.test(text)
+    /\b(?:kiss|kisses|kissing|hug|hugs|hugging|cuddle|cuddles|cuddling|massage|massaging|intimate|intimacy|romance|romantic|bed|bedroom|make out|snuggle|foreplay)\b/.test(text)
   );
 }
 export function isFlirtAction(kind: unknown, label: unknown): boolean {
@@ -605,9 +705,11 @@ export function intimacyCheck(
     return { allowed: true, reason: null, stage, affection };
   }
   const dating = stage === "dating" || stage === "engaged" || stage === "married";
+  const privatePerson = likesPrivacy(npcId);
   if (tango) {
     if (!dating) return { allowed: false, reason: "You are only friends. Tango needs dating first.", stage, affection };
-    if (affection < 70) return { allowed: false, reason: "She is not ready for intimacy yet. Build more affection first.", stage, affection };
+    const tangoMin = privatePerson ? 75 : 70;
+    if (affection < tangoMin) return { allowed: false, reason: "She is not ready for intimacy yet. Build more affection first.", stage, affection };
     if (heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for Tango.", stage, affection };
     const home = playerHomeLocationId(playerId);
     const place = locationId ? String(locationId) : null;
@@ -626,7 +728,15 @@ export function intimacyCheck(
     return { allowed: true, reason: null, stage, affection };
   }
   if (!dating) return { allowed: false, reason: "You are only friends. You can flirt, but not more yet.", stage, affection };
-  if (intimate && affection < 60) return { allowed: false, reason: "She is not ready for that yet. Build more affection first.", stage, affection };
+  const intimateMin = privatePerson ? 70 : 60;
+  if (intimate && affection < intimateMin) return { allowed: false, reason: "She is not ready for that yet. Build more affection first.", stage, affection };
+  if (intimate && privatePerson) {
+    const home = playerHomeLocationId(playerId);
+    const place = locationId ? String(locationId) : null;
+    if (!home || place !== home) {
+      return { allowed: false, reason: "She likes her privacy. She will not be that close in public.", stage, affection };
+    }
+  }
   if (intimate && heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for that.", stage, affection };
   return { allowed: true, reason: null, stage, affection };
 }
@@ -675,8 +785,11 @@ function askBlock(playerId: string, npcId: string, now: string): string | null {
       return `${firstName(npc.name)} is ${commitLine(commit)}. She can compromise, but only for someone she trusts deeply. She needs trust ${ATTACHED_MIN_TRUST} and affection ${ATTACHED_MIN_AFFECTION}.`;
     }
   }
-  if (b.trust < p.askTrust || b.respect < p.askRespect || b.affection < p.askAffection) {
-    return `${firstName(npc.name)} is not ready to date you yet. She needs more trust (${p.askTrust}) and affection (${p.askAffection}).`;
+  const privatePerson = likesPrivacy(npcId);
+  const needTrust = p.askTrust + (privatePerson ? 5 : 0);
+  const needAffection = p.askAffection + (privatePerson ? 10 : 0);
+  if (b.trust < needTrust || b.respect < p.askRespect || b.affection < needAffection) {
+    return `${firstName(npc.name)} is not ready to date you yet. She needs more trust (${needTrust}) and affection (${needAffection}).${privatePerson ? " She likes her privacy and warms up slowly." : ""}`;
   }
   return null;
 }
@@ -802,7 +915,7 @@ function engage(playerId: string, npcId: string, now: string, byPlayer: boolean,
   run(
     `UPDATE courtships SET stage = 'engaged', engaged_at = ?, proposed_at = COALESCE(proposed_at, ?), proposed_by = COALESCE(proposed_by, ?),
        ring_paid = ring_paid + ?, ring_id = ?, rejected_at = NULL, rival_at = NULL, rival_name = NULL, rival_accepted_at = NULL,
-       last_interaction_at = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
+       prenup_signed_at = COALESCE(prenup_signed_at, ?), last_interaction_at = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
     now,
     now,
     byPlayer ? "player" : "npc",
@@ -810,11 +923,12 @@ function engage(playerId: string, npcId: string, now: string, byPlayer: boolean,
     ring.id,
     now,
     now,
+    now,
     playerId,
     npcId,
   );
   if (ring.affection > 0) {
-    run("UPDATE relationships SET affection = MIN(100, affection + ?) WHERE player_id = ? AND npc_id = ?", ring.affection, playerId, npcId);
+    applyAffectionChange(playerId, npcId, ring.affection, now);
   }
   run(
     "UPDATE relationships SET kind = 'partner', phone_shared = 1, summary = ?, updated_at = ?, last_interaction_at = ? WHERE player_id = ? AND npc_id = ?",
@@ -1326,10 +1440,11 @@ function marry(playerId: string, courtship: Row, now: string): void {
   const venue = WEDDING_VENUES.find((v) => v.id === String(courtship.wedding_venue ?? "")) ?? WEDDING_VENUES[0];
   const ring = ringFor(courtship.ring_id);
   run(
-    "UPDATE courtships SET stage = 'married', married_at = ?, wedding_at = COALESCE(wedding_at, ?), ring_id = COALESCE(ring_id, ?), last_interaction_at = ?, updated_at = ? WHERE id = ?",
+    "UPDATE courtships SET stage = 'married', married_at = ?, wedding_at = COALESCE(wedding_at, ?), ring_id = COALESCE(ring_id, ?), prenup_signed_at = COALESCE(prenup_signed_at, ?), last_interaction_at = ?, updated_at = ? WHERE id = ?",
     now,
     now,
     ring.id,
+    now,
     now,
     now,
     courtship.id,
@@ -1400,6 +1515,7 @@ function missedDays(playerId: string, npcId: string, stage: RomanceStage, sinceI
 export function tickRomance(playerId: string, nowArg?: string): void {
   ensureCourtships(playerId);
   const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  enforceAffectionCaps(playerId);
   const hook = gameHooks();
   const rows = many(
     "SELECT c.*, n.name, n.gender, n.death_date FROM courtships c JOIN npcs n ON n.id = c.npc_id WHERE c.player_id = ?",
@@ -1570,7 +1686,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     const after = Math.max(15, before - drop);
     if (after === before) continue;
     run(
-      "UPDATE relationships SET affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      "UPDATE relationships SET affection = ?, affection_day = NULL, affection_today = 0, affection_streak = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?",
       after,
       now,
       playerId,
@@ -1602,6 +1718,38 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     }
   }
 
+  // 4b. A wife suggests divorce after months of neglect, when trust and
+  // affection are both at rock bottom. The 50:50 prenup is already signed.
+  const marriedRow = rows.find((r) => String(r.stage) === "married" && !r.death_date);
+  if (marriedRow) {
+    const wifeId = String(marriedRow.npc_id);
+    const wifeRel = one("SELECT trust, affection, last_interaction_at FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, wifeId);
+    if (wifeRel) {
+      const trust = Number(wifeRel.trust ?? 0);
+      const affection = Number(wifeRel.affection ?? 0);
+      const lastTouch = String(marriedRow.last_interaction_at ?? wifeRel.last_interaction_at ?? marriedRow.married_at ?? now);
+      const neglectedDays = daysBetween(lastTouch, now);
+      const suggested = Boolean(marriedRow.divorce_suggested_at);
+      const declinedAt = marriedRow.divorce_declined_at ? String(marriedRow.divorce_declined_at) : null;
+      const cooledDown = !declinedAt || daysBetween(declinedAt, now) >= DIVORCE_RETRY_DAYS;
+      if (trust <= DIVORCE_LOW_BARS && affection <= DIVORCE_LOW_BARS && neglectedDays >= DIVORCE_NEGLECT_DAYS && !suggested && cooledDown) {
+        run("UPDATE courtships SET divorce_suggested_at = ?, updated_at = ? WHERE id = ?", now, now, marriedRow.id);
+        const wifeName = String(marriedRow.name);
+        const wifeFirst = firstName(wifeName);
+        remember(playerId, wifeId, `You asked the player for a divorce after ${neglectedDays} days of neglect. You signed a 50:50 prenup during courtship.`, 9, now);
+        hook.notify(
+          playerId,
+          "messages",
+          `${wifeFirst} wants a divorce`,
+          `${wifeName} says the marriage has gone cold after ${neglectedDays} days of neglect. She wants a divorce. The 50:50 prenup you signed during courtship applies. Open Life to answer.`,
+          null,
+          { sender: wifeName, action: "/life?focus=family", priority: "high" },
+        );
+        hook.recordEvent(playerId, "romance.divorce_suggested", { npcId: wifeId, neglectedDays }, "simulation");
+      }
+    }
+  }
+
   const spouse = spouseOf(playerId);
 
   // 5. A booked honeymoon starts and brings the couple closer.
@@ -1613,8 +1761,9 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       const spouseId = String(spouse.npc_id);
       run("UPDATE courtships SET last_interaction_at = ?, miss_steps = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, now, playerId, spouseId);
       run("UPDATE relationships SET last_interaction_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, spouseId);
+      applyAffectionChange(playerId, spouseId, 6, now, { full: true });
       run(
-        "UPDATE relationships SET affection = MIN(100, affection + 6), trust = MIN(100, trust + 2), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+        "UPDATE relationships SET trust = MIN(100, trust + 2), updated_at = ? WHERE player_id = ? AND npc_id = ?",
         now,
         playerId,
         spouseId,
@@ -1649,9 +1798,9 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     run("UPDATE romance_schedule SET status = 'done', updated_at = ? WHERE id = ?", now, row.id);
     const dateNpc = one("SELECT name, death_date FROM npcs WHERE id = ?", dateNpcId);
     if (!dateNpc || dateNpc.death_date) continue;
+    applyAffectionChange(playerId, dateNpcId, place.affection, now);
     run(
-      "UPDATE relationships SET affection = MIN(100, affection + ?), trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
-      place.affection,
+      "UPDATE relationships SET trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
       now,
       playerId,
       dateNpcId,
@@ -1819,8 +1968,9 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       );
       hook.recordEvent(playerId, "romance.inlaw_visit", { npcId: visitSpouseId, tone: "tense" }, "simulation");
     } else {
+      applyAffectionChange(playerId, visitSpouseId, 3, now);
       run(
-        "UPDATE relationships SET affection = MIN(100, affection + 3), trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+        "UPDATE relationships SET trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
         now,
         playerId,
         visitSpouseId,
@@ -1837,6 +1987,210 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       hook.recordEvent(playerId, "romance.inlaw_visit", { npcId: visitSpouseId, tone: "warm" }, "simulation");
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Divorce: the 50:50 prenup, the split of cash and shares, and remarriage
+// ---------------------------------------------------------------------------
+
+function cashOfAccount(playerId: string, accountId: string): number {
+  return Number(
+    one(
+      "SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'",
+      playerId,
+      accountId,
+    )?.total ?? 0,
+  );
+}
+
+/** Split cash and company shares 50:50. The wife keeps her half. */
+function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) {
+  const wifeName = String(one("SELECT name FROM npcs WHERE id = ?", wifeNpcId)?.name ?? "She");
+  // Cash: all personal and bank accounts, plus her own spouse account.
+  const accounts = many("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind IN ('personal','bank')", playerId);
+  let playerCash = 0;
+  for (const a of accounts) playerCash += Math.max(0, cashOfAccount(playerId, String(a.id)));
+  const wifeAccount = one("SELECT balance FROM kemi_accounts WHERE player_id = ?", playerId);
+  const wifeCash = Math.max(0, Number(wifeAccount?.balance ?? 0));
+  const combined = playerCash + wifeCash;
+  const targetWife = Math.round(combined / 2);
+  let toTake = Math.max(0, Math.min(Math.round(playerCash), targetWife - wifeCash));
+  let cashTaken = 0;
+  for (const a of accounts) {
+    if (toTake <= 0) break;
+    const id = String(a.id);
+    const balance = Math.max(0, cashOfAccount(playerId, id));
+    const take = Math.min(balance, toTake);
+    if (take <= 0) continue;
+    if (gameHooks().post(playerId, id, -take, "divorce", `Divorce settlement - ${wifeName}`, now)) {
+      toTake -= take;
+      cashTaken += take;
+    }
+  }
+  if (cashTaken > 0) {
+    run(
+      `INSERT INTO kemi_accounts (player_id, balance, monthly_income, last_paid_period, created_at)
+       VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(player_id) DO UPDATE SET balance = balance + excluded.balance`,
+      playerId,
+      cashTaken,
+      now.slice(0, 7),
+      now,
+    );
+  }
+  run("UPDATE kemi_accounts SET monthly_income = 0 WHERE player_id = ?", playerId);
+  // Company shares: she gets half of every holding the player has.
+  const holdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
+  const shares: { companyId: string; quantity: number }[] = [];
+  for (const h of holdings) {
+    const quantity = Number(h.quantity ?? 0);
+    const halfQty = Math.floor(quantity / 2);
+    if (halfQty <= 0) continue;
+    const halfPct = Number(h.pct ?? 0) / 2;
+    const halfVoting = Math.floor(Number(h.voting_rights ?? 0) / 2);
+    run(
+      "UPDATE shareholdings SET quantity = quantity - ?, pct = MAX(0, pct - ?), voting_rights = MAX(0, voting_rights - ?) WHERE id = ?",
+      halfQty,
+      halfPct,
+      halfVoting,
+      h.id,
+    );
+    const existing = one(
+      "SELECT id FROM shareholdings WHERE company_id = ? AND shareholder_id = ? AND share_class = ?",
+      h.company_id,
+      wifeNpcId,
+      h.share_class,
+    );
+    if (existing) {
+      run(
+        "UPDATE shareholdings SET quantity = quantity + ?, pct = pct + ?, voting_rights = voting_rights + ? WHERE id = ?",
+        halfQty,
+        halfPct,
+        halfVoting,
+        existing.id,
+      );
+    } else {
+      run(
+        "INSERT INTO shareholdings (id, company_id, shareholder_id, share_class, quantity, pct, voting_rights) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        randomUUID(),
+        h.company_id,
+        wifeNpcId,
+        h.share_class,
+        halfQty,
+        halfPct,
+        halfVoting,
+      );
+    }
+    shares.push({ companyId: String(h.company_id), quantity: halfQty });
+  }
+  return { cashTaken, shares };
+}
+
+function finalizeDivorce(playerId: string, courtship: Row, now: string, extraTrustDrop = 0): { message: string; cashTaken: number; shares: { companyId: string; quantity: number }[] } {
+  const wifeId = String(courtship.npc_id);
+  const npc = one("SELECT name FROM npcs WHERE id = ?", wifeId);
+  const wifeName = String(npc?.name ?? "She");
+  const first = firstName(wifeName);
+  const { cashTaken, shares } = splitAssetsOnDivorce(playerId, wifeId, now);
+  run(
+    `UPDATE courtships SET stage = 'friend', started_at = NULL, engaged_at = NULL, married_at = NULL, wedding_at = NULL, wedding_venue = NULL,
+       proposed_at = NULL, proposed_by = NULL, ring_id = NULL, partner_left_at = NULL, rejected_at = NULL, rival_at = NULL, rival_name = NULL,
+       rival_accepted_at = NULL, divorce_suggested_at = NULL, divorce_declined_at = NULL, divorce_attempt_at = NULL, divorced_at = ?, updated_at = ?
+     WHERE id = ?`,
+    now,
+    now,
+    courtship.id,
+  );
+  run(
+    `UPDATE relationships SET kind = 'friend', phone_shared = 1, summary = ?, trust = MAX(10, trust - ?), affection = MAX(15, affection - 10),
+       affection_day = NULL, affection_today = 0, affection_streak = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
+    `You divorced ${wifeName}. She took half of your shared assets under the 50:50 prenup.`,
+    10 + extraTrustDrop,
+    now,
+    playerId,
+    wifeId,
+  );
+  run("UPDATE characters SET marital_status = 'Single', married_at = NULL WHERE player_id = ?", playerId);
+  run("UPDATE romance_schedule SET status = 'cancelled', updated_at = ? WHERE player_id = ? AND npc_id = ? AND kind IN ('anniversary','inlaw_visit') AND status = 'scheduled'", now, playerId, wifeId);
+  remember(playerId, wifeId, `You divorced the player. The 50:50 prenup was used. You took half of the shared assets, including company shares.`, 9, now);
+  const shareText = shares.length ? ` She now holds ${shares.map((s) => `${s.quantity} shares`).join(", ")} in your company.` : "";
+  const cashText = cashTaken > 0 ? ` She took ₦${cashTaken.toLocaleString("en-NG")} in cash.` : "";
+  gameHooks().notify(
+    playerId,
+    "messages",
+    `Divorce finalised - ${wifeName}`,
+    `You and ${wifeName} are divorced under the 50:50 prenup.${cashText}${shareText} You are single and free to marry again.`,
+    null,
+    { sender: wifeName, action: "/life?focus=family", priority: "high" },
+  );
+  gameHooks().recordEvent(playerId, "romance.divorced", { npcId: wifeId, cashTaken, shares: shares.length }, "simulation");
+  return { message: `You and ${first} are divorced.${cashText}${shareText} You are single and free to marry again.`, cashTaken, shares };
+}
+
+/** The player asks for a divorce. She may challenge the first request, or agree. */
+export function requestDivorce(playerId: string, nowArg?: string): { message: string; challenged?: boolean } {
+  ensureCourtships(playerId);
+  const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  const spouse = spouseOf(playerId);
+  if (!spouse) throw new RuleError("You are not married.");
+  const wifeId = String(spouse.npc_id);
+  const wifeName = String(spouse.name);
+  const first = firstName(wifeName);
+  const rel = one("SELECT trust, affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, wifeId);
+  const low = Number(rel?.trust ?? 0) <= DIVORCE_LOW_BARS && Number(rel?.affection ?? 0) <= DIVORCE_LOW_BARS;
+  const suggested = Boolean(spouse.divorce_suggested_at);
+  const prior = spouse.divorce_attempt_at ? String(spouse.divorce_attempt_at) : null;
+  const persisted = Boolean(prior && daysBetween(prior, now) <= DIVORCE_PERSIST_DAYS);
+  if (suggested || low) {
+    const done = finalizeDivorce(playerId, spouse, now, suggested ? 0 : 5);
+    return { message: done.message };
+  }
+  if (persisted) {
+    const done = finalizeDivorce(playerId, spouse, now, 5);
+    return { message: `${first} is hurt, but she agrees. ${done.message}` };
+  }
+  run("UPDATE courtships SET divorce_attempt_at = ?, updated_at = ? WHERE id = ?", now, now, spouse.id);
+  run("UPDATE relationships SET trust = MAX(0, trust - 8), affection = MAX(0, affection - 3), updated_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, wifeId);
+  remember(playerId, wifeId, `The player said he wanted a divorce. You were hurt and asked him to think again.`, 8, now);
+  gameHooks().notify(
+    playerId,
+    "messages",
+    `${first} asks you to think again`,
+    `${first} held your hand and asked you to stay. "We can fix this." She is hurt that you said you want a divorce. If you still mean it, tell her again.`,
+    null,
+    { sender: wifeName, action: "/life?focus=family", priority: "high" },
+  );
+  gameHooks().recordEvent(playerId, "romance.divorce_challenged", { npcId: wifeId }, "player_action");
+  return {
+    message: `${first} looks hurt. "You do not mean that. We can fix this." She asks you to think again. Tell her again if you still want a divorce.`,
+    challenged: true,
+  };
+}
+
+/** Answer the wife's divorce suggestion. */
+export function answerDivorce(playerId: string, accept: unknown, nowArg?: string): { message: string } {
+  ensureCourtships(playerId);
+  const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  const spouse = spouseOf(playerId);
+  if (!spouse) throw new RuleError("You are not married.");
+  if (!spouse.divorce_suggested_at) throw new RuleError("She has not asked for a divorce.");
+  const wifeId = String(spouse.npc_id);
+  const first = firstName(spouse.name);
+  if (accept === true) {
+    return finalizeDivorce(playerId, spouse, now, 0);
+  }
+  run("UPDATE courtships SET divorce_suggested_at = NULL, divorce_declined_at = ?, divorce_attempt_at = NULL, updated_at = ? WHERE id = ?", now, now, spouse.id);
+  remember(playerId, wifeId, `You asked the player for a divorce. He asked you to stay, so you agreed to try again.`, 7, now);
+  gameHooks().notify(
+    playerId,
+    "messages",
+    `You asked ${first} to stay`,
+    `${first} agreed to try again. She still wants the marriage to work. Spend time with her and rebuild trust and affection.`,
+    null,
+    { sender: String(spouse.name), action: "/life?focus=family" },
+  );
+  gameHooks().recordEvent(playerId, "romance.divorce_declined", { npcId: wifeId }, "player_action");
+  return { message: `You asked ${first} to stay. She agreed to try again.` };
 }
 
 // ---------------------------------------------------------------------------
@@ -1895,7 +2249,7 @@ export function romanceOverview(playerId: string) {
      LEFT JOIN courtships c ON c.player_id = r.player_id AND c.npc_id = r.npc_id
      WHERE r.player_id = ? AND n.gender = 'female' AND n.death_date IS NULL AND n.age >= 21 AND COALESCE(n.extra, 0) = 0
        AND r.kind NOT IN ('family','mother','father','sibling','daughter','son')
-       AND (n.id IN ('npc-kemi','npc-bisi','npc-friend-yetunde') OR COALESCE(c.stage, 'friend') != 'friend' OR r.affection >= 65)
+       AND (r.affection >= 65 OR COALESCE(c.stage, 'friend') IN ('engaged','married'))
      ORDER BY CASE COALESCE(c.stage, 'friend')
        WHEN 'engaged' THEN 0 WHEN 'married' THEN 1 WHEN 'dating' THEN 2 ELSE 3 END,
        COALESCE(c.last_interaction_at, r.updated_at) DESC, r.affection DESC`,
@@ -1989,6 +2343,11 @@ export function romanceOverview(playerId: string) {
           marriedAt: spouse.married_at ? String(spouse.married_at) : null,
           weddingVenue: spouse.wedding_venue ? String(spouse.wedding_venue) : null,
           missedDays: spouseCandidate?.missedDays ?? 0,
+          prenupSignedAt: spouse.prenup_signed_at ? String(spouse.prenup_signed_at) : null,
+          divorceSuggested: Boolean(spouse.divorce_suggested_at),
+          divorceAttemptPending: Boolean(
+            spouse.divorce_attempt_at && daysBetween(String(spouse.divorce_attempt_at), now) <= DIVORCE_PERSIST_DAYS,
+          ),
         }
       : null,
     fiance: fiance
@@ -2045,6 +2404,8 @@ export function romanceContextFor(playerId: string, npcId: string, now: string) 
     wish: profile.wish,
     isFriend: isOldFriend(npcId),
     isKemi: npcId === "npc-kemi",
+    likesPrivacy: likesPrivacy(npcId),
+    affectionCap: affectionCapFor(playerId, npcId),
     proposedByHer: Boolean(courtship?.proposed_at) && String(courtship?.proposed_by) === "npc",
     missedDays: missed,
     tangoBlocked,

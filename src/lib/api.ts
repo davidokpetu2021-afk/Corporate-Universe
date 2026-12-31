@@ -504,6 +504,8 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/romance/honeymoon", { playerKey: getPlayerKey(), destinationId }),
   romanceDate: (npcId: string, placeId?: string, days?: number) =>
     request<{ message: string; state: GameState }>("/api/romance/date", { playerKey: getPlayerKey(), npcId, placeId, days }),
+  romanceDivorce: (action: "suggest" | "accept" | "decline") =>
+    request<{ message: string; state: GameState }>("/api/romance/divorce", { playerKey: getPlayerKey(), action }),
   adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
   adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>

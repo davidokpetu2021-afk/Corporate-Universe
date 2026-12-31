@@ -10,7 +10,7 @@ import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
 import { SCHOOLS } from "./world.ts";
-import { spouseNpcId, spouseOf } from "./romance.ts";
+import { applyAffectionChange, spouseNpcId, spouseOf } from "./romance.ts";
 
 type Row = Record<string, unknown>;
 
@@ -954,12 +954,7 @@ export function finalCareChoice(playerId: string, rawChoice: unknown): { message
     const friendIds = ["npc-kemi", "npc-bisi", "npc-friend-yetunde"];
     const ids = spouseId ? [spouseId, ...friendIds.filter((id) => id !== spouseId)] : friendIds;
     for (const id of ids) {
-      run(
-        "UPDATE relationships SET affection = MIN(100, affection + 6), updated_at = ? WHERE player_id = ? AND npc_id = ?",
-        now,
-        playerId,
-        id,
-      );
+      applyAffectionChange(playerId, id, 6, now);
     }
     message = "You spent the day with the people you love. The room felt warm and full.";
   } else if (choice === "affairs") {

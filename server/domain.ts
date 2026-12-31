@@ -109,6 +109,7 @@ import {
   schoolBills,
 } from "./family.ts";
 import {
+  applyAffectionChange,
   ensureCourtships,
   intimacyCheck,
   isIntimateAction,
@@ -9470,17 +9471,13 @@ function applyAiRelationshipAndAgreements(
       trust: clamp(Number(relationship.trust) + Number(d.trust || 0)),
       respect: clamp(Number(relationship.respect) + Number(d.respect || 0)),
       loyalty: clamp(Number(relationship.loyalty) + Number(d.loyalty || 0)),
-      affection: clamp(Number(relationship.affection) + Number(d.affection || 0)),
+      affection: 0,
       fear: clamp(Number(relationship.fear) + Number(d.fear || 0)),
       rivalry: clamp(Number(relationship.rivalry) + Number(d.rivalry || 0)),
     };
-    // Strangers and distant contacts stop below a real romance. Sex workers
-    // are business only. The three old friends are exempt.
-    if (isSexWorker(npcId)) next.affection = Math.min(next.affection, 5);
-    else if (!isOldFriend(npcId)) {
-      const cs = one("SELECT stage FROM courtships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-      if (!cs || String(cs.stage ?? "friend") === "friend") next.affection = Math.min(next.affection, 69);
-    }
+    // Affection uses the shared writer: daily consistency limit, privacy trait
+    // and the stage cap (79 other, 89 childhood friend, 100 wife).
+    next.affection = applyAffectionChange(playerId, npcId, Number(d.affection || 0), now);
     run(
       `UPDATE relationships SET trust = ?, respect = ?, loyalty = ?, affection = ?, fear = ?, rivalry = ?, updated_at = ?, stage = ?
        WHERE player_id = ? AND npc_id = ?`,
