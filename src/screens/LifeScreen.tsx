@@ -146,13 +146,15 @@ export default function LifeScreen() {
               <span className="small muted">
                 {family.spouse.role} {family.spouse.onLeave ? "· on maternity leave" : ""}
               </span>
-              <div className="row between small">
-                <span className="muted">Spouse account</span>
-                <span className="mono">{naira(family.spouse.balance)}</span>
-              </div>
-              <div className="row between small">
-                <span className="muted">Her monthly income</span>
-                <span className="mono">{naira(family.spouse.monthlyIncome)}</span>
+              <div className="list">
+                <div className="list-item">
+                  <span className="muted">Spouse account</span>
+                  <span className="mono">{naira(family.spouse.balance)}</span>
+                </div>
+                <div className="list-item">
+                  <span className="muted">Her monthly income</span>
+                  <span className="mono">{naira(family.spouse.monthlyIncome)}</span>
+                </div>
               </div>
               <span className="small muted">50:50 prenup signed during courtship.</span>
             </>
@@ -409,18 +411,20 @@ export default function LifeScreen() {
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span className="section-label">Property buyout</span>
 
-                {romance.buyouts.map((b) => (
-                  <div key={b.assetId} className="row between" style={{ gap: 8 }}>
-                    <span className="small">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy !== null}
-                      onClick={() => void buyOutProperty(b.assetId).then(say)}
-                    >
-                      Buy out · {naira(b.cost)}
-                    </button>
-                  </div>
-                ))}
+                <div className="list">
+                  {romance.buyouts.map((b) => (
+                    <div key={b.assetId} className="list-item">
+                      <span className="small grow">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
+                      <button
+                        className="btn btn-sm"
+                        disabled={busy !== null}
+                        onClick={() => void buyOutProperty(b.assetId).then(say)}
+                      >
+                        Buy out · {naira(b.cost)}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
             ) : null}
             {romance.divorceTalk ? (
@@ -612,14 +616,17 @@ export default function LifeScreen() {
           {family.children.length === 0 ? (
             <Empty>No children yet.</Empty>
           ) : (
-            family.children.map((child) => (
-              <div key={child.id} className="row between small">
-                <span>
-                  {child.name} · {child.gender}
-                </span>
-                <span className="muted">{shortDate(child.birth_date)}</span>
-              </div>
-            )          ))}
+            <div className="list">
+              {family.children.map((child) => (
+                <div key={child.id} className="list-item">
+                  <span>
+                    {child.name} · {child.gender}
+                  </span>
+                  <span className="muted">{shortDate(child.birth_date)}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
         </>
       ) : null}
