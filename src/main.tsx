@@ -5,13 +5,6 @@ import App from "./App";
 import ErrorBoundary from "./components/ErrorBoundary";
 import "./styles.css";
 
-// A fresh page load gets one free auto-reload if a deploy left a stale chunk.
-try {
-  sessionStorage.removeItem("cuniverse.chunk-reload");
-} catch {
-  // Storage may be blocked; the error screen still offers Reload.
-}
-
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <BrowserRouter>

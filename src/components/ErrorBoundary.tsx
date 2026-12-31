@@ -9,6 +9,8 @@ interface State {
 }
 
 const RELOAD_FLAG = "cuniverse.chunk-reload";
+/** Do not auto-reload again inside this window, so a still-broken file shows the message instead of looping. */
+const RELOAD_WINDOW_MS = 10000;
 
 /** True when a deploy replaced the old files while this tab was open. */
 function isChunkError(error: Error): boolean {
@@ -27,11 +29,12 @@ export class ErrorBoundary extends Component<Props, State> {
   componentDidCatch(error: Error, info: ErrorInfo) {
     // eslint-disable-next-line no-console
     console.error("ErrorBoundary caught:", error, info.componentStack);
-    // A chunk error means the game was updated. Refresh once by itself.
+    // A chunk error means the game was updated. Refresh once, then show the message if it still fails.
     if (isChunkError(error)) {
       try {
-        if (!sessionStorage.getItem(RELOAD_FLAG)) {
-          sessionStorage.setItem(RELOAD_FLAG, "1");
+        const lastReload = Number(sessionStorage.getItem(RELOAD_FLAG) ?? 0);
+        if (!lastReload || Date.now() - lastReload > RELOAD_WINDOW_MS) {
+          sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
           window.location.reload();
         }
       } catch {

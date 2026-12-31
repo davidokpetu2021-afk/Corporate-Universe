@@ -53,7 +53,7 @@ function PlayerCard({ player, onDelete }: { player: AdminPlayerSummary; onDelete
             {char ? `${char.name}, ${char.age}` : "No character yet"} · joined {shortDate(player.createdAt)}
           </span>
         </div>
-        <div className="row" style={{ gap: 4 }}>
+        <div className="row" style={{ gap: 4, flexWrap: "wrap", justifyContent: "flex-end" }}>
           {!player.hasPassword ? <span className="pill warn">No password</span> : null}
           <span className={`pill ${active ? "good" : char ? "warn" : ""}`.trim()}>{char?.status ?? "No character"}</span>
         </div>
@@ -796,7 +796,8 @@ export default function AdminScreen() {
             ) : null}
             <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
               <select
-                className="input grow"
+                className="input"
+                style={{ flex: "1 1 190px" }}
                 value={saveFilter}
                 onChange={(e) => setSaveFilter(e.target.value as typeof saveFilter)}
                 aria-label="Filter players by save state"
@@ -808,7 +809,7 @@ export default function AdminScreen() {
               </select>
               <input
                 type="search"
-                className="grow"
+                style={{ flex: "1 1 190px" }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search a player, job, business or place"

@@ -2489,9 +2489,10 @@ input[type="number"] {
   min-width: 0;
 }
 
-/* Short labels in flex rows keep their width; long text wraps instead of jamming. */
+/* Muted labels in flex rows may shrink and wrap, so they never push a pill out of the card. */
 .row > .muted {
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -3899,6 +3900,7 @@ svg {
 }
 
 .admin-player-head {
+  flex-wrap: wrap;
   gap: 10px;
   align-items: flex-start;
 }

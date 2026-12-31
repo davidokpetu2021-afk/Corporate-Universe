@@ -403,7 +403,7 @@ export function adminPlayers() {
     totalPlayers: summaries.length,
     players: summaries,
     build: {
-      aiAvailable: aiEnabled(),
+      aiAvailable: aiEnabled,
       aiModels: aiModelInfo(),
       worldId: WORLD_ID,
       saveVersion,
