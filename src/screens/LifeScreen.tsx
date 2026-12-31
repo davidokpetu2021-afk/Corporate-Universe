@@ -308,10 +308,7 @@ export default function LifeScreen() {
               </div>
             ) : null}
             {plan?.ceremony ? (
-              <div className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">
-                  Wedding day · {shortDate(plan.ceremony.at)}
-                </span>
+              <Collapse title={`Wedding story · ${shortDate(plan.ceremony.at)}`} defaultOpen={false}>
                 <span className="small muted">
                   {plan.ceremony.venueName} · {plan.ceremony.outfit} · {plan.ceremony.ring}
                 </span>
@@ -321,7 +318,7 @@ export default function LifeScreen() {
                 {plan.ceremony.reactions.map((line, i) => (
                   <span key={`reaction-${i}`} className="small muted">{line}</span>
                 ))}
-              </div>
+              </Collapse>
             ) : null}
             {romance.spouse?.divorceSuggested ? (
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
@@ -350,7 +347,7 @@ export default function LifeScreen() {
             {romance.spouse ? (
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span className="section-label">Marriage</span>
-                <span className="small muted">Divorce needs trust and affection at rock bottom.</span>
+
                 <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <button
                     className="btn btn-sm"
@@ -375,7 +372,7 @@ export default function LifeScreen() {
                         : ""}
                   </span>
                 ) : (
-                  <span className="small muted">Optional trip for two after the wedding.</span>
+                  <span className="small muted">Not booked.</span>
                 )}
                 {plan?.honeymoon?.story ? (
                   <Collapse title={`Honeymoon story · ${shortDate(plan.honeymoon.story.at)}`} defaultOpen={false}>
@@ -411,7 +408,7 @@ export default function LifeScreen() {
             {romance.buyouts.length > 0 ? (
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span className="section-label">Property buyout</span>
-                <span className="small muted">Pay her half to own these fully again.</span>
+
                 {romance.buyouts.map((b) => (
                   <div key={b.assetId} className="row between" style={{ gap: 8 }}>
                     <span className="small">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
@@ -569,7 +566,7 @@ export default function LifeScreen() {
               ) : null}
             </div>
           ) : (
-            <span className="small muted">No pregnancy is active. The main story allows exactly two.</span>
+            <span className="small muted">No pregnancy is active.</span>
           )}
 
           {family.pregnancy?.namingPending ? (

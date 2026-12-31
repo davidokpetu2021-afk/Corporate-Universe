@@ -96,16 +96,19 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     lines: [
       "Proposals open after three game months. You can still ask a friend out before that.",
       "A ring costs money. The wedding is free. Marriage carries a 50:50 prenup signed during courtship.",
+      "If the marriage ends, she takes half of your shared cash, half of your company shares and half the value of your property.",
       "Intimacy is flexible: about twice a week, sometimes up to four times in seven game days, and never more than twice in one day.",
       "Affection grows through consistent days, not one grand gesture. Affection under 65 keeps a woman off your romance chart.",
       "Divorce needs trust and affection at rock bottom, about 20. If she still loves you, your first request only hurts her and she asks you to think again.",
+      "A remarriage waits 14 game days after the divorce.",
+      "Face-to-face talk uses AI dialogue with memory when the AI line is open. If it is busy, you get short scripted replies.",
     ],
   },
   {
     title: "Wedding and honeymoon",
     lines: [
       "Plan the venue, day, outfit, vows and up to six guests. RSVPs show on the plan.",
-      "The wedding day writes a short story with reactions from guests.",
+      "The wedding day writes a short story with reactions from guests. It stays on the Life page, hidden until you open it.",
       "A honeymoon is optional. Book a trip after the wedding. It writes a story with reactions from old friends.",
       "The honeymoon story stays on the Life page, hidden until you open it.",
     ],
@@ -114,7 +117,7 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     title: "Divorce and property",
     lines: [
       "If the marriage ends, she takes half your shared cash, half your company shares and half the value of your property.",
-      "A property buyout pays her half back so you own the asset fully again.",
+      "Your ex-wife holds half the value of these assets from the divorce. Buy out her half to own them fully again.",
       "A remarriage waits 14 game days after the divorce.",
       "A closure talk after the divorce moves trust and affection a little.",
     ],
@@ -124,6 +127,14 @@ const SECTIONS: { title: string; lines: string[] }[] = [
     lines: [
       "The Lekota briefing shows your day, status and closest ties as a live file update.",
       "It opens after a new profile is made and can be read again from Profile.",
+    ],
+  },
+  {
+    title: "Family",
+    lines: [
+      "The main story allows exactly two pregnancies. The first is planned after the marriage settles.",
+      "Adoption runs through Hope Harbour: checks, a social worker, a home visit, a wait of 6 to 18 months and a court decision that can refuse.",
+      "A child who is not yet legally yours can be returned only by stopping the case, and stopping it carries a heavy fine.",
     ],
   },
   {

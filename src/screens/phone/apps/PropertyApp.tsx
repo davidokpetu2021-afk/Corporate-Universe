@@ -103,9 +103,7 @@ export function PropertyApp() {
                 {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
                 {state.romance?.buyouts?.find((b) => b.assetId === a.id) ? (
                   <div className="col" style={{ gap: 6 }}>
-                    <span className="small muted">
-                      Your ex-wife holds half the value of this asset from the divorce. Pay her share to own it fully again.
-                    </span>
+                    <span className="small muted">Buy out her half to own it fully.</span>
                     <button
                       className="btn btn-sm"
                       disabled={busy !== null}
