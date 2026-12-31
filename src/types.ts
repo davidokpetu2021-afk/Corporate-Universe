@@ -1219,6 +1219,15 @@ export interface ClosureTalkInfo {
   lines: string[];
 }
 
+export interface RomanceStoryInfo {
+  id: string;
+  kind: string;
+  title: string;
+  at: string;
+  lines: string[];
+  reactions?: string[];
+}
+
 export interface PropertyBuyoutInfo {
   assetId: string;
   name: string;
@@ -1279,6 +1288,7 @@ export interface RomanceInfo {
   buyouts: PropertyBuyoutInfo[];
   divorceTalk: DivorceTalkInfo | null;
   closureTalk: ClosureTalkInfo | null;
+  stories: RomanceStoryInfo[];
   candidates: RomanceCandidateInfo[];
 }
 

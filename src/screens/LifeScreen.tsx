@@ -17,9 +17,11 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
-type LifeTab = "family" | "adoption";
+type LifeTab = "family" | "romance" | "stories" | "adoption";
 const LIFE_FOCUS: Record<string, LifeTab> = {
   family: "family",
+  romance: "romance",
+  stories: "stories",
   adoption: "adoption",
 };
 
@@ -37,8 +39,6 @@ export default function LifeScreen() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<LifeTab>(LIFE_FOCUS[focus] ?? "family");
   useEffect(() => {
-    // Old links and notices still point at the hospital and gym cards that
-    // moved into the phone apps.
     if (focus === "hospital") {
       navigate("/phone/hospital", { replace: true });
       return;
@@ -80,6 +80,7 @@ export default function LifeScreen() {
   const [honeymoonId, setHoneymoonId] = useState("");
   const [datePlaceId, setDatePlaceId] = useState("");
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
 
   const family = state.family;
   const romance = state.romance;
@@ -115,10 +116,42 @@ export default function LifeScreen() {
     if (line) setNotice(line);
   };
 
+  const selectedStory = (romance?.stories ?? []).find((s) => s.id === selectedStoryId) ?? null;
+
+  if (selectedStory) {
+    return (
+      <div className="page" style={{ minHeight: "100vh" }}>
+        <button className="back-link" onClick={() => setSelectedStoryId(null)}>
+          Back to stories
+        </button>
+        <PageHead title={selectedStory.title} sub={shortDate(selectedStory.at)} />
+        <Card>
+          <div className="col" style={{ gap: 8 }}>
+            {selectedStory.lines.map((line, i) => (
+              <span key={`line-${i}`} className="small">
+                {line}
+              </span>
+            ))}
+            {selectedStory.reactions && selectedStory.reactions.length > 0 ? (
+              <>
+                <span className="section-label">Reactions</span>
+                {selectedStory.reactions.map((line, i) => (
+                  <span key={`reaction-${i}`} className="small muted">
+                    {line}
+                  </span>
+                ))}
+              </>
+            ) : null}
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <BackLink to="/">Home</BackLink>
-      <PageHead title="Life" sub="Family and adoption" />
+      <PageHead title="Life" sub="Family, romance and stories" />
 
       {notice ? <Banner tone="good">{notice}</Banner> : null}
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -129,6 +162,8 @@ export default function LifeScreen() {
         onChange={setTab}
         tabs={[
           { id: "family", label: "Family" },
+          { id: "romance", label: "Romance" },
+          { id: "stories", label: "Stories & divorce" },
           { id: "adoption", label: "Adoption" },
         ]}
       />
@@ -170,376 +205,6 @@ export default function LifeScreen() {
             </>
           )}
         </Card>
-
-        {romance ? (
-          <Card>
-            <span className="section-label">Romance</span>
-            {romance.spouse?.missedDays ? (
-              <span className="small" style={{ color: "var(--accent)" }}>
-                {romance.spouse.name} has not heard from you in {romance.spouse.missedDays} game days. Her affection is dropping. Send a message or spend time together.
-              </span>
-            ) : null}
-            <span className="small muted">
-              {romance.gateOpen
-                ? `Proposals are open. A ring costs ${naira(romance.ringCost)}. The wedding is free.`
-                : `You can propose after three game months, from ${shortDate(romance.gateAt)} (${romance.gateDaysLeft} game days). You can still ask a friend out now.`}
-            </span>
-            <div className="row" style={{ gap: 6 }}>
-              <select
-                className="input grow"
-                aria-label="Ring"
-                value={selectedRing?.id ?? ""}
-                onChange={(e) => setRingId(e.target.value)}
-              >
-                {rings.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name} · {naira(r.cost)}</option>
-                ))}
-              </select>
-              <select
-                className="input grow"
-                aria-label="Date night place"
-                value={selectedDatePlace?.id ?? ""}
-                onChange={(e) => setDatePlaceId(e.target.value)}
-              >
-                {datePlaces.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} · {naira(p.cost)}</option>
-                ))}
-              </select>
-            </div>
-            {romance.fiance ? (
-              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span style={{ fontWeight: 650 }}>Wedding with {romance.fiance.name}</span>
-                <div className="row" style={{ gap: 6 }}>
-                  <select
-                    className="input grow"
-                    aria-label="Wedding venue"
-                    value={venueId || romance.venues[0]?.id}
-                    onChange={(e) => setVenueId(e.target.value)}
-                  >
-                    {romance.venues.map((v) => (
-                      <option key={v.id} value={v.id}>{v.name}</option>
-                    ))}
-                  </select>
-                  <select
-                    className="input"
-                    aria-label="Wedding day"
-                    value={weddingDays}
-                    onChange={(e) => setWeddingDays(Number(e.target.value))}
-                  >
-                    {[3, 7, 14, 30].map((d) => (
-                      <option key={d} value={d}>In {d} days</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="row" style={{ gap: 6 }}>
-                  <select
-                    className="input grow"
-                    aria-label="Wedding outfit"
-                    value={selectedOutfit}
-                    onChange={(e) => setOutfitId(e.target.value)}
-                  >
-                    {outfits.map((o) => (
-                      <option key={o.id} value={o.id}>{o.name}</option>
-                    ))}
-                  </select>
-                  <select
-                    className="input grow"
-                    aria-label="Vows"
-                    value={selectedVow}
-                    onChange={(e) => setVowStyleId(e.target.value)}
-                  >
-                    {vowStyles.map((v) => (
-                      <option key={v.id} value={v.id}>{v.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <span className="small muted">Guests (up to 6)</span>
-                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  {guestOptions.map((g) => (
-                    <label key={g.npc_id} className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                      <input type="checkbox" checked={guestIds.includes(g.npc_id)} onChange={() => toggleGuest(g.npc_id)} />
-                      {g.name.split(" ")[0]}
-                    </label>
-                  ))}
-                </div>
-                {guestIds.length > 0 ? (
-                  <select
-                    className="input"
-                    aria-label="Toast speaker"
-                    value={guestIds.includes(toastId) ? toastId : ""}
-                    onChange={(e) => setToastDraft(e.target.value)}
-                  >
-                    <option value="">Let the planner pick the toast</option>
-                    {guestOptions
-                      .filter((g) => guestIds.includes(g.npc_id))
-                      .map((g) => (
-                        <option key={g.npc_id} value={g.npc_id}>{g.name} gives the toast</option>
-                      ))}
-                  </select>
-                ) : null}
-                {plan && plan.guests.length > 0 ? (
-                  <span className="small muted">
-                    RSVP:{" "}
-                    {plan.guests
-                      .map(
-                        (g) =>
-                          `${g.name.split(" ")[0]} ${g.rsvp === "yes" ? "is coming" : g.rsvp === "no" ? "declined" : "maybe"}`,
-                      )
-                      .join(" · ")}
-                  </span>
-                ) : null}
-                <button
-                  className="btn btn-sm btn-accent"
-                  disabled={busy !== null}
-                  onClick={() =>
-                    void planWedding(venueId || romance.venues[0]?.id, weddingDays, {
-                      outfit: selectedOutfit,
-                      vowStyle: selectedVow,
-                      guests: guestIds,
-                      toastNpcId: guestIds.includes(toastId) ? toastId : null,
-                    }).then(say)
-                  }
-                >
-                  {romance.fiance.weddingAt ? "Update wedding" : "Plan wedding"}
-                </button>
-                {romance.fiance.weddingAt ? (
-                  <span className="small muted">
-                    Wedding set for {shortDate(romance.fiance.weddingAt)}. Come in your chosen outfit with your vows ready.
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {plan?.ceremony ? (
-              <Collapse title={`Wedding story · ${shortDate(plan.ceremony.at)}`} defaultOpen={false}>
-                <span className="small muted">
-                  {plan.ceremony.venueName} · {plan.ceremony.outfit} · {plan.ceremony.ring}
-                </span>
-                {plan.ceremony.lines.map((line, i) => (
-                  <span key={i} className="small">{line}</span>
-                ))}
-                {plan.ceremony.reactions.map((line, i) => (
-                  <span key={`reaction-${i}`} className="small muted">{line}</span>
-                ))}
-              </Collapse>
-            ) : null}
-            {romance.spouse?.divorceSuggested ? (
-              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">Divorce</span>
-                <span className="small" style={{ color: "var(--accent)" }}>
-                  {romance.spouse.name} wants a divorce. She says the marriage has gone cold. The 50:50 prenup applies: she will take half of your shared cash and half of your company shares.
-                </span>
-                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    className="btn btn-sm"
-                    disabled={busy !== null}
-                    onClick={() => void divorceMarriage("accept").then(say)}
-                  >
-                    Agree to divorce
-                  </button>
-                  <button
-                    className="btn btn-sm btn-accent"
-                    disabled={busy !== null}
-                    onClick={() => void divorceMarriage("decline").then(say)}
-                  >
-                    Ask her to stay
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {romance.spouse ? (
-              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">Marriage</span>
-
-                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  <button
-                    className="btn btn-sm"
-                    disabled={busy !== null || romance.spouse.divorceSuggested}
-                    onClick={() => void divorceMarriage("suggest").then(say)}
-                  >
-                    {romance.spouse.divorceAttemptPending ? "Insist on divorce" : "Suggest divorce"}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {romance.spouse ? (
-              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">Honeymoon</span>
-                {plan?.honeymoon ? (
-                  <span className="small muted">
-                    {plan.honeymoon.name}
-                    {plan.honeymoon.doneAt
-                      ? ` · taken on ${shortDate(plan.honeymoon.doneAt)}`
-                      : plan.honeymoon.at
-                        ? ` · starts ${shortDate(plan.honeymoon.at)}`
-                        : ""}
-                  </span>
-                ) : (
-                  <span className="small muted">Not booked.</span>
-                )}
-                {plan?.honeymoon?.story ? (
-                  <Collapse title={`Honeymoon story · ${shortDate(plan.honeymoon.story.at)}`} defaultOpen={false}>
-                    {plan.honeymoon.story.lines.map((line, i) => (
-                      <span key={`honeymoon-line-${i}`} className="small">{line}</span>
-                    ))}
-                    {plan.honeymoon.story.reactions.map((line, i) => (
-                      <span key={`honeymoon-reaction-${i}`} className="small muted">{line}</span>
-                    ))}
-                  </Collapse>
-                ) : null}
-                <div className="row" style={{ gap: 6 }}>
-                  <select
-                    className="input grow"
-                    aria-label="Honeymoon destination"
-                    value={honeymoonId || honeymoons[0]?.id}
-                    onChange={(e) => setHoneymoonId(e.target.value)}
-                  >
-                    {honeymoons.map((h) => (
-                      <option key={h.id} value={h.id}>{h.name} · {naira(h.cost)}</option>
-                    ))}
-                  </select>
-                  <button
-                    className="btn btn-sm btn-accent"
-                    disabled={busy !== null}
-                    onClick={() => void bookHoneymoon(honeymoonId || honeymoons[0]?.id).then(say)}
-                  >
-                    Book honeymoon
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {romance.buyouts.length > 0 ? (
-              <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">Property buyout</span>
-
-                <div className="list">
-                  {romance.buyouts.map((b) => (
-                    <div key={b.assetId} className="list-item">
-                      <span className="small grow">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
-                      <button
-                        className="btn btn-sm"
-                        disabled={busy !== null}
-                        onClick={() => void buyOutProperty(b.assetId).then(say)}
-                      >
-                        Buy out · {naira(b.cost)}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-            {romance.divorceTalk ? (
-              <Collapse title={`Divorce talk · ${shortDate(romance.divorceTalk.at)}${romance.divorceTalk.npcName ? ` · ${romance.divorceTalk.npcName}` : ""}`} defaultOpen={false}>
-                {romance.divorceTalk.lines.map((line, i) => (
-                  <span key={`divorce-talk-${i}`} className="small">{line}</span>
-                ))}
-                {!romance.closureTalk ? (
-                  <button
-                    className="btn btn-sm"
-                    disabled={busy !== null}
-                    onClick={() => void closureTalk().then(say)}
-                  >
-                    Closure talk
-                  </button>
-                ) : null}
-              </Collapse>
-            ) : null}
-            {romance.closureTalk ? (
-              <Collapse title={`Closure talk · ${shortDate(romance.closureTalk.at)}${romance.closureTalk.npcName ? ` · ${romance.closureTalk.npcName}` : ""}`} defaultOpen={false}>
-                {romance.closureTalk.lines.map((line, i) => (
-                  <span key={`closure-talk-${i}`} className="small">{line}</span>
-                ))}
-              </Collapse>
-            ) : null}
-            {romance.candidates.map((c) => (
-              <div key={c.npc_id} className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <div className="row between">
-                  <span style={{ fontWeight: 650 }}>{c.name}</span>
-                  <span className={`pill ${c.stage === "married" || c.stage === "engaged" ? "good" : ""}`}>
-                    {ROMANCE_STAGE_LABEL[c.stage] ?? c.stage}
-                  </span>
-                </div>
-                <span className="small muted">
-                  {c.role} · trust {c.trust} · affection {c.affection}
-                  {c.isKemi ? " · wants marriage most" : ""}
-                  {c.stage === "dating" ? ` · dating ${c.datingDays} days` : ""}
-                  {c.missedDays > 0 ? ` · misses you (${c.missedDays} days)` : ""}
-                </span>
-                {c.availability === "attached-closed" ? (
-                  <span className="small muted">
-                    {c.name.split(" ")[0]} is {c.partnerStatus === "engaged" ? "engaged" : "married"} to {c.partnerName}. She will not date anyone else.
-                  </span>
-                ) : null}
-                {c.availability === "attached-open" && !c.leftPartner ? (
-                  <span className="small muted">
-                    {c.name.split(" ")[0]} is {c.partnerStatus === "separated" ? "married but separated" : "in a relationship"}. She can compromise, but only for deep trust.
-                  </span>
-                ) : null}
-                {c.availability === "chosen" ? (
-                  <span className="small muted">{c.name.split(" ")[0]} left her old partner for you.</span>
-                ) : null}
-                {c.availability === "taken" ? (
-                  <span className="small muted">
-                    {c.name.split(" ")[0]} is engaged to {c.partnerName}. She moved on.
-                  </span>
-                ) : null}
-                {c.rivalName && c.rivalDaysLeft > 0 ? (
-                  <span className="small" style={{ color: "var(--accent)" }}>
-                    {c.rivalName} is asking about her. She will move on in {c.rivalDaysLeft} game day
-                    {c.rivalDaysLeft === 1 ? "" : "s"} if you do not propose.
-                  </span>
-                ) : null}
-                <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-                  {c.canAskOut ? (
-                    <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void askOut(c.npc_id).then(say)}>
-                      Ask out
-                    </button>
-                  ) : null}
-                  {c.proposedByHer ? (
-                    <>
-                      <button
-                        className="btn btn-sm btn-accent"
-                        disabled={busy !== null}
-                        onClick={() => void answerProposal(c.npc_id, true, selectedRing?.id).then(say)}
-                      >
-                        Say yes · {naira(selectedRing?.cost ?? romance.ringCost)}
-                      </button>
-                      <button className="btn btn-sm" disabled={busy !== null} onClick={() => void answerProposal(c.npc_id, false).then(say)}>
-                        Not yet
-                      </button>
-                    </>
-                  ) : null}
-                  {c.stage === "dating" && !c.proposedByHer && c.canPropose ? (
-                    <button
-                      className="btn btn-sm btn-accent"
-                      disabled={busy !== null}
-                      onClick={() => void proposeMarriage(c.npc_id, selectedRing?.id).then(say)}
-                    >
-                      Propose · {naira(selectedRing?.cost ?? romance.ringCost)}
-                    </button>
-                  ) : null}
-                  {["dating", "engaged", "married"].includes(c.stage) && datePlaces.length > 0 ? (
-                    <button
-                      className="btn btn-sm"
-                      disabled={busy !== null}
-                      onClick={() => void planDateNight(c.npc_id, selectedDatePlace?.id).then(say)}
-                    >
-                      Date night · {naira(selectedDatePlace?.cost ?? 0)}
-                    </button>
-                  ) : null}
-                </div>
-                {c.stage === "friend" && c.askReason ? <span className="small muted">{c.askReason}</span> : null}
-                {c.stage === "dating" && !c.proposedByHer && !c.canPropose && c.proposeReason ? (
-                  <span className="small muted">{c.proposeReason}</span>
-                ) : null}
-                {c.stage === "engaged" ? (
-                  <span className="small muted">
-                    {c.weddingAt ? `Wedding set for ${shortDate(c.weddingAt)}.` : "The engagement is set. Choose a venue and plan the wedding."}
-                  </span>
-                ) : null}
-              </div>
-            ))}
-          </Card>
-        ) : null}
 
         <Card className="accent">
           <span className="section-label">Pregnancy</span>
@@ -628,6 +293,393 @@ export default function LifeScreen() {
             </div>
           )}
         </Card>
+        </>
+      ) : null}
+
+      {tab === "romance" && romance ? (
+        <Card>
+          <span className="section-label">Romance</span>
+          {romance.spouse?.missedDays ? (
+            <span className="small" style={{ color: "var(--accent)" }}>
+              {romance.spouse.name} has not heard from you in {romance.spouse.missedDays} game days. Her affection is dropping. Send a message or spend time together.
+            </span>
+          ) : null}
+          <span className="small muted">
+            {romance.gateOpen
+              ? `Proposals are open. A ring costs ${naira(romance.ringCost)}. The wedding is free.`
+              : `You can propose after three game months, from ${shortDate(romance.gateAt)} (${romance.gateDaysLeft} game days). You can still ask a friend out now.`}
+          </span>
+          <div className="row" style={{ gap: 6 }}>
+            <select
+              className="input grow"
+              aria-label="Ring"
+              value={selectedRing?.id ?? ""}
+              onChange={(e) => setRingId(e.target.value)}
+            >
+              {rings.map((r) => (
+                <option key={r.id} value={r.id}>{r.name} · {naira(r.cost)}</option>
+              ))}
+            </select>
+            <select
+              className="input grow"
+              aria-label="Date night place"
+              value={selectedDatePlace?.id ?? ""}
+              onChange={(e) => setDatePlaceId(e.target.value)}
+            >
+              {datePlaces.map((p) => (
+                <option key={p.id} value={p.id}>{p.name} · {naira(p.cost)}</option>
+              ))}
+            </select>
+          </div>
+          {romance.fiance ? (
+            <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <span style={{ fontWeight: 650 }}>Wedding with {romance.fiance.name}</span>
+              <div className="row" style={{ gap: 6 }}>
+                <select
+                  className="input grow"
+                  aria-label="Wedding venue"
+                  value={venueId || romance.venues[0]?.id}
+                  onChange={(e) => setVenueId(e.target.value)}
+                >
+                  {romance.venues.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name}</option>
+                  ))}
+                </select>
+                <select
+                  className="input"
+                  aria-label="Wedding day"
+                  value={weddingDays}
+                  onChange={(e) => setWeddingDays(Number(e.target.value))}
+                >
+                  {[3, 7, 14, 30].map((d) => (
+                    <option key={d} value={d}>In {d} days</option>
+                  ))}
+                </select>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <select
+                  className="input grow"
+                  aria-label="Wedding outfit"
+                  value={selectedOutfit}
+                  onChange={(e) => setOutfitId(e.target.value)}
+                >
+                  {outfits.map((o) => (
+                    <option key={o.id} value={o.id}>{o.name}</option>
+                  ))}
+                </select>
+                <select
+                  className="input grow"
+                  aria-label="Vows"
+                  value={selectedVow}
+                  onChange={(e) => setVowStyleId(e.target.value)}
+                >
+                  {vowStyles.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name}</option>
+                  ))}
+                </select>
+              </div>
+              <span className="small muted">Guests (up to 6)</span>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {guestOptions.map((g) => (
+                  <label key={g.npc_id} className="small" style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                    <input type="checkbox" checked={guestIds.includes(g.npc_id)} onChange={() => toggleGuest(g.npc_id)} />
+                    {g.name.split(" ")[0]}
+                  </label>
+                ))}
+              </div>
+              {guestIds.length > 0 ? (
+                <select
+                  className="input"
+                  aria-label="Toast speaker"
+                  value={guestIds.includes(toastId) ? toastId : ""}
+                  onChange={(e) => setToastDraft(e.target.value)}
+                >
+                  <option value="">Let the planner pick the toast</option>
+                  {guestOptions
+                    .filter((g) => guestIds.includes(g.npc_id))
+                    .map((g) => (
+                      <option key={g.npc_id} value={g.npc_id}>{g.name} gives the toast</option>
+                    ))}
+                </select>
+              ) : null}
+              {plan && plan.guests.length > 0 ? (
+                <span className="small muted">
+                  RSVP:{" "}
+                  {plan.guests
+                    .map(
+                      (g) =>
+                        `${g.name.split(" ")[0]} ${g.rsvp === "yes" ? "is coming" : g.rsvp === "no" ? "declined" : "maybe"}`,
+                    )
+                    .join(" · ")}
+                </span>
+              ) : null}
+              <button
+                className="btn btn-sm btn-accent"
+                disabled={busy !== null}
+                onClick={() =>
+                  void planWedding(venueId || romance.venues[0]?.id, weddingDays, {
+                    outfit: selectedOutfit,
+                    vowStyle: selectedVow,
+                    guests: guestIds,
+                    toastNpcId: guestIds.includes(toastId) ? toastId : null,
+                  }).then(say)
+                }
+              >
+                {romance.fiance.weddingAt ? "Update wedding" : "Plan wedding"}
+              </button>
+              {romance.fiance.weddingAt ? (
+                <span className="small muted">
+                  Wedding set for {shortDate(romance.fiance.weddingAt)}. Come in your chosen outfit with your vows ready.
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {plan?.ceremony ? (
+            <Collapse title={`Wedding story · ${shortDate(plan.ceremony.at)}`} defaultOpen={false}>
+              <span className="small muted">
+                {plan.ceremony.venueName} · {plan.ceremony.outfit} · {plan.ceremony.ring}
+              </span>
+              {plan.ceremony.lines.map((line, i) => (
+                <span key={i} className="small">{line}</span>
+              ))}
+              {plan.ceremony.reactions.map((line, i) => (
+                <span key={`reaction-${i}`} className="small muted">{line}</span>
+              ))}
+            </Collapse>
+          ) : null}
+          {romance.spouse ? (
+            <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <span className="section-label">Marriage</span>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null || romance.spouse.divorceSuggested}
+                  onClick={() => void divorceMarriage("suggest").then(say)}
+                >
+                  {romance.spouse.divorceAttemptPending ? "Insist on divorce" : "Suggest divorce"}
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {romance.spouse && !plan?.honeymoon?.doneAt ? (
+            <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <span className="section-label">Honeymoon</span>
+              {plan?.honeymoon ? (
+                <span className="small muted">
+                  {plan.honeymoon.name}
+                  {plan.honeymoon.doneAt
+                    ? ` · taken on ${shortDate(plan.honeymoon.doneAt)}`
+                    : plan.honeymoon.at
+                      ? ` · starts ${shortDate(plan.honeymoon.at)}`
+                      : ""}
+                </span>
+              ) : (
+                <span className="small muted">Not booked.</span>
+              )}
+              <div className="row" style={{ gap: 6 }}>
+                <select
+                  className="input grow"
+                  aria-label="Honeymoon destination"
+                  value={honeymoonId || honeymoons[0]?.id}
+                  onChange={(e) => setHoneymoonId(e.target.value)}
+                >
+                  {honeymoons.map((h) => (
+                    <option key={h.id} value={h.id}>{h.name} · {naira(h.cost)}</option>
+                  ))}
+                </select>
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => void bookHoneymoon(honeymoonId || honeymoons[0]?.id).then(say)}
+                >
+                  Book honeymoon
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {romance.spouse?.divorceSuggested ? (
+            <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <span className="section-label">Divorce</span>
+              <span className="small" style={{ color: "var(--accent)" }}>
+                {romance.spouse.name} wants a divorce. She says the marriage has gone cold. The 50:50 prenup applies: she will take half of your shared cash and half of your company shares.
+              </span>
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null}
+                  onClick={() => void divorceMarriage("accept").then(say)}
+                >
+                  Agree to divorce
+                </button>
+                <button
+                  className="btn btn-sm btn-accent"
+                  disabled={busy !== null}
+                  onClick={() => void divorceMarriage("decline").then(say)}
+                >
+                  Ask her to stay
+                </button>
+              </div>
+            </div>
+          ) : null}
+          {romance.candidates.map((c) => (
+            <div key={c.npc_id} className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
+              <div className="row between">
+                <span style={{ fontWeight: 650 }}>{c.name}</span>
+                <span className={`pill ${c.stage === "married" || c.stage === "engaged" ? "good" : ""}`}>
+                  {ROMANCE_STAGE_LABEL[c.stage] ?? c.stage}
+                </span>
+              </div>
+              <span className="small muted">
+                {c.role} · trust {c.trust} · affection {c.affection}
+                {c.isKemi ? " · wants marriage most" : ""}
+                {c.stage === "dating" ? ` · dating ${c.datingDays} days` : ""}
+                {c.missedDays > 0 ? ` · misses you (${c.missedDays} days)` : ""}
+              </span>
+              {c.availability === "attached-closed" ? (
+                <span className="small muted">
+                  {c.name.split(" ")[0]} is {c.partnerStatus === "engaged" ? "engaged" : "married"} to {c.partnerName}. She will not date anyone else.
+                </span>
+              ) : null}
+              {c.availability === "attached-open" && !c.leftPartner ? (
+                <span className="small muted">
+                  {c.name.split(" ")[0]} is {c.partnerStatus === "separated" ? "married but separated" : "in a relationship"}. She can compromise, but only for deep trust.
+                </span>
+              ) : null}
+              {c.availability === "chosen" ? (
+                <span className="small muted">{c.name.split(" ")[0]} left her old partner for you.</span>
+              ) : null}
+              {c.availability === "taken" ? (
+                <span className="small muted">
+                  {c.name.split(" ")[0]} is engaged to {c.partnerName}. She moved on.
+                </span>
+              ) : null}
+              {c.rivalName && c.rivalDaysLeft > 0 ? (
+                <span className="small" style={{ color: "var(--accent)" }}>
+                  {c.rivalName} is asking about her. She will move on in {c.rivalDaysLeft} game day
+                  {c.rivalDaysLeft === 1 ? "" : "s"} if you do not propose.
+                </span>
+              ) : null}
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {c.canAskOut ? (
+                  <button className="btn btn-sm btn-accent" disabled={busy !== null} onClick={() => void askOut(c.npc_id).then(say)}>
+                    Ask out
+                  </button>
+                ) : null}
+                {c.proposedByHer ? (
+                  <>
+                    <button
+                      className="btn btn-sm btn-accent"
+                      disabled={busy !== null}
+                      onClick={() => void answerProposal(c.npc_id, true, selectedRing?.id).then(say)}
+                    >
+                      Say yes · {naira(selectedRing?.cost ?? romance.ringCost)}
+                    </button>
+                    <button className="btn btn-sm" disabled={busy !== null} onClick={() => void answerProposal(c.npc_id, false).then(say)}>
+                      Not yet
+                    </button>
+                  </>
+                ) : null}
+                {c.stage === "dating" && !c.proposedByHer && c.canPropose ? (
+                  <button
+                    className="btn btn-sm btn-accent"
+                    disabled={busy !== null}
+                    onClick={() => void proposeMarriage(c.npc_id, selectedRing?.id).then(say)}
+                  >
+                    Propose · {naira(selectedRing?.cost ?? romance.ringCost)}
+                  </button>
+                ) : null}
+                {["dating", "engaged", "married"].includes(c.stage) && datePlaces.length > 0 ? (
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy !== null}
+                    onClick={() => void planDateNight(c.npc_id, selectedDatePlace?.id).then(say)}
+                  >
+                    Date night · {naira(selectedDatePlace?.cost ?? 0)}
+                  </button>
+                ) : null}
+              </div>
+              {c.stage === "friend" && c.askReason ? <span className="small muted">{c.askReason}</span> : null}
+              {c.stage === "dating" && !c.proposedByHer && !c.canPropose && c.proposeReason ? (
+                <span className="small muted">{c.proposeReason}</span>
+              ) : null}
+              {c.stage === "engaged" ? (
+                <span className="small muted">
+                  {c.weddingAt ? `Wedding set for ${shortDate(c.weddingAt)}.` : "The engagement is set. Choose a venue and plan the wedding."}
+                </span>
+              ) : null}
+            </div>
+          ))}
+        </Card>
+      ) : null}
+
+      {tab === "stories" && romance ? (
+        <>
+        <Card>
+          <span className="section-label">Stories</span>
+          {(romance.stories ?? []).length === 0 ? (
+            <Empty>No stories yet.</Empty>
+          ) : (
+            <div className="list">
+              {(romance.stories ?? []).map((s) => (
+                <div key={s.id} className="list-item" style={{ cursor: "pointer" }} onClick={() => setSelectedStoryId(s.id)}>
+                  <span className="small grow">{s.title}</span>
+                  <span className="muted small">{shortDate(s.at)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+
+        {romance.buyouts.length > 0 ? (
+          <Card>
+            <span className="section-label">Property buyout</span>
+            <div className="list">
+              {romance.buyouts.map((b) => (
+                <div key={b.assetId} className="list-item">
+                  <span className="small grow">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy !== null}
+                    onClick={() => void buyOutProperty(b.assetId).then(say)}
+                  >
+                    Buy out · {naira(b.cost)}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        ) : null}
+
+        {romance.divorceTalk ? (
+          <Card>
+            <span className="section-label">Divorce talk</span>
+            <Collapse title={`Divorce talk · ${shortDate(romance.divorceTalk.at)}${romance.divorceTalk.npcName ? ` · ${romance.divorceTalk.npcName}` : ""}`} defaultOpen={false}>
+              {romance.divorceTalk.lines.map((line, i) => (
+                <span key={`divorce-talk-${i}`} className="small">{line}</span>
+              ))}
+              {!romance.closureTalk ? (
+                <button
+                  className="btn btn-sm"
+                  disabled={busy !== null}
+                  onClick={() => void closureTalk().then(say)}
+                >
+                  Closure talk
+                </button>
+              ) : null}
+            </Collapse>
+          </Card>
+        ) : null}
+
+        {romance.closureTalk ? (
+          <Card>
+            <span className="section-label">Closure talk</span>
+            <Collapse title={`Closure talk · ${shortDate(romance.closureTalk.at)}${romance.closureTalk.npcName ? ` · ${romance.closureTalk.npcName}` : ""}`} defaultOpen={false}>
+              {romance.closureTalk.lines.map((line, i) => (
+                <span key={`closure-talk-${i}`} className="small">{line}</span>
+              ))}
+            </Collapse>
+          </Card>
+        ) : null}
         </>
       ) : null}
 
@@ -721,9 +773,8 @@ export default function LifeScreen() {
               </div>
               {adoption.past.map((past) => (
                 <span key={past.started_at} className="small muted">
-                  Last case: {past.child_name ?? "no match"} ·{
-                    past.stage === "completed" ? "approved" : past.stage === "withdrawn" ? "stopped" : "refused"
-                  } ·{" "}
+                  Last case: {past.child_name ?? "no match"} ·
+                  {past.stage === "completed" ? "approved" : past.stage === "withdrawn" ? "stopped" : "refused"} ·{" "}
                   {shortDate(past.started_at)}
                 </span>
               ))}

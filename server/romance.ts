@@ -1905,15 +1905,21 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       playerId,
       dateNpcId,
     );
+    run(
+      "UPDATE relationships SET summary = ? WHERE player_id = ? AND npc_id = ?",
+      `You had ${place.line} with the player. You enjoyed it and felt closer.`,
+      playerId,
+      dateNpcId,
+    );
     run("UPDATE courtships SET last_interaction_at = ?, miss_steps = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, now, playerId, dateNpcId);
     const dateFirst = firstName(dateNpc.name);
-    remember(playerId, dateNpcId, `You had ${place.line} with the player. You enjoyed it.`, 6, now);
+    remember(playerId, dateNpcId, `You had ${place.line} with the player. You enjoyed it and felt closer to him.`, 6, now);
     finishCalendar(playerId, `romance-date-${playerId}-${dateNpcId}`, " (Kept)");
     hook.notify(
       playerId,
       "messages",
       `Date night with ${dateFirst}`,
-      `You and ${dateFirst} had ${place.line}. It went well. Affection rose.`,
+      `${dateFirst} texted: "I really enjoyed ${place.line}. I felt close to you and I am glad we went. Affection rose."`,
       null,
       { sender: String(dateNpc.name), action: "/life?focus=family" },
     );
@@ -2714,6 +2720,116 @@ export function romanceOverview(playerId: string) {
   const closureRaw = closureRow ? parseJson<Record<string, unknown> | null>(closureRow.closure_talk, null) : null;
   const closureNpc = closureRow ? one("SELECT name FROM npcs WHERE id = ?", String(closureRow.npc_id)) : undefined;
   const closureTalk = closureRaw ? { ...closureRaw, npcName: String(closureNpc?.name ?? "") } : null;
+
+  // Recent life stories (last 3 months). Older ones drop out.
+  const threeMonthsMs = 90 * 86_400_000;
+  const cutoffMs = Date.parse(now) - threeMonthsMs;
+  const stories: { id: string; kind: string; title: string; at: string; lines: string[]; reactions?: string[] }[] = [];
+  const inWindow = (iso: string | null | undefined) => {
+    if (!iso) return false;
+    const t = Date.parse(String(iso));
+    return Number.isFinite(t) && t >= cutoffMs;
+  };
+  if (inWindow(START_TIME) && daysBetween(START_TIME, now) <= 90) {
+    stories.push({
+      id: "day1",
+      kind: "day1",
+      title: "Day 1 in Lekota",
+      at: START_TIME,
+      lines: [
+        "You arrived in Lekota with a small savings and a LinkedWork profile.",
+        "The city is loud, the rent is due, and the first job interview matters.",
+      ],
+    });
+  }
+  const ceremonyRaw = parseJson<Record<string, unknown> | null>(plan?.ceremony, null);
+  if (ceremonyRaw && inWindow(String(ceremonyRaw.at ?? ""))) {
+    stories.push({
+      id: "wedding",
+      kind: "wedding",
+      title: `Wedding story · ${shortDate(String(ceremonyRaw.at))}`,
+      at: String(ceremonyRaw.at),
+      lines: [
+        `${String(ceremonyRaw.venueName ?? "")} · ${String(ceremonyRaw.outfit ?? "")} · ${String(ceremonyRaw.ring ?? "")}`,
+        ...((ceremonyRaw.lines as string[]) ?? []),
+      ],
+      reactions: (ceremonyRaw.reactions as string[]) ?? [],
+    });
+  }
+  if (honeymoonStory && inWindow(String(honeymoonStory.at ?? ""))) {
+    stories.push({
+      id: "honeymoon",
+      kind: "honeymoon",
+      title: `Honeymoon story · ${shortDate(String(honeymoonStory.at))}`,
+      at: String(honeymoonStory.at),
+      lines: (honeymoonStory.lines as string[]) ?? [],
+      reactions: (honeymoonStory.reactions as string[]) ?? [],
+    });
+  }
+  if (divorceTalk && inWindow(String(divorceTalk.at ?? ""))) {
+    stories.push({
+      id: "divorce-talk",
+      kind: "divorce",
+      title: `Divorce talk · ${shortDate(String(divorceTalk.at))}${divorceTalk.npcName ? ` · ${divorceTalk.npcName}` : ""}`,
+      at: String(divorceTalk.at),
+      lines: divorceTalk.lines,
+    });
+  }
+  if (closureTalk && inWindow(String(closureTalk.at ?? ""))) {
+    stories.push({
+      id: "closure-talk",
+      kind: "closure",
+      title: `Closure talk · ${shortDate(String(closureTalk.at))}${closureTalk.npcName ? ` · ${closureTalk.npcName}` : ""}`,
+      at: String(closureTalk.at),
+      lines: closureTalk.lines,
+    });
+  }
+  // Date night stories from done schedule rows.
+  const doneDates = many(
+    "SELECT * FROM romance_schedule WHERE player_id = ? AND kind = 'date_night' AND status = 'done' ORDER BY updated_at DESC",
+    playerId,
+  );
+  for (const row of doneDates) {
+    const at = String(row.updated_at ?? row.at ?? "");
+    if (!inWindow(at)) continue;
+    const npc = one("SELECT name FROM npcs WHERE id = ?", String(row.npc_id));
+    const first = firstName(npc?.name);
+    const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? "")) ?? DATE_PLACES[0];
+    stories.push({
+      id: `date-${String(row.id)}`,
+      kind: "date",
+      title: `Date night · ${place.name} with ${first}`,
+      at,
+      lines: [
+        `${place.name}: ${place.detail}`,
+        `You and ${first} had ${place.line}. It went well.`,
+        `${first} texted afterwards about how she felt and how the evening went.`,
+      ],
+    });
+  }
+  // Interview stories from applications.
+  const apps = many(
+    "SELECT a.*, v.title AS vacancy_title, c.name AS company_name FROM applications a JOIN vacancies v ON v.id = a.vacancy_id JOIN companies c ON c.id = a.company_id WHERE a.player_id = ? AND a.interview_at IS NOT NULL ORDER BY a.updated_at DESC",
+    playerId,
+  );
+  for (const a of apps) {
+    const at = String(a.updated_at ?? a.interview_at ?? "");
+    if (!inWindow(at)) continue;
+    const passed = Number(a.fit_score ?? 0) >= 45;
+    stories.push({
+      id: `interview-${String(a.id)}`,
+      kind: "interview",
+      title: `Interview · ${String(a.vacancy_title)} at ${String(a.company_name)}`,
+      at,
+      lines: [
+        passed
+          ? `You interviewed for ${String(a.vacancy_title)} at ${String(a.company_name)}. Fit score ${a.fit_score}.`
+          : `You interviewed for ${String(a.vacancy_title)} at ${String(a.company_name)}. Not selected.`,
+        String(a.note ?? ""),
+      ].filter(Boolean),
+    });
+  }
+  stories.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return {
     now,
     gateOpen,
@@ -2757,6 +2873,7 @@ export function romanceOverview(playerId: string) {
     buyouts,
     divorceTalk,
     closureTalk,
+    stories,
     wedding: {
       outfit: String(plan?.outfit ?? "classic"),
       vowStyle: String(plan?.vow_style ?? "memories"),
