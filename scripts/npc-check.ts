@@ -460,13 +460,20 @@ async function checkNpc(): Promise<void> {
   const transportCount = () =>
     Number((db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE player_id = ? AND type = 'transport'").get(playerId) as { n: number }).n);
   const transportBefore = transportCount();
+  assert.ok(lastSystemPrompt.includes("Heading to a location through an action"), "the prompt says a move is instant like the travel button");
+  assert.ok(lastSystemPrompt.includes("walk together"), "the prompt notes the walk-together exception");
+  const timeBeforeMove = String((await getState(playerId)).save.now);
   const startedMove = await executeNpcAction(playerId, moveAction!.id);
-  assert.equal(startedMove.status, "in_progress");
-  const moved = await completeNpcAction(playerId, moveAction!.id);
+  assert.equal(startedMove.status, "done", "a player move is instant, like tapping the travel button");
+  const moved = startedMove;
   assert.equal(moved.ok, true, "the travel action runs");
-  assert.equal(moved.moved, true);
+  assert.equal(moved.moved, true, "the move happens at once");
   assert.match(String(moved.receipt), /^Moved to Old Town Market/);
   assert.equal((await getState(playerId)).character.location_id, "old-town-market", "the player arrives");
+  assert.ok(
+    Date.parse(String((await getState(playerId)).save.now)) > Date.parse(timeBeforeMove) + 20 * 60_000,
+    "the move skips travel time like the travel button",
+  );
   assert.equal(transportCount(), transportBefore + 1, "the normal transport fare is charged once");
   assert.equal(balance(), beforeMove - Number(moved.cost), "fare only, no invented cost");
 
@@ -726,6 +733,10 @@ async function checkNpc(): Promise<void> {
   const walkAction = (state.npcActions ?? []).find((a) => a.npc_id === "npc-kemi" && a.label === "Walk in the park with Kemi");
   assert.ok(walkAction, "the walk button appears");
   assert.equal(Number(walkAction?.params.fare), 0, "a walk pays no fare");
+  assert.equal(Number(walkAction?.params.duration_minutes), 20, "a walk together keeps its time");
+  const walkRun = await executeNpcAction(playerId, walkAction!.id);
+  assert.equal(walkRun.status, "in_progress", "a walk together stays a timed action");
+  db.prepare("DELETE FROM npc_actions WHERE id = ?").run(walkAction!.id);
   nextAi = {
     dialogue: "I will cook something nice.",
     intent: "propose_action",

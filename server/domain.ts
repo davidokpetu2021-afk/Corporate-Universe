@@ -9199,6 +9199,9 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
     /\b(cook|cooking|home cooked|home-cooked|home made|home-made|home meal|home food)\b/.test(actionText);
   // A delivery order stays where the player is. The fee covers the drop.
   const moving = wantsMove && !deliveryOrder;
+  // A walk together is the only move that stays a timed action.
+  const walkTogether =
+    moving && actor === "both" && /\b(walk|walking|walks|stroll|strolling|strolls|hike|hiking)\b/.test(actionText);
   const fareBase = (moving && !noFareAction) || deliveryOrder ? transportFare(here, target, now) : 0;
   const fare = ownsPropertyKind(playerId, "car") ? Math.round(fareBase / 2) : fareBase;
   const travelMinutes = moving ? visitMinutes(here, target) : 0;
@@ -9213,7 +9216,17 @@ function resolveActionPlan(playerId: string, raw: ProposedAction, now: string, c
   const amountRaw = Number(raw.amount);
   const transferAmount = !priced && Number.isFinite(amountRaw) && amountRaw > 0 ? Math.min(50_000_000, Math.round(amountRaw)) : 0;
   const totalCost = fare + purchaseCost + transferAmount;
-  const durationMinutes = Math.max(0, Math.min(720, Math.round(Number(raw.duration_minutes) || 0)));
+  const rawDurationMinutes = Math.max(0, Math.min(720, Math.round(Number(raw.duration_minutes) || 0)));
+  // Heading to a place (go, head, drive, travel, commute) through an action is
+  // instant, like tapping the travel button: visitLocation skips the travel
+  // time at once. A walk together is the one heading that runs over time.
+  const headingMove =
+    moving &&
+    /\b(go|goes|going|head|heading|heads|drive|driving|drives|travel|travelling|traveling|commute|commuting|return|returning|leave|leaving|walk|walking|walks|stroll|strolling|strolls|hike|hiking|ride|riding|move|moving|come|coming|arrive|arriving)\b/.test(
+      actionText,
+    );
+  const instantMove = headingMove && !walkTogether;
+  const durationMinutes = instantMove ? 0 : walkTogether && rawDurationMinutes === 0 ? 30 : rawDurationMinutes;
   const condition = raw.condition ? String(raw.condition).replace(/\s+/g, " ").trim().slice(0, 100) : null;
   const requiresRaw = raw.requires_trust;
   const requiresTrust =
