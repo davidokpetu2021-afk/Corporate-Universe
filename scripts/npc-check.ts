@@ -68,6 +68,7 @@ async function checkNpc(): Promise<void> {
   const business = await import("../server/business.ts");
   const ai = await import("../server/ai.ts");
   const romance = await import("../server/romance.ts");
+  const adoption = await import("../server/adoption.ts");
   const {
     createCharacter,
     getState,
@@ -2287,7 +2288,64 @@ async function checkNpc(): Promise<void> {
     "a warm visit is reported",
   );
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) and the extended romance (attached women, compromise, rings, rejection aftermath, Kemi's rival, wedding planner, guests and RSVPs, ceremony beats, Kemi's cold moment, honeymoon, date nights, anniversaries, pregnancy reveal and in-law visits) all work.");
+  // 44. Thresholds under the 79 cap, property in the divorce split, and the
+  // adoption stop route with its heavy fine.
+  assert.ok(romance.LEAVE_MIN_AFFECTION <= romance.AFFECTION_CAP_OTHER, "the leave rule is reachable under the 79 cap");
+  assert.ok(romance.ATTACHED_MIN_AFFECTION <= romance.AFFECTION_CAP_OTHER, "the compromise gate is reachable under the 79 cap");
+  assert.ok(romance.ROMANCE_CHART_MIN <= romance.AFFECTION_CAP_OTHER, "the romance chart line is reachable under the 79 cap");
+  assert.ok(romance.profileFor("npc-tosin-park").yesAffection <= romance.AFFECTION_CAP_OTHER, "other women can say yes under the cap");
+  const divorceNow = visitAt;
+  db.prepare("UPDATE relationships SET trust = 20, affection = 20 WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").run(wedId);
+  db.prepare(
+    "INSERT INTO player_assets (id, player_id, property_id, kind, name, price, value, status, acquired_at) VALUES ('divorce-prop-check', ?, 'prop-test-house', 'house', 'Test house', 1000000, 1000000, 'owned', ?)",
+  ).run(wedId, morning);
+  const wifeBefore = Number((db.prepare("SELECT balance FROM kemi_accounts WHERE player_id = ?").get(wedId) as { balance: number }).balance ?? 0);
+  const divorceDone = romance.requestDivorce(wedId, divorceNow);
+  assert.match(divorceDone.message, /divorced/i, "the wife agrees at rock bottom");
+  const propAfter = db.prepare("SELECT value, note FROM player_assets WHERE id = 'divorce-prop-check'").get() as { value: number; note: string };
+  assert.equal(Number(propAfter.value), 500000, "the player keeps half the property value");
+  assert.match(String(propAfter.note), /Divorce settlement/, "the property note records the split");
+  const wifeAfter = Number((db.prepare("SELECT balance FROM kemi_accounts WHERE player_id = ?").get(wedId) as { balance: number }).balance ?? 0);
+  assert.ok(wifeAfter - wifeBefore >= 500000, "the wife receives half of the property value");
+  assert.equal(db.prepare("SELECT marital_status FROM characters WHERE player_id = ?").get(wedId)?.marital_status, "Single", "the player is single after the split");
+
+  const adoptId = makeBachelor("adoption-check-key-4321", "Chidi");
+  adoption.ensureOrphans();
+  const adoptPersonal = db.prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'").get(adoptId) as { id: string };
+  postTransaction({
+    playerId: adoptId,
+    accountId: adoptPersonal.id,
+    amount: 1000000,
+    type: "test_topup",
+    description: "Test top-up",
+    reference: "adopt-topup",
+    timestamp: morning,
+  });
+  const adoptHousehold = db.prepare("SELECT household_id FROM characters WHERE player_id = ?").get(adoptId) as { household_id: string };
+  db.prepare("DELETE FROM adoptions WHERE player_id = ?").run(adoptId);
+  db.prepare(
+    "INSERT INTO adoptions (id, player_id, stage, started_at, stage_at, child_id, child_name, child_age, approved, note) VALUES ('withdraw-check', ?, 'placement', ?, ?, 'npc-orphan-temi', 'Temi Hope', 4, 1, 'Child placed in the household.')",
+  ).run(adoptId, morning, morning);
+  db.prepare(
+    "INSERT OR REPLACE INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared) VALUES ('adopt-rel-check', ?, 'npc-orphan-temi', 60, 10, 80, 90, 0, 0, 5, 'Your adopted child.', ?, 'family', 'close', 1)",
+  ).run(adoptId, morning);
+  db.prepare("UPDATE npcs SET household_id = ?, location_id = 'ogene-villa', role = 'Adopted child', father_id = 'player' WHERE id = 'npc-orphan-temi'").run(adoptHousehold.household_id);
+  const adoptWalletBefore = Number(
+    (db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(adoptId, adoptPersonal.id) as { total: number }).total,
+  );
+  const stopResult = domain.adoptionWithdraw(adoptId);
+  assert.equal(stopResult.fine, adoption.ADOPTION_WITHDRAW_FINE, "the stop route reports the heavy fine");
+  assert.equal(
+    Number((db.prepare("SELECT COALESCE(SUM(amount), 0) AS total FROM transactions WHERE player_id = ? AND account_id = ? AND status = 'posted'").get(adoptId, adoptPersonal.id) as { total: number }).total),
+    adoptWalletBefore - adoption.ADOPTION_WITHDRAW_FINE,
+    "the heavy fine leaves the wallet",
+  );
+  assert.equal(db.prepare("SELECT stage FROM adoptions WHERE id = 'withdraw-check'").get()?.stage, "withdrawn", "the case is marked withdrawn");
+  assert.equal(db.prepare("SELECT location_id FROM npcs WHERE id = 'npc-orphan-temi'").get()?.location_id, "hope-harbour-orphanage", "the placed child returns to Hope Harbour");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM relationships WHERE player_id = ? AND npc_id = 'npc-orphan-temi'").get(adoptId)?.n, 0, "the child tie is removed");
+  assert.throws(() => domain.adoptionWithdraw(adoptId), /no open adoption case/, "a second stop has no open case");
+
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) and the extended romance (attached women, compromise, rings, rejection aftermath, Kemi's rival, wedding planner, guests and RSVPs, ceremony beats, Kemi's cold moment, honeymoon, date nights, anniversaries, pregnancy reveal and in-law visits), threshold reachability, property in the divorce split and the adoption stop fine all work.");
 }
 
 if (mode === "child") {

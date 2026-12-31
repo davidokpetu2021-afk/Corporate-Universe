@@ -1,6 +1,7 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { Card, Collapse, Meter, PageHead } from "../components/Bits";
+import LekotaBriefing from "../components/LekotaBriefing";
 import { fullDate } from "../lib/format";
 import { getPlayerKey } from "../lib/api";
 import { ATTRIBUTES } from "../types";
@@ -9,6 +10,7 @@ export default function ProfileScreen() {
   const state = useGameState();
   const { startNewGame, restoreSave, rotateRecoveryCode, setSavePassword, config, busy } = useGame();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [briefingOpen, setBriefingOpen] = useState(false);
 
   // The file holds the recovery code only. It opens the live save on the
   // server. It does not store a copy of the game data.
@@ -111,6 +113,17 @@ export default function ProfileScreen() {
   return (
     <div className="page">
       <PageHead title="Profile" />
+
+      <Card className="flat">
+        <span className="section-label">Before Day 1</span>
+        <span className="small muted">
+          The two-page Lekota report on the city, your file and the people already connected to you.
+        </span>
+        <button type="button" className="btn btn-sm btn-accent" onClick={() => setBriefingOpen(true)}>
+          Read the Lekota brief
+        </button>
+      </Card>
+      {briefingOpen ? <LekotaBriefing onClose={() => setBriefingOpen(false)} /> : null}
 
       <Card>
         <div className="row" style={{ gap: 12 }}>

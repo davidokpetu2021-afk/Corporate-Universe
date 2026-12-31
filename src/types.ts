@@ -1285,6 +1285,7 @@ export interface AdoptionInfo {
   orphanageName: string;
   fees: { application: number; police: number; medical: number; homeInspection: number; legal: number };
   totalFees: number;
+  withdrawFine: number;
   capacity: number;
   steps: { id: string; label: string; done: boolean; current: boolean }[];
   adoption: {

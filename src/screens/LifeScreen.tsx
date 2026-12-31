@@ -56,6 +56,7 @@ export default function LifeScreen() {
     nameChild,
     startAdoption,
     clearAdoption,
+    withdrawAdoption,
     askOut,
     proposeMarriage,
     answerProposal,
@@ -76,6 +77,7 @@ export default function LifeScreen() {
   const [weddingDays, setWeddingDays] = useState(7);
   const [honeymoonId, setHoneymoonId] = useState("");
   const [datePlaceId, setDatePlaceId] = useState("");
+  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
 
   const family = state.family;
   const romance = state.romance;
@@ -605,6 +607,41 @@ export default function LifeScreen() {
               <Link className="btn btn-sm" to="/world/hope-harbour-orphanage">
                 Open Hope Harbour on the map
               </Link>
+              {confirmWithdraw ? (
+                <div className="col" style={{ gap: 6 }}>
+                  <span className="small" style={{ color: "var(--bad)" }}>
+                    Stop this adoption? You pay a heavy fine of {naira(adoption.withdrawFine)}. The fees you paid are not
+                    refunded. If a child was placed with you, the child returns to Hope Harbour.
+                  </span>
+                  <div className="row" style={{ gap: 8 }}>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      disabled={busy !== null}
+                      onClick={() => setConfirmWithdraw(false)}
+                    >
+                      Keep the case
+                    </button>
+                    <button
+                      className="btn btn-sm btn-danger"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setConfirmWithdraw(false);
+                        void withdrawAdoption().then(say);
+                      }}
+                    >
+                      Stop adoption · pay {naira(adoption.withdrawFine)}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  disabled={busy !== null}
+                  onClick={() => setConfirmWithdraw(true)}
+                >
+                  Discontinue adoption
+                </button>
+              )}
               <div className="col" style={{ gap: 2 }}>
                 {adoption.steps.map((step) => (
                   <div key={step.id} className="row between small" style={{ alignItems: "flex-start" }}>
@@ -631,7 +668,9 @@ export default function LifeScreen() {
               </div>
               {adoption.past.map((past) => (
                 <span key={past.started_at} className="small muted">
-                  Last case: {past.child_name ?? "no match"} · {past.stage === "completed" ? "approved" : "refused"} ·{" "}
+                  Last case: {past.child_name ?? "no match"} ·{
+                    past.stage === "completed" ? "approved" : past.stage === "withdrawn" ? "stopped" : "refused"
+                  } ·{" "}
                   {shortDate(past.started_at)}
                 </span>
               ))}

@@ -40,6 +40,27 @@ export const ADOPTION_FEES = {
   legal: 120000,
 };
 
+/** Heavy fine for stopping an adoption after the player changes their mind. */
+export const ADOPTION_WITHDRAW_FINE = 440000;
+
+/** Take money from the wallet and bank together. False when the total is short. */
+function debitCash(playerId: string, amount: number, type: string, description: string, now: string): boolean {
+  const accounts = many("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind IN ('personal','bank')", playerId);
+  let available = 0;
+  for (const a of accounts) available += Math.max(0, Number(gameHooks().balance(playerId, String(a.id))));
+  if (available < amount) return false;
+  let remaining = amount;
+  for (const a of accounts) {
+    if (remaining <= 0) break;
+    const id = String(a.id);
+    const balance = Math.max(0, Number(gameHooks().balance(playerId, id)));
+    const take = Math.min(balance, remaining);
+    if (take <= 0) continue;
+    if (gameHooks().post(playerId, id, -take, type, description, now)) remaining -= take;
+  }
+  return remaining <= 0;
+}
+
 const STEPS: { id: string; label: string; days: number }[] = [
   { id: "inquiry", label: "Initial inquiry at Hope Harbour", days: 0 },
   { id: "application", label: "Application form and documents", days: 2 },
@@ -65,7 +86,9 @@ const ORPHAN_NAMES: [string, string, number][] = [
 
 /** Put a small group of children in the home once. */
 export function ensureOrphans(): void {
-  const existing = Number(one("SELECT COUNT(*) AS n FROM npcs WHERE location_id = ?", HOME)?.n ?? 0);
+  const existing = Number(
+    one("SELECT COUNT(*) AS n FROM npcs WHERE location_id = ? AND role = 'Child at Hope Harbour'", HOME)?.n ?? 0,
+  );
   if (existing > 0) return;
   const used = new Set(many("SELECT name FROM npcs").map((n) => String(n.name)));
   for (const [first, gender, age] of ORPHAN_NAMES) {
@@ -102,7 +125,7 @@ export function adoptionOverview(playerId: string) {
   const record = current(playerId);
   const location = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? "");
   const past = many(
-    "SELECT stage, child_name, approved, started_at, note FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected') AND COALESCE(dismissed, 0) = 0 ORDER BY started_at DESC LIMIT 3",
+    "SELECT stage, child_name, approved, started_at, note FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected','withdrawn') AND COALESCE(dismissed, 0) = 0 ORDER BY started_at DESC LIMIT 3",
     playerId,
   );
   return {
@@ -111,6 +134,7 @@ export function adoptionOverview(playerId: string) {
     orphanageName: "Hope Harbour Children's Home",
     fees: ADOPTION_FEES,
     totalFees: Object.values(ADOPTION_FEES).reduce((sum, value) => sum + value, 0),
+    withdrawFine: ADOPTION_WITHDRAW_FINE,
     steps: STEPS.map((step, index) => ({
       id: step.id,
       label: step.label,
@@ -170,15 +194,54 @@ export function startAdoption(playerId: string) {
   return { message: `Your adoption case is open. The wait is about ${months} months.` };
 }
 
+/** Stop an open adoption case. A heavy fine is charged. A placed child goes back. */
+export function withdrawAdoption(playerId: string) {
+  const record = current(playerId);
+  if (!record) throw new RuleError("You have no open adoption case to stop.");
+  const now = gameHooks().getNow(playerId);
+  if (!debitCash(playerId, ADOPTION_WITHDRAW_FINE, "adoption_withdrawal", "Adoption withdrawal fine", now)) {
+    throw new RuleError(
+      `Stopping the adoption costs a fine of ₦${ADOPTION_WITHDRAW_FINE.toLocaleString("en-NG")}. Your wallet and bank cannot cover it.`,
+    );
+  }
+  let returnedChild: string | null = null;
+  if (String(record.stage) === "placement" && record.child_id) {
+    returnedChild = String(record.child_name ?? "The child");
+    run(
+      "UPDATE npcs SET household_id = NULL, location_id = ?, role = 'Child at Hope Harbour', mother_id = NULL, father_id = NULL WHERE id = ?",
+      HOME,
+      record.child_id,
+    );
+    run("DELETE FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, record.child_id);
+  }
+  const note = returnedChild
+    ? `Adoption stopped by the player. The fine was paid and ${returnedChild} returned to Hope Harbour.`
+    : "Adoption stopped by the player. The fine was paid. The case is closed.";
+  run("UPDATE adoptions SET stage = 'withdrawn', stage_at = ?, approved = 0, note = ? WHERE id = ?", now, note, record.id);
+  gameHooks().recordEvent(playerId, "adoption.withdrawn", { adoptionId: record.id, fine: ADOPTION_WITHDRAW_FINE, returnedChild }, "player_action");
+  gameHooks().notify(
+    playerId,
+    "mail",
+    "Adoption stopped",
+    `${note} The fine was ₦${ADOPTION_WITHDRAW_FINE.toLocaleString("en-NG")}. You can start a new case later at Hope Harbour.`,
+    null,
+    { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
+  );
+  return {
+    message: `You stopped the adoption. The fine of ₦${ADOPTION_WITHDRAW_FINE.toLocaleString("en-NG")} was charged.${returnedChild ? ` ${returnedChild} is back at Hope Harbour.` : ""}`,
+    fine: ADOPTION_WITHDRAW_FINE,
+  };
+}
+
 /** Hide finished cases. The legal record stays in the table. */
 export function clearFinishedAdoptions(playerId: string) {
   const cleared = many(
-    "SELECT id FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected') AND COALESCE(dismissed, 0) = 0",
+    "SELECT id FROM adoptions WHERE player_id = ? AND stage IN ('completed','rejected','withdrawn') AND COALESCE(dismissed, 0) = 0",
     playerId,
   ).length;
   if (cleared === 0) throw new RuleError("There is no finished case to clear.");
   run(
-    "UPDATE adoptions SET dismissed = 1 WHERE player_id = ? AND stage IN ('completed','rejected')",
+    "UPDATE adoptions SET dismissed = 1 WHERE player_id = ? AND stage IN ('completed','rejected','withdrawn')",
     playerId,
   );
   return { message: "The finished case is cleared from the card. The legal record is kept.", cleared };

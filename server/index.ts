@@ -7,6 +7,7 @@ import {
   addContactByNumber,
   adoptionClear,
   adoptionStart,
+  adoptionWithdraw,
   advanceTime,
   applyToVacancy,
   askForNumber,
@@ -795,6 +796,11 @@ app.post("/api/adoption/start", (req, res) => {
 app.post("/api/adoption/clear", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   res.json(adoptionClear(player.id as string));
+});
+
+app.post("/api/adoption/withdraw", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  res.json(adoptionWithdraw(player.id as string));
 });
 
 app.get("/api/training", (req, res) => {

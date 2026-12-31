@@ -508,6 +508,7 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/romance/divorce", { playerKey: getPlayerKey(), action }),
   adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
   adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
+  adoptionWithdraw: () => request<{ message: string; state: GameState }>("/api/adoption/withdraw", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>
     request<{ message: string; state: GameState }>("/api/family/register-birth", {
       playerKey: getPlayerKey(),

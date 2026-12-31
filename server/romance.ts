@@ -99,7 +99,8 @@ export const ATTACHED_MIN_TRUST = 65;
 export const ATTACHED_MIN_AFFECTION = 65;
 /** She leaves her partner for the player only after this much. */
 export const LEAVE_MIN_TRUST = 75;
-export const LEAVE_MIN_AFFECTION = 75;
+// Kept under the 79 affection cap for non-childhood friends with margin.
+export const LEAVE_MIN_AFFECTION = 70;
 export const LEAVE_MIN_DAYS = 45;
 export const MAX_WEDDING_GUESTS = 6;
 
@@ -2027,18 +2028,6 @@ function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) 
       cashTaken += take;
     }
   }
-  if (cashTaken > 0) {
-    run(
-      `INSERT INTO kemi_accounts (player_id, balance, monthly_income, last_paid_period, created_at)
-       VALUES (?, ?, 0, ?, ?)
-       ON CONFLICT(player_id) DO UPDATE SET balance = balance + excluded.balance`,
-      playerId,
-      cashTaken,
-      now.slice(0, 7),
-      now,
-    );
-  }
-  run("UPDATE kemi_accounts SET monthly_income = 0 WHERE player_id = ?", playerId);
   // Company shares: she gets half of every holding the player has.
   const holdings = many("SELECT * FROM shareholdings WHERE shareholder_id = ?", playerId);
   const shares: { companyId: string; quantity: number }[] = [];
@@ -2083,15 +2072,60 @@ function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) 
     }
     shares.push({ companyId: String(h.company_id), quantity: halfQty });
   }
-  return { cashTaken, shares };
+  // Owned property: every owned asset is split 50:50 in value. Her half is paid
+  // into her account and the player keeps the asset at half value.
+  const assets = many(
+    "SELECT id, name, value FROM player_assets WHERE player_id = ? AND status = 'owned'",
+    playerId,
+  );
+  const properties: { assetId: string; name: string; halfValue: number }[] = [];
+  let propertyTaken = 0;
+  for (const asset of assets) {
+    const value = Math.max(0, Number(asset.value ?? 0));
+    const half = Math.floor(value / 2);
+    if (half <= 0) continue;
+    run(
+      "UPDATE player_assets SET value = value - ?, note = COALESCE(note, '') || ? WHERE id = ?",
+      half,
+      ` Divorce settlement: half value (₦${half.toLocaleString("en-NG")}) paid to ${wifeName}.`,
+      asset.id,
+    );
+    propertyTaken += half;
+    properties.push({ assetId: String(asset.id), name: String(asset.name), halfValue: half });
+  }
+  const totalToWife = cashTaken + propertyTaken;
+  if (totalToWife > 0) {
+    run(
+      `INSERT INTO kemi_accounts (player_id, balance, monthly_income, last_paid_period, created_at)
+       VALUES (?, ?, 0, ?, ?)
+       ON CONFLICT(player_id) DO UPDATE SET balance = balance + excluded.balance`,
+      playerId,
+      totalToWife,
+      now.slice(0, 7),
+      now,
+    );
+  }
+  run("UPDATE kemi_accounts SET monthly_income = 0 WHERE player_id = ?", playerId);
+  return { cashTaken, shares, propertyTaken, properties };
 }
 
-function finalizeDivorce(playerId: string, courtship: Row, now: string, extraTrustDrop = 0): { message: string; cashTaken: number; shares: { companyId: string; quantity: number }[] } {
+function finalizeDivorce(
+  playerId: string,
+  courtship: Row,
+  now: string,
+  extraTrustDrop = 0,
+): {
+  message: string;
+  cashTaken: number;
+  propertyTaken: number;
+  shares: { companyId: string; quantity: number }[];
+  properties: { assetId: string; name: string; halfValue: number }[];
+} {
   const wifeId = String(courtship.npc_id);
   const npc = one("SELECT name FROM npcs WHERE id = ?", wifeId);
   const wifeName = String(npc?.name ?? "She");
   const first = firstName(wifeName);
-  const { cashTaken, shares } = splitAssetsOnDivorce(playerId, wifeId, now);
+  const { cashTaken, shares, propertyTaken, properties } = splitAssetsOnDivorce(playerId, wifeId, now);
   run(
     `UPDATE courtships SET stage = 'friend', started_at = NULL, engaged_at = NULL, married_at = NULL, wedding_at = NULL, wedding_venue = NULL,
        proposed_at = NULL, proposed_by = NULL, ring_id = NULL, partner_left_at = NULL, rejected_at = NULL, rival_at = NULL, rival_name = NULL,
@@ -2104,7 +2138,7 @@ function finalizeDivorce(playerId: string, courtship: Row, now: string, extraTru
   run(
     `UPDATE relationships SET kind = 'friend', phone_shared = 1, summary = ?, trust = MAX(10, trust - ?), affection = MAX(15, affection - 10),
        affection_day = NULL, affection_today = 0, affection_streak = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
-    `You divorced ${wifeName}. She took half of your shared assets under the 50:50 prenup.`,
+    `You divorced ${wifeName}. She took half of your shared assets and property under the 50:50 prenup.`,
     10 + extraTrustDrop,
     now,
     playerId,
@@ -2112,19 +2146,31 @@ function finalizeDivorce(playerId: string, courtship: Row, now: string, extraTru
   );
   run("UPDATE characters SET marital_status = 'Single', married_at = NULL WHERE player_id = ?", playerId);
   run("UPDATE romance_schedule SET status = 'cancelled', updated_at = ? WHERE player_id = ? AND npc_id = ? AND kind IN ('anniversary','inlaw_visit') AND status = 'scheduled'", now, playerId, wifeId);
-  remember(playerId, wifeId, `You divorced the player. The 50:50 prenup was used. You took half of the shared assets, including company shares.`, 9, now);
+  remember(playerId, wifeId, `You divorced the player. The 50:50 prenup was used. You took half of the shared assets, including company shares and half of the property value.`, 9, now);
   const shareText = shares.length ? ` She now holds ${shares.map((s) => `${s.quantity} shares`).join(", ")} in your company.` : "";
   const cashText = cashTaken > 0 ? ` She took ₦${cashTaken.toLocaleString("en-NG")} in cash.` : "";
+  const propertyText = propertyTaken > 0 ? ` She took half the value of your property (₦${propertyTaken.toLocaleString("en-NG")}).` : "";
   gameHooks().notify(
     playerId,
     "messages",
     `Divorce finalised - ${wifeName}`,
-    `You and ${wifeName} are divorced under the 50:50 prenup.${cashText}${shareText} You are single and free to marry again.`,
+    `You and ${wifeName} are divorced under the 50:50 prenup.${cashText}${propertyText}${shareText} You are single and free to marry again.`,
     null,
     { sender: wifeName, action: "/life?focus=family", priority: "high" },
   );
-  gameHooks().recordEvent(playerId, "romance.divorced", { npcId: wifeId, cashTaken, shares: shares.length }, "simulation");
-  return { message: `You and ${first} are divorced.${cashText}${shareText} You are single and free to marry again.`, cashTaken, shares };
+  gameHooks().recordEvent(
+    playerId,
+    "romance.divorced",
+    { npcId: wifeId, cashTaken, propertyTaken, properties: properties.length, shares: shares.length },
+    "simulation",
+  );
+  return {
+    message: `You and ${first} are divorced.${cashText}${propertyText}${shareText} You are single and free to marry again.`,
+    cashTaken,
+    propertyTaken,
+    shares,
+    properties,
+  };
 }
 
 /** The player asks for a divorce. She may challenge the first request, or agree. */

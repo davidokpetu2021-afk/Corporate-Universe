@@ -1,6 +1,7 @@
-import { Suspense, lazy, useEffect } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
+import LekotaBriefing from "./components/LekotaBriefing";
 
 import { GameProvider, useGame } from "./state/GameContext";
 
@@ -34,6 +35,16 @@ function LazyFallback() {
 function Root() {
   const { state, loading, config, error } = useGame();
   const location = useLocation();
+  const [briefing, setBriefing] = useState(false);
+
+  useEffect(() => {
+    if (!state || state.gameOver) return;
+    try {
+      if (window.sessionStorage.getItem("cuniverse.show-briefing") === "1") setBriefing(true);
+    } catch {
+      // The brief is still available from Profile.
+    }
+  }, [state]);
 
   if (location.pathname === "/admin") {
     return (
@@ -76,6 +87,7 @@ function Root() {
   }
 
   return (
+    <>
     <Suspense fallback={<LazyFallback />}>
       <Routes>
         <Route element={<Layout />}>
@@ -101,6 +113,8 @@ function Root() {
         </Route>
       </Routes>
     </Suspense>
+    {briefing ? <LekotaBriefing onClose={() => setBriefing(false)} /> : null}
+    </>
   );
 }
 

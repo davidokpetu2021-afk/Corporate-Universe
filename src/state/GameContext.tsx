@@ -127,6 +127,7 @@ interface GameContextValue {
   registerBirth: (visitId: string) => Promise<string | null>;
   startAdoption: () => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
+  withdrawAdoption: () => Promise<string | null>;
   askOut: (npcId: string) => Promise<string | null>;
   proposeMarriage: (npcId: string, ringId?: string) => Promise<string | null>;
   answerProposal: (npcId: string, accept: boolean, ringId?: string) => Promise<string | null>;
@@ -255,6 +256,11 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (input: Record<string, unknown>) =>
       wrap("create", async () => {
         const next = await api.createCharacter(input);
+        try {
+          window.sessionStorage.setItem("cuniverse.show-briefing", "1");
+        } catch {
+          // The brief is still available from Profile.
+        }
         return next;
       }),
     [wrap],
@@ -1168,6 +1174,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
   const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
+  const withdrawAdoption = useCallback(() => act("adoption", () => api.adoptionWithdraw()), [act]);
   const askOut = useCallback((npcId: string) => act("romance", () => api.romanceAsk(npcId)), [act]);
   const proposeMarriage = useCallback(
     (npcId: string, ringId?: string) => act("romance", () => api.romancePropose(npcId, ringId)),
@@ -1366,6 +1373,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      withdrawAdoption,
       askOut,
       proposeMarriage,
       answerProposal,
@@ -1461,6 +1469,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       registerBirth,
       startAdoption,
       clearAdoption,
+      withdrawAdoption,
       askOut,
       proposeMarriage,
       answerProposal,

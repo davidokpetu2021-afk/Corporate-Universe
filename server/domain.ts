@@ -78,7 +78,7 @@ import { DEFAULT_WORK_TYPE, WORK_TYPES, workTypeById, type WorkTypeDef } from ".
 import { setGameHooks, type NotificationExtra } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, moveInHome, rentHome } from "./housing.ts";
-import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption } from "./adoption.ts";
+import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption, withdrawAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
 import {
   boughtBusinessesOverview,
@@ -11981,6 +11981,12 @@ export function adoptionStart(playerId: string) {
 export function adoptionClear(playerId: string) {
   tickPlayerTime(playerId);
   const result = clearFinishedAdoptions(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function adoptionWithdraw(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = withdrawAdoption(playerId);
   return { ...result, state: getState(playerId) };
 }
 
