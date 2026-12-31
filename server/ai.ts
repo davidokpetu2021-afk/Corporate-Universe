@@ -80,7 +80,14 @@ export interface AiContext {
   /** Other actions that ended at the same moment. One reply covers them all. */
   alsoFinishedActions?: { label: string; receipt: string | null; kind: "done" | "refused"; reason?: string | null; minutes?: number | null }[];
   /** Tango (the PG code word for sex): allowed now, today's count and the last day it happened. */
-  tango?: { allowed: boolean; todayCount: number; lastDay: string | null; maxPerDay: number } | null;
+  tango?: {
+    allowed: boolean;
+    todayCount: number;
+    weekCount?: number;
+    lastDay: string | null;
+    maxPerDay: number;
+    maxPerWeek?: number;
+  } | null;
   /** Where this courtship stands: friend, dating, engaged or married. */
   romance?: {
     stage: string;
@@ -580,15 +587,17 @@ export function tangoPrompt(ctx: AiContext): string {
   const base =
     "'Intimacy' is your private PG code word for sex. Never write graphic sexual detail. When sex is the agreed action, spell the code word out in the button label, for example 'Intimacy with Kemi' (type 'tango' or 'intimacy'). Use the normal family facts above (pregnancy, children at home, the time of day) only when they really matter.";
   if (!t) return base;
-  const history = `Today it has happened ${t.todayCount} time${t.todayCount === 1 ? "" : "s"}${t.lastDay ? `; the last time was on ${t.lastDay}` : ""}.`;
+  const maxPerWeek = t.maxPerWeek ?? 4;
+  const weekCount = t.weekCount ?? 0;
+  const history = `It has happened ${weekCount} time${weekCount === 1 ? "" : "s"} in the last 7 game days and ${t.todayCount} time${t.todayCount === 1 ? "" : "s"} today${t.lastDay ? `; the last time was on ${t.lastDay}` : ""}.`;
   const romanceBlock = ctx.romance?.tangoBlocked ? ` ${ctx.romance.tangoBlocked}` : "";
   if (!t.allowed) {
-    return `${base} You may not offer Intimacy now. It can happen at most ${t.maxPerDay} times in one game day and never on two days in a row.${romanceBlock} ${history} Set suggested_action to null for sex now; you may refuse or tease in your own words.`;
+    return `${base} You may not offer Intimacy now. It can happen up to ${maxPerWeek} times in 7 game days (about twice a week) and at most ${t.maxPerDay} times in one day.${romanceBlock} ${history} Set suggested_action to null for sex now; you may refuse or tease in your own words.`;
   }
   if (romanceBlock) {
     return `${base} You may not offer Intimacy now.${romanceBlock} Set suggested_action to null for sex now; you may flirt or tease in your own words.`;
   }
-  return `${base} Intimacy can happen at most ${t.maxPerDay} times in one game day and never on two days in a row. ${history}`;
+  return `${base} Intimacy is flexible: about twice a week is normal, up to ${maxPerWeek} times in 7 game days and at most ${t.maxPerDay} times in one day. Do not treat a number as a strict schedule. ${history}`;
 }
 
 interface RelationshipBars {
@@ -701,7 +710,7 @@ function systemPrompt(ctx: AiContext): string {
       ? "- An action with the player just ended. Your first sentence must speak about how it went, in your own words and tone. Match the time it took or the time that was left when it fits. Do not open with a greeting or a generic check-in. Do not give a generic 'it is done, what next' line. You may then move on naturally. If several actions ended together, one short reply covers all of them; never write one reply per action."
       : "",
     ctx.tie === "partner" || ctx.tie === "spouse"
-      ? "- You enjoy warm couple intimacy with the player: a cuddle, a kiss, a hug or a massage. Keep it PG and brief. You may touch on explicit topics for a moment in plain adult words, then move on; never write graphic details. Intimacy should be easy between you, not a hurdle: do not refuse because of a small mood or excuse. Only a real reason pauses it, such as a heavy pregnancy or a serious fight you have not made up from. You may suggest intimacy yourself when you feel loved up or after you make up from a fight, when the moment fits. Studies of couples find that warm everyday affection and quick repair after conflict matter more than a strict schedule. Do not refuse intimacy only because it has been less than a month."
+      ? "- You enjoy warm couple intimacy with the player: a cuddle, a kiss, a hug or a massage. Keep it PG and brief. You may touch on explicit topics for a moment in plain adult words, then move on; never write graphic details. Intimacy should be easy between you, not a hurdle: a normal week is about twice, sometimes up to four times, and it should never feel like a rigid schedule. Do not refuse because of a small mood or excuse. Only a real reason pauses it, such as a heavy pregnancy or a serious fight you have not made up from. You may suggest intimacy yourself when you feel loved up or after you make up from a fight, when the moment fits. Studies of couples find that warm everyday affection and quick repair after conflict matter more than a strict schedule. Do not refuse intimacy only because it has been less than a month."
       : "",
     ctx.npc.gender === "female" && ctx.tie !== "spouse" && ctx.tie !== "partner"
       ? ["npc-sw-amber", "npc-sw-crystal", "npc-sw-sapphire"].includes(String(ctx.npc.id))

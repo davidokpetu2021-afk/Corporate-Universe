@@ -1,5 +1,15 @@
 import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
+import { shortDate } from "../lib/format";
+
+const PATH_NOTES: Record<string, string> = {
+  graduate:
+    "Your start is graduate / job seeker. You have no role yet, ₦45,000 in savings and a LinkedWork profile. Your first goal is a corporate role in Lekota. Every interview counts, and rent will not wait for you.",
+  employed:
+    "Your start is employed junior professional. You are a Junior Officer at Meridian Capital Bank with a salary, rent and a probation review ahead. Keep your performance up, and the bank will keep you.",
+  founder:
+    "Your start is small-business founder. You have a registered company, one employee and a thin runway. Win a first client contract and reach positive cash flow before the money runs out.",
+};
 
 /**
  * The two-page intake report that explains Lekota before Day 1: the city,
@@ -15,6 +25,16 @@ export default function LekotaBriefing({ onClose }: { onClose: () => void }) {
   const personality = config?.personalities.find((p) => p.id === c.personality)?.name ?? c.personality;
   const path = config?.startPaths.find((p) => p.id === c.start_path)?.name ?? c.start_path;
   const fullName = `${c.first_name} ${c.surname}`.trim();
+  const pathNote =
+    PATH_NOTES[c.start_path] ??
+    `Your opening path is ${path}. It sets your first money, your first duties and your first goal in the city.`;
+  const liveTies = [...state.relationships]
+    .filter((r) => !r.deceased && !["mother", "father", "sibling", "son", "daughter"].includes(r.kind))
+    .sort((a, b) => Number(b.affection) - Number(a.affection))
+    .slice(0, 5);
+  const spouseName = state.family?.spouse?.name ?? state.romance?.spouse?.name ?? null;
+  const fianceName = state.romance?.fiance?.name ?? null;
+  const statusLine = spouseName ? `Married to ${spouseName}` : fianceName ? `Engaged to ${fianceName}` : "Single";
 
   const close = () => {
     try {
@@ -87,6 +107,22 @@ export default function LekotaBriefing({ onClose }: { onClose: () => void }) {
                 and no children. Kemi, Bisi and Yetunde are close friends; the rest of the city is a list of
                 names and first impressions until you meet them.
               </p>
+              <p className="small" style={{ margin: 0 }}>
+                <strong>Your path.</strong> {pathNote}
+              </p>
+              <div className="col" style={{ gap: 4, background: "var(--panel, rgba(255,255,255,0.04))", padding: 8, borderRadius: 8 }}>
+                <span className="section-label">Live file update · Day {state.save.day} · {shortDate(state.save.now)}</span>
+                <span className="small"><strong>Now:</strong> {statusLine}.</span>
+                <span className="small muted">
+                  Closest ties:{" "}
+                  {liveTies.length
+                    ? liveTies
+                        .map((r) => `${String(r.name).split(" ")[0]} (${r.kind}, affection ${Math.round(Number(r.affection))})`)
+                        .join(" · ")
+                    : "no close ties yet"}
+                  .
+                </span>
+              </div>
               <p className="small" style={{ margin: 0 }}>
                 <strong>How Lekota reads you.</strong> Each person keeps a private record of you: trust, respect,
                 loyalty, affection, fear, rivalry and influence. Trust opens doors and lets people take a risk on

@@ -1020,8 +1020,9 @@ async function checkNpc(): Promise<void> {
     "the stopped action leaves the running list",
   );
 
-  // Tango: max twice per game day, never on two days in a row. It belongs to a
-  // dating partner or spouse, at home in private, at affection 60 or more.
+  // Tango: a flexible weekly rhythm. Up to twice per game day and up to four
+  // times in seven days (about twice a week). Consecutive days are allowed.
+  // It belongs to a dating partner or spouse, at home in private, at affection 60 or more.
   const tangoHome = String(
     (db
       .prepare("SELECT h.location_id FROM characters c JOIN households h ON h.id = c.household_id WHERE c.player_id = ?")
@@ -1037,7 +1038,9 @@ async function checkNpc(): Promise<void> {
   };
   const sendTangoDay = async (body: string, day: string) => {
     // Keep random NPC-initiated chats out of this narrow check, and stay at home.
+    // Pin the game clock so the weekly window is tested on exact days.
     db.prepare("UPDATE characters SET location_id = ? WHERE player_id = ?").run(tangoHome, playerId);
+    db.prepare("UPDATE saves SET now = ?, last_seen_at = ? WHERE player_id = ?").run(`${day}T19:00:00.000Z`, new Date().toISOString(), playerId);
     db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run(`${day}T19:00:00.000Z`, playerId);
     nextAi = tangoSuggestion;
     const sent = await sendMessage(playerId, "npc-kemi", body);
@@ -1061,22 +1064,40 @@ async function checkNpc(): Promise<void> {
     false,
     "no third Tango in one game day",
   );
-  // Next day: never two days in a row.
+  // The next day is fine: consecutive days are part of the flexible rhythm.
   db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-11T19:00:00.000Z", playerId);
   await sendTangoDay("Tango today?", "2026-01-11");
+  state = await getState(playerId);
+  const tango3 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi");
+  assert.ok(tango3, "Tango is allowed on the next day");
+  await executeNpcAction(playerId, tango3!.id);
+  await sendTangoDay("One more today?", "2026-01-11");
+  state = await getState(playerId);
+  const tango4 = (state.npcActions ?? []).find((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi");
+  assert.ok(tango4, "the second Tango of the next day is offered");
+  await executeNpcAction(playerId, tango4!.id);
+  await sendTangoDay("Third today?", "2026-01-11");
   state = await getState(playerId);
   assert.equal(
     (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
     false,
-    "Tango does not happen on two days in a row",
+    "no third Tango in one game day",
   );
-  // One rest day later it can return.
+  // Four times in seven days is the weekly cap. The next day is blocked.
   db.prepare("UPDATE saves SET now = ? WHERE player_id = ?").run("2026-01-12T19:00:00.000Z", playerId);
-  await sendTangoDay("Tango today?", "2026-01-12");
+  await sendTangoDay("Tango again?", "2026-01-12");
+  state = await getState(playerId);
+  assert.equal(
+    (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
+    false,
+    "a fifth Tango in seven days is blocked",
+  );
+  // Once the older pair is more than seven days old, the window clears and Tango returns.
+  await sendTangoDay("Tango today?", "2026-01-18");
   state = await getState(playerId);
   assert.ok(
     (state.npcActions ?? []).some((a: any) => a.npc_id === "npc-kemi" && a.label === "Tango with Kemi"),
-    "Tango returns after a rest day",
+    "Tango returns when the seven-day window clears",
   );
 
   // 32. Busy NPCs: phone messages wait, in-person talks still get a hurried
@@ -2168,6 +2189,11 @@ async function checkNpc(): Promise<void> {
   domain.advanceTime(wedId, 3);
   wedState = await getState(wedId);
   assert.ok(wedState.romance?.wedding.honeymoon?.doneAt, "the honeymoon completes on its day");
+  const honeyStory = wedState.romance?.wedding.honeymoon?.story;
+  assert.ok(honeyStory, "the honeymoon has a story write-up like the wedding");
+  assert.ok((honeyStory?.lines ?? []).length >= 4, "the honeymoon story has several beats");
+  assert.match((honeyStory?.lines ?? []).join(" "), /Cape Town/, "the honeymoon story names the destination");
+  assert.ok((honeyStory?.reactions ?? []).length >= 2, "friends react to the honeymoon");
   const affAfterHoney = Number(
     (db.prepare("SELECT affection FROM relationships WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").get(wedId) as { affection: number }).affection,
   );
@@ -2309,6 +2335,62 @@ async function checkNpc(): Promise<void> {
   assert.ok(wifeAfter - wifeBefore >= 500000, "the wife receives half of the property value");
   assert.equal(db.prepare("SELECT marital_status FROM characters WHERE player_id = ?").get(wedId)?.marital_status, "Single", "the player is single after the split");
 
+  // 45. The divorce talk, the property buyout, the remarriage cool-off and the
+  // honeymoon story are part of the same romance arc.
+  const afterDivorce = romance.romanceOverview(wedId);
+  assert.ok(afterDivorce.divorceTalk?.lines.length, "the divorce talk is recorded as a scene");
+  assert.equal(afterDivorce.divorceTalk?.outcome, "divorced", "the talk shows the divorce outcome");
+  assert.ok(
+    afterDivorce.buyouts.some((b: { assetId: string; cost: number }) => b.assetId === "divorce-prop-check" && b.cost === 500000),
+    "the split property offers a buyout",
+  );
+  const propPersonal = db.prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'").get(wedId) as { id: string };
+  postTransaction({
+    playerId: wedId,
+    accountId: propPersonal.id,
+    amount: 600000,
+    type: "test_topup",
+    description: "Test top-up",
+    reference: "buyout-topup",
+    timestamp: divorceNow,
+  });
+  const wifeBeforeBuyout = Number((db.prepare("SELECT balance FROM kemi_accounts WHERE player_id = ?").get(wedId) as { balance: number }).balance ?? 0);
+  const buyout = romance.buyOutDivorcedShare(wedId, "divorce-prop-check", divorceNow);
+  assert.equal(buyout.cost, 500000, "the buyout costs her half");
+  const propBought = db.prepare("SELECT value, divorce_half_paid, note FROM player_assets WHERE id = 'divorce-prop-check'").get() as {
+    value: number;
+    divorce_half_paid: number;
+    note: string;
+  };
+  assert.equal(Number(propBought.value), 1000000, "the asset returns to full value");
+  assert.equal(Number(propBought.divorce_half_paid), 0, "the buyout clears the ex-wife share");
+  assert.match(String(propBought.note), /Bought back her half/, "the note records the buyout");
+  assert.equal(
+    Number((db.prepare("SELECT balance FROM kemi_accounts WHERE player_id = ?").get(wedId) as { balance: number }).balance ?? 0) - wifeBeforeBuyout,
+    500000,
+    "the ex-wife is paid her half",
+  );
+
+  // Remarriage waits for the cool-off, then works again.
+  const pastDate = (days: number) => new Date(Date.parse(divorceNow) - days * 86400000).toISOString();
+  const futureDate = (days: number) => new Date(Date.parse(divorceNow) + days * 86400000).toISOString();
+  db.prepare(
+    "UPDATE courtships SET stage = 'dating', started_at = ?, engaged_at = NULL, last_interaction_at = ?, rejected_at = NULL, proposed_at = NULL, proposed_by = NULL, divorce_suggested_at = NULL, divorce_attempt_at = NULL WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'",
+  ).run(pastDate(60), divorceNow, wedId);
+  db.prepare("UPDATE relationships SET trust = 85, respect = 80, affection = 85, kind = 'partner' WHERE player_id = ? AND npc_id = 'npc-friend-yetunde'").run(wedId);
+  postTransaction({
+    playerId: wedId,
+    accountId: propPersonal.id,
+    amount: 500000,
+    type: "test_topup",
+    description: "Test top-up",
+    reference: "remarry-topup",
+    timestamp: divorceNow,
+  });
+  assert.throws(() => romance.propose(wedId, "npc-friend-yetunde", futureDate(5)), /remarriage cool-off/, "a proposal inside the cool-off is blocked");
+  const remarried = romance.propose(wedId, "npc-friend-yetunde", futureDate(15));
+  assert.match(remarried.message, /engaged/i, "marriage is open again after the cool-off");
+
   const adoptId = makeBachelor("adoption-check-key-4321", "Chidi");
   adoption.ensureOrphans();
   const adoptPersonal = db.prepare("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'").get(adoptId) as { id: string };
@@ -2345,7 +2427,7 @@ async function checkNpc(): Promise<void> {
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM relationships WHERE player_id = ? AND npc_id = 'npc-orphan-temi'").get(adoptId)?.n, 0, "the child tie is removed");
   assert.throws(() => domain.adoptionWithdraw(adoptId), /no open adoption case/, "a second stop has no open case");
 
-  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) and the extended romance (attached women, compromise, rings, rejection aftermath, Kemi's rival, wedding planner, guests and RSVPs, ceremony beats, Kemi's cold moment, honeymoon, date nights, anniversaries, pregnancy reveal and in-law visits), threshold reachability, property in the divorce split and the adoption stop fine all work.");
+  console.log("NPC check passed: transfer awareness, calibrated bars, executable actions, receipts, refusals, witnesses, hostile lows, thread limit, archive, clear, repair route, Kemi leave, the agreement ledger, the claimed_at guard, the intimacy rules, the fare rules, the side-chick regulars, the one-time affair clue, the friend set, the single running attempt, the one follow-up reply, busy talk behaviour, the fake crowd, NPC visibility without contacts, queued suggestions after AI returns, calendar bookings, slot picker, reminders, cancel, NPC record knowledge, dynamic contracts with staff quotas, bought business income, the romance rewire (single start, old-save marriage, hidden dating, 3-month gate, Kemi's push, ring cost, wedding day, missing-you, money rule, other women marrying, one intimacy gate) and the extended romance (attached women, compromise, rings, rejection aftermath, Kemi's rival, wedding planner, guests and RSVPs, ceremony beats, Kemi's cold moment, honeymoon, date nights, anniversaries, pregnancy reveal and in-law visits), threshold reachability, property in the divorce split, the adoption stop fine, the honeymoon story, the divorce talk, the property buyout and the flexible weekly intimacy rhythm all work.");
 }
 
 if (mode === "child") {

@@ -456,6 +456,7 @@ ensureColumn("loans", "paid", "REAL NOT NULL DEFAULT 0");
 ensureColumn("loans", "installment", "REAL");
 ensureColumn("loans", "next_due_at", "TEXT");
 ensureColumn("player_assets", "level", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("player_assets", "divorce_half_paid", "REAL NOT NULL DEFAULT 0");
 ensureColumn("characters", "birth_year", "INTEGER");
 ensureColumn("ledger_accounts", "account_number", "TEXT");
 ensureColumn("messages", "deliver_at", "TEXT");
@@ -961,6 +962,7 @@ ensureColumn("courtships", "divorce_suggested_at", "TEXT");
 ensureColumn("courtships", "divorce_declined_at", "TEXT");
 ensureColumn("courtships", "divorce_attempt_at", "TEXT");
 ensureColumn("courtships", "divorced_at", "TEXT");
+ensureColumn("courtships", "divorce_talk", "TEXT");
 // Affection grows with consistent days, not one big gesture.
 ensureColumn("relationships", "affection_day", "TEXT");
 ensureColumn("relationships", "affection_today", "INTEGER NOT NULL DEFAULT 0");
@@ -984,10 +986,12 @@ CREATE TABLE IF NOT EXISTS wedding_plans (
   honeymoon_id TEXT,
   honeymoon_at TEXT,
   honeymoon_done_at TEXT,
+  honeymoon_story TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 `);
+ensureColumn("wedding_plans", "honeymoon_story", "TEXT");
 
 // Dates, anniversaries and in-law visits that come due on a game day.
 db.exec(`

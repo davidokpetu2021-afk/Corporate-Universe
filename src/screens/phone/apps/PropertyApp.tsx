@@ -6,7 +6,7 @@ import { naira } from "../../../lib/format";
 
 export function PropertyApp() {
   const state = useGameState();
-  const { config, buyProperty, sellProperty, upgradeProperty, busy } = useGame();
+  const { config, buyProperty, sellProperty, upgradeProperty, buyOutProperty, busy } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<"car" | "restaurant" | "school" | "shop" | "transport">("car");
   const [confirmSell, setConfirmSell] = useState<string | null>(null);
@@ -42,6 +42,13 @@ export function PropertyApp() {
     if (busy) return;
     setNotice(null);
     const message = await upgradeProperty(assetId);
+    if (message) setNotice(message);
+  };
+
+  const buyOut = async (assetId: string) => {
+    if (busy) return;
+    setNotice(null);
+    const message = await buyOutProperty(assetId);
     if (message) setNotice(message);
   };
 
@@ -94,6 +101,20 @@ export function PropertyApp() {
                   <span className="small muted">You own your home. Rent has stopped. Renting and buying homes is in the Housing app.</span>
                 ) : null}
                 {a.kind === "car" ? <span className="small muted">Transport fares are half price.</span> : null}
+                {state.romance?.buyouts?.find((b) => b.assetId === a.id) ? (
+                  <div className="col" style={{ gap: 6 }}>
+                    <span className="small muted">
+                      Your ex-wife holds half the value of this asset from the divorce. Pay her share to own it fully again.
+                    </span>
+                    <button
+                      className="btn btn-sm"
+                      disabled={busy !== null}
+                      onClick={() => void buyOut(a.id)}
+                    >
+                      Buy out her half · {naira(state.romance!.buyouts.find((b) => b.assetId === a.id)!.cost)}
+                    </button>
+                  </div>
+                ) : null}
                 {confirmSell === a.id ? (
                   <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: "wrap" }}>
                     <span className="small muted" style={{ flex: "1 1 100%" }}>

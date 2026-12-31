@@ -117,7 +117,7 @@ export default function ProfileScreen() {
       <Card className="flat">
         <span className="section-label">Before Day 1</span>
         <span className="small muted">
-          The two-page Lekota report on the city, your file and the people already connected to you.
+          The two-page Lekota report on the city, your file and the people already connected to you. It includes a live update of your current marriage status and closest ties.
         </span>
         <button type="button" className="btn btn-sm btn-accent" onClick={() => setBriefingOpen(true)}>
           Read the Lekota brief

@@ -1194,6 +1194,9 @@ export function tickPlayerTime(playerId: string): void {
   // Process each calendar day the clock enters, so salary, rent, reviews and
   // world events happen on the same calendar the player sees. Complete days
   // are settled at their end; the current day settles at the new time.
+  // Remember where the notification list stood so the return recap can name
+  // what happened while the game was closed.
+  const recapMark = Number(one("SELECT COALESCE(MAX(rowid), 0) AS n FROM notifications WHERE player_id = ?", playerId)?.n ?? 0);
   const msPerDay = 86400000;
   const oldDay = Math.floor(oldNowMs / msPerDay);
   const newDay = Math.floor(newNowMs / msPerDay);
@@ -1221,12 +1224,24 @@ export function tickPlayerTime(playerId: string): void {
   // A return after a real break leaves one catch-up record. It never repeats
   // the same notice, because last_seen_at moves with every tick.
   if (realElapsed >= 15 * 60 * 1000) {
+    const gameDays = Math.floor(gameElapsed / 86_400_000);
     const gameHours = Math.max(1, Math.round(gameElapsed / 3_600_000));
+    const span =
+      gameDays >= 1
+        ? `${gameDays} game day${gameDays === 1 ? "" : "s"}`
+        : `${gameHours} game hour${gameHours === 1 ? "" : "s"}`;
+    const recapRows = many(
+      "SELECT title FROM notifications WHERE player_id = ? AND rowid > ? AND app NOT IN ('notice') ORDER BY rowid ASC LIMIT 20",
+      playerId,
+      recapMark,
+    );
+    const recapTitles = [...new Set(recapRows.map((r) => String(r.title)))].slice(0, 8);
+    const recapLine = recapTitles.length ? ` While you were away: ${recapTitles.join("; ")}.` : "";
     notify(
       playerId,
       "calendar",
       "Welcome back",
-      `${gameHours} game hour${gameHours === 1 ? "" : "s"} passed while the game was closed. The save kept its place and due events were checked in order.`, 
+      `${span} passed while the game was closed. The save kept its place and due events were checked in order.${recapLine}`,
       null,
       { sender: "CUNIVERSE", action: "/notifications" },
     );

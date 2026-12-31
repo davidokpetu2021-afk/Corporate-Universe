@@ -188,6 +188,8 @@ export const DIVORCE_NEGLECT_DAYS = 60;
 export const DIVORCE_PERSIST_DAYS = 14;
 /** A declined divorce suggestion can return after this many days. */
 export const DIVORCE_RETRY_DAYS = 30;
+/** A divorced player waits this long before marrying again. */
+export const REMARRIAGE_COOLDOWN_DAYS = 14;
 
 const PRIVATE_NPCS = new Set(["npc-tosin-park"]);
 
@@ -580,6 +582,9 @@ function remember(playerId: string, npcId: string, summary: string, importance: 
 // ---------------------------------------------------------------------------
 
 export const TANGO_MAX_PER_DAY = 2;
+/** Flexible weekly rhythm: about twice a week, up to four times in seven days. */
+export const TANGO_MAX_PER_WEEK = 4;
+export const TANGO_WEEKLY_TARGET = 2;
 function tangoHash(text: string): string {
   let hash = 2166136261;
   for (const ch of text) {
@@ -605,20 +610,37 @@ export function isFlirtAction(kind: unknown, label: unknown): boolean {
   return /\b(?:flirt|flirting|tease|teasing|sweet talk|compliment|wink)\b/.test(text);
 }
 
-/** Tango history for one pair: at most twice a day, never two days in a row. */
+/**
+ * Tango history for one pair: a flexible weekly rhythm. About twice a week is
+ * the normal pace, with room for up to four times in any seven days and at
+ * most twice in one day. Consecutive days are fine.
+ */
 export function tangoStateFor(playerId: string, npcId: string, now: string) {
   const rows = many(
-    "SELECT happened_at FROM tango_memory WHERE player_id = ? AND npc_id = ? ORDER BY happened_at DESC LIMIT 12",
+    "SELECT happened_at FROM tango_memory WHERE player_id = ? AND npc_id = ? ORDER BY happened_at DESC LIMIT 16",
     playerId,
     npcId,
   );
   const today = String(now).slice(0, 10);
+  const nowMs = Date.parse(now);
+  const weekMs = 7 * 86_400_000;
   const todayCount = rows.filter((r) => String(r.happened_at).slice(0, 10) === today).length;
+  const weekCount = rows.filter((r) => {
+    const at = Date.parse(String(r.happened_at));
+    return Number.isFinite(at) && Number.isFinite(nowMs) && at <= nowMs && nowMs - at < weekMs;
+  }).length;
   const last = rows[0] ? String(rows[0].happened_at) : null;
   const lastDay = last ? last.slice(0, 10) : null;
-  const yesterday = new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
-  const allowed = todayCount < TANGO_MAX_PER_DAY && (!lastDay || lastDay !== yesterday);
-  return { allowed, todayCount, lastDay, maxPerDay: TANGO_MAX_PER_DAY };
+  const allowed = todayCount < TANGO_MAX_PER_DAY && weekCount < TANGO_MAX_PER_WEEK;
+  return {
+    allowed,
+    todayCount,
+    weekCount,
+    lastDay,
+    maxPerDay: TANGO_MAX_PER_DAY,
+    maxPerWeek: TANGO_MAX_PER_WEEK,
+    weeklyTarget: TANGO_WEEKLY_TARGET,
+  };
 }
 export function recordTango(playerId: string, npcId: string, at: string): void {
   run(
@@ -701,7 +723,7 @@ export function intimacyCheck(
       return { allowed: false, reason: "She only works at the Ivory Lounge from 19:00 to 24:00.", stage, affection };
     }
     if (tango && !tangoStateFor(playerId, npcId, now).allowed) {
-      return { allowed: false, reason: "Intimacy can happen at most 2 times in one game day and never on two days in a row.", stage, affection };
+      return { allowed: false, reason: "Intimacy can happen up to 4 times in 7 game days (about twice a week) and at most 2 times in one day.", stage, affection };
     }
     return { allowed: true, reason: null, stage, affection };
   }
@@ -716,7 +738,7 @@ export function intimacyCheck(
     const place = locationId ? String(locationId) : null;
     if (!home || place !== home) return { allowed: false, reason: "Intimacy belongs at home, in private.", stage, affection };
     if (!tangoStateFor(playerId, npcId, now).allowed) {
-      return { allowed: false, reason: "Intimacy can happen at most 2 times in one game day and never on two days in a row.", stage, affection };
+      return { allowed: false, reason: "Intimacy can happen up to 4 times in 7 game days (about twice a week) and at most 2 times in one day.", stage, affection };
     }
     return { allowed: true, reason: null, stage, affection };
   }
@@ -843,6 +865,13 @@ function proposalBlock(playerId: string, courtship: Row, now: string): string | 
   if (!npc || npc.death_date) return "She is no longer here.";
   if (!romanceGateOpen(now)) {
     return `You can propose after three game months, from ${shortDate(ROMANCE_GATE_AT)}.`;
+  }
+  if (courtship.divorced_at) {
+    const sinceDivorce = daysBetween(String(courtship.divorced_at), now);
+    if (sinceDivorce < REMARRIAGE_COOLDOWN_DAYS) {
+      const left = REMARRIAGE_COOLDOWN_DAYS - sinceDivorce;
+      return `You are still in the ${REMARRIAGE_COOLDOWN_DAYS}-day remarriage cool-off after your divorce. You can marry again in ${left} game day${left === 1 ? "" : "s"}.`;
+    }
   }
   const p = profileFor(npcId);
   const b = barsFor(playerId, npcId);
@@ -1321,6 +1350,63 @@ export function planDateNight(playerId: string, rawNpcId: unknown, rawPlaceId?: 
 // Marriage and daily upkeep
 // ---------------------------------------------------------------------------
 
+/** The honeymoon write-up, kept like the wedding day and shown in Life. */
+function honeymoonStoryFor(
+  playerId: string,
+  spouse: Row,
+  dest: { id: string; name: string; cost: number; days: number; line: string },
+  now: string,
+) {
+  const first = firstName(spouse.name);
+  const spouseId = String(spouse.npc_id);
+  const back = addDays(now, dest.days);
+  const scenes: Record<string, string[]> = {
+    nairobi: [
+      "You landed in Nairobi in the morning and checked into a quiet hotel above the city.",
+      "You spent a day in Nairobi National Park, then ate nyama choma at a small grill while " + first + " laughed at your jokes.",
+      "On the last evening you walked the city centre hand in hand, and " + first + " said she wanted more trips like this.",
+    ],
+    "cape-town": [
+      "You flew to Cape Town and took the cableway up Table Mountain on your first clear morning.",
+      "You drove the coast road, ate seafood at a small harbour cafe and watched the sun go down over the Atlantic with " + first + "",
+      "On the last day you walked through the Company's Garden and " + first + " bought a small gift for the flat.",
+    ],
+    paris: [
+      "You flew to Paris and walked from the hotel to the river on your first evening.",
+      "You climbed the Eiffel Tower, ate warm pastries in the morning and let " + first + " choose the museums.",
+      "On the last night you had dinner by candlelight, and " + first + " said she would remember this week for the rest of her life.",
+    ],
+  };
+  const picked = scenes[dest.id] ?? scenes.paris;
+  const lines = [
+    `You and ${first} left on ${shortDate(now)} for ${dest.line}.`,
+    ...picked,
+    `You came home on ${shortDate(back)}. The flat felt warmer, and ${first} pinned a photo to the fridge.`,
+  ];
+  const reactions: string[] = [];
+  const oldFriends = [
+    { id: "npc-kemi", name: "Kemi" },
+    { id: "npc-bisi", name: "Bisi" },
+    { id: "npc-friend-yetunde", name: "Yetunde" },
+  ];
+  for (const f of oldFriends) {
+    if (f.id === spouseId) {
+      remember(playerId, f.id, `You went on honeymoon with the player: ${dest.line}. It brought you closer.`, 8, now);
+      reactions.push(`${f.name} came home glowing. She told everyone it was the best week of her life.`);
+    } else if (f.id === "npc-bisi") {
+      remember(playerId, f.id, `You demanded every photo from the player's honeymoon: ${dest.line}.`, 6, now);
+      reactions.push("Bisi demanded every photo and rated them out of ten.");
+    } else if (f.id === "npc-kemi") {
+      remember(playerId, f.id, `You saw the player's honeymoon photos. You liked the post and said little.`, 7, now);
+      reactions.push("Kemi liked the photos and said little.");
+    } else {
+      remember(playerId, f.id, `You heard about the player's honeymoon: ${dest.line}. You were happy for them.`, 6, now);
+      reactions.push("Yetunde said the break was good for both of them.");
+    }
+  }
+  return { at: now, destinationId: dest.id, name: dest.name, days: dest.days, backAt: back, lines, reactions };
+}
+
 /** The wedding day itself: outfit, vows, rings, guests, toast and reactions. */
 function ceremonyFor(playerId: string, courtship: Row, npc: Row, now: string) {
   const plan = planRowFor(playerId);
@@ -1734,9 +1820,16 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       const declinedAt = marriedRow.divorce_declined_at ? String(marriedRow.divorce_declined_at) : null;
       const cooledDown = !declinedAt || daysBetween(declinedAt, now) >= DIVORCE_RETRY_DAYS;
       if (trust <= DIVORCE_LOW_BARS && affection <= DIVORCE_LOW_BARS && neglectedDays >= DIVORCE_NEGLECT_DAYS && !suggested && cooledDown) {
-        run("UPDATE courtships SET divorce_suggested_at = ?, updated_at = ? WHERE id = ?", now, now, marriedRow.id);
         const wifeName = String(marriedRow.name);
         const wifeFirst = firstName(wifeName);
+        const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
+        run(
+          "UPDATE courtships SET divorce_suggested_at = ?, divorce_talk = ?, updated_at = ? WHERE id = ?",
+          now,
+          divorceTalkRecord(wifeName, playerFirst, "wife", "suggested", now),
+          now,
+          marriedRow.id,
+        );
         remember(playerId, wifeId, `You asked the player for a divorce after ${neglectedDays} days of neglect. You signed a 50:50 prenup during courtship.`, 9, now);
         hook.notify(
           playerId,
@@ -1758,7 +1851,14 @@ export function tickRomance(playerId: string, nowArg?: string): void {
   if (plan?.honeymoon_id && plan.honeymoon_at && !plan.honeymoon_done_at && String(plan.honeymoon_at) <= now) {
     const dest = HONEYMOONS.find((h) => h.id === String(plan.honeymoon_id));
     if (dest && spouse) {
-      run("UPDATE wedding_plans SET honeymoon_done_at = ?, updated_at = ? WHERE player_id = ?", now, now, playerId);
+      const story = honeymoonStoryFor(playerId, spouse, dest, now);
+      run(
+        "UPDATE wedding_plans SET honeymoon_done_at = ?, honeymoon_story = ?, updated_at = ? WHERE player_id = ?",
+        now,
+        JSON.stringify(story),
+        now,
+        playerId,
+      );
       const spouseId = String(spouse.npc_id);
       run("UPDATE courtships SET last_interaction_at = ?, miss_steps = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, now, playerId, spouseId);
       run("UPDATE relationships SET last_interaction_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, spouseId);
@@ -1770,13 +1870,12 @@ export function tickRomance(playerId: string, nowArg?: string): void {
         spouseId,
       );
       const first = firstName(spouse.name);
-      remember(playerId, spouseId, `You went on honeymoon with the player: ${dest.line}. It brought you closer.`, 8, now);
       finishCalendar(playerId, `romance-honeymoon-${playerId}`, " (Taken)");
       hook.notify(
         playerId,
         "messages",
         `Honeymoon - ${dest.name}`,
-        `You and ${first} went on your honeymoon: ${dest.line}. The trip brought you closer. Affection and trust rose.`,
+        `You and ${first} went on your honeymoon: ${dest.line}. The trip brought you closer. Affection and trust rose. Open Life to read the honeymoon story.`,
         null,
         { sender: String(spouse.name), action: "/life?focus=family", priority: "high" },
       );
@@ -2075,7 +2174,7 @@ function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) 
   // Owned property: every owned asset is split 50:50 in value. Her half is paid
   // into her account and the player keeps the asset at half value.
   const assets = many(
-    "SELECT id, name, value FROM player_assets WHERE player_id = ? AND status = 'owned'",
+    "SELECT id, name, value, divorce_half_paid, note FROM player_assets WHERE player_id = ? AND status = 'owned'",
     playerId,
   );
   const properties: { assetId: string; name: string; halfValue: number }[] = [];
@@ -2085,7 +2184,8 @@ function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) 
     const half = Math.floor(value / 2);
     if (half <= 0) continue;
     run(
-      "UPDATE player_assets SET value = value - ?, note = COALESCE(note, '') || ? WHERE id = ?",
+      "UPDATE player_assets SET value = value - ?, divorce_half_paid = divorce_half_paid + ?, note = COALESCE(note, '') || ? WHERE id = ?",
+      half,
       half,
       ` Divorce settlement: half value (₦${half.toLocaleString("en-NG")}) paid to ${wifeName}.`,
       asset.id,
@@ -2109,11 +2209,53 @@ function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) 
   return { cashTaken, shares, propertyTaken, properties };
 }
 
+/** The words of a divorce talk, kept for the Life screen like a small scene. */
+function divorceTalkRecord(
+  wifeName: string,
+  playerName: string,
+  by: "wife" | "player",
+  outcome: "suggested" | "challenged" | "divorced" | "stayed",
+  at: string,
+): string {
+  const wifeFirst = firstName(wifeName);
+  const lines =
+    outcome === "suggested"
+      ? [
+          `${wifeFirst}: "I cannot keep doing this. The marriage has gone cold. I want a divorce."`,
+          `${playerName}: "...You are serious?"`,
+          `${wifeFirst}: "I am tired of being alone in this marriage. The 50:50 prenup is signed. I am sorry."`,
+          "You sat across the table from each other in silence.",
+        ]
+      : outcome === "challenged"
+        ? [
+            `${playerName}: "I want a divorce."`,
+            `${wifeFirst}: "You do not mean that. We can fix this."`,
+            "She held your hand and asked you to think again. Her eyes were wet.",
+          ]
+        : outcome === "stayed"
+          ? [
+              `${wifeFirst}: "I want a divorce."`,
+              `${playerName}: "Please stay. Let us try again."`,
+              `${wifeFirst}: "I still love you. We can try, but things must change."`,
+              "You held each other in the kitchen. Nothing was solved, but nobody left.",
+            ]
+          : [
+              by === "wife" ? `${wifeFirst}: "I want a divorce."` : `${playerName}: "I want a divorce."`,
+              by === "wife"
+                ? `${playerName}: "Then we end it properly, under the prenup."`
+                : `${wifeFirst}: "So that is it, then. After everything."`,
+              "You sat at the table and went through the 50:50 prenup line by line.",
+              `You signed the papers. ${wifeFirst} packed her things and left the flat.`,
+            ];
+  return JSON.stringify({ at, by, outcome, wife: wifeName, lines });
+}
+
 function finalizeDivorce(
   playerId: string,
   courtship: Row,
   now: string,
   extraTrustDrop = 0,
+  initiator: "player" | "wife" = "player",
 ): {
   message: string;
   cashTaken: number;
@@ -2125,13 +2267,16 @@ function finalizeDivorce(
   const npc = one("SELECT name FROM npcs WHERE id = ?", wifeId);
   const wifeName = String(npc?.name ?? "She");
   const first = firstName(wifeName);
+  const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
   const { cashTaken, shares, propertyTaken, properties } = splitAssetsOnDivorce(playerId, wifeId, now);
+  const talk = divorceTalkRecord(wifeName, playerFirst, initiator, "divorced", now);
   run(
     `UPDATE courtships SET stage = 'friend', started_at = NULL, engaged_at = NULL, married_at = NULL, wedding_at = NULL, wedding_venue = NULL,
        proposed_at = NULL, proposed_by = NULL, ring_id = NULL, partner_left_at = NULL, rejected_at = NULL, rival_at = NULL, rival_name = NULL,
-       rival_accepted_at = NULL, divorce_suggested_at = NULL, divorce_declined_at = NULL, divorce_attempt_at = NULL, divorced_at = ?, updated_at = ?
+       rival_accepted_at = NULL, divorce_suggested_at = NULL, divorce_declined_at = NULL, divorce_attempt_at = NULL, divorced_at = ?, divorce_talk = ?, updated_at = ?
      WHERE id = ?`,
     now,
+    talk,
     now,
     courtship.id,
   );
@@ -2146,6 +2291,12 @@ function finalizeDivorce(
   );
   run("UPDATE characters SET marital_status = 'Single', married_at = NULL WHERE player_id = ?", playerId);
   run("UPDATE romance_schedule SET status = 'cancelled', updated_at = ? WHERE player_id = ? AND npc_id = ? AND kind IN ('anniversary','inlaw_visit') AND status = 'scheduled'", now, playerId, wifeId);
+  // A new marriage starts with a fresh honeymoon plan and write-up.
+  run(
+    "UPDATE wedding_plans SET honeymoon_id = NULL, honeymoon_at = NULL, honeymoon_done_at = NULL, honeymoon_story = NULL, updated_at = ? WHERE player_id = ?",
+    now,
+    playerId,
+  );
   remember(playerId, wifeId, `You divorced the player. The 50:50 prenup was used. You took half of the shared assets, including company shares and half of the property value.`, 9, now);
   const shareText = shares.length ? ` She now holds ${shares.map((s) => `${s.quantity} shares`).join(", ")} in your company.` : "";
   const cashText = cashTaken > 0 ? ` She took ₦${cashTaken.toLocaleString("en-NG")} in cash.` : "";
@@ -2188,14 +2339,21 @@ export function requestDivorce(playerId: string, nowArg?: string): { message: st
   const prior = spouse.divorce_attempt_at ? String(spouse.divorce_attempt_at) : null;
   const persisted = Boolean(prior && daysBetween(prior, now) <= DIVORCE_PERSIST_DAYS);
   if (suggested || low) {
-    const done = finalizeDivorce(playerId, spouse, now, suggested ? 0 : 5);
+    const done = finalizeDivorce(playerId, spouse, now, suggested ? 0 : 5, suggested ? "wife" : "player");
     return { message: done.message };
   }
   if (persisted) {
-    const done = finalizeDivorce(playerId, spouse, now, 5);
+    const done = finalizeDivorce(playerId, spouse, now, 5, "player");
     return { message: `${first} is hurt, but she agrees. ${done.message}` };
   }
-  run("UPDATE courtships SET divorce_attempt_at = ?, updated_at = ? WHERE id = ?", now, now, spouse.id);
+  const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
+  run(
+    "UPDATE courtships SET divorce_attempt_at = ?, divorce_talk = ?, updated_at = ? WHERE id = ?",
+    now,
+    divorceTalkRecord(wifeName, playerFirst, "player", "challenged", now),
+    now,
+    spouse.id,
+  );
   run("UPDATE relationships SET trust = MAX(0, trust - 8), affection = MAX(0, affection - 3), updated_at = ? WHERE player_id = ? AND npc_id = ?", now, playerId, wifeId);
   remember(playerId, wifeId, `The player said he wanted a divorce. You were hurt and asked him to think again.`, 8, now);
   gameHooks().notify(
@@ -2223,9 +2381,16 @@ export function answerDivorce(playerId: string, accept: unknown, nowArg?: string
   const wifeId = String(spouse.npc_id);
   const first = firstName(spouse.name);
   if (accept === true) {
-    return finalizeDivorce(playerId, spouse, now, 0);
+    return finalizeDivorce(playerId, spouse, now, 0, "wife");
   }
-  run("UPDATE courtships SET divorce_suggested_at = NULL, divorce_declined_at = ?, divorce_attempt_at = NULL, updated_at = ? WHERE id = ?", now, now, spouse.id);
+  const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
+  run(
+    "UPDATE courtships SET divorce_suggested_at = NULL, divorce_declined_at = ?, divorce_attempt_at = NULL, divorce_talk = ?, updated_at = ? WHERE id = ?",
+    now,
+    divorceTalkRecord(String(spouse.name), playerFirst, "wife", "stayed", now),
+    now,
+    spouse.id,
+  );
   remember(playerId, wifeId, `You asked the player for a divorce. He asked you to stay, so you agreed to try again.`, 7, now);
   gameHooks().notify(
     playerId,
@@ -2237,6 +2402,70 @@ export function answerDivorce(playerId: string, accept: unknown, nowArg?: string
   );
   gameHooks().recordEvent(playerId, "romance.divorce_declined", { npcId: wifeId }, "player_action");
   return { message: `You asked ${first} to stay. She agreed to try again.` };
+}
+
+function divorceHalfPaid(asset: Row): number {
+  const stored = Math.round(Number(asset.divorce_half_paid ?? 0));
+  if (stored > 0) return stored;
+  // Older splits only have the note. Read the paid half from it.
+  const match = String(asset.note ?? "").match(/half value \(₦([\d,]+)\) paid/);
+  return match ? Number(match[1].replace(/,/g, "")) : 0;
+}
+
+/** Take money from the wallet and bank together. False when the total is short. */
+function debitPlayerCash(playerId: string, amount: number, type: string, description: string, now: string): boolean {
+  const accounts = many("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind IN ('personal','bank')", playerId);
+  let available = 0;
+  for (const a of accounts) available += Math.max(0, Number(gameHooks().balance(playerId, String(a.id))));
+  if (available < amount) return false;
+  let remaining = amount;
+  for (const a of accounts) {
+    if (remaining <= 0) break;
+    const id = String(a.id);
+    const balance = Math.max(0, Number(gameHooks().balance(playerId, id)));
+    const take = Math.min(balance, remaining);
+    if (take <= 0) continue;
+    if (gameHooks().post(playerId, id, -take, type, description, now)) remaining -= take;
+  }
+  return remaining <= 0;
+}
+
+/** Buy back the ex-wife's half of one owned asset after a divorce. */
+export function buyOutDivorcedShare(playerId: string, rawAssetId: unknown, nowArg?: string): { message: string; cost: number } {
+  const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  const asset = one("SELECT * FROM player_assets WHERE id = ? AND player_id = ?", String(rawAssetId ?? ""), playerId);
+  if (!asset) throw new RuleError("That property was not found.");
+  if (String(asset.status) !== "owned") throw new RuleError("You do not own that property.");
+  const cost = divorceHalfPaid(asset);
+  if (cost <= 0) throw new RuleError("There is no ex-wife share to buy out on this property.");
+  if (!debitPlayerCash(playerId, cost, "romance", `Buy out ex-wife share - ${String(asset.name)}`, now)) {
+    throw new RuleError(`Buying out her half of ${String(asset.name)} costs ${money(cost)}. Your wallet and bank are short.`);
+  }
+  run(
+    "UPDATE player_assets SET value = value + ?, divorce_half_paid = 0, note = COALESCE(note, '') || ? WHERE id = ?",
+    cost,
+    ` Bought back her half for ₦${cost.toLocaleString("en-NG")} on ${shortDate(now)}.`,
+    asset.id,
+  );
+  run(
+    `INSERT INTO kemi_accounts (player_id, balance, monthly_income, last_paid_period, created_at)
+     VALUES (?, ?, 0, ?, ?)
+     ON CONFLICT(player_id) DO UPDATE SET balance = balance + excluded.balance`,
+    playerId,
+    cost,
+    now.slice(0, 7),
+    now,
+  );
+  gameHooks().notify(
+    playerId,
+    "messages",
+    `Bought back her half - ${String(asset.name)}`,
+    `You paid your ex-wife ${money(cost)} for her half of ${String(asset.name)}. The full value is yours again.`,
+    null,
+    { sender: "Property desk", action: "/phone/property" },
+  );
+  gameHooks().recordEvent(playerId, "romance.property_buyout", { assetId: String(asset.id), cost }, "player_action");
+  return { message: `You bought back her half of ${String(asset.name)} for ${money(cost)}. The full value is yours again.`, cost };
 }
 
 // ---------------------------------------------------------------------------
@@ -2363,6 +2592,7 @@ export function romanceOverview(playerId: string) {
   });
   const ceremony = parseJson<Record<string, unknown> | null>(plan?.ceremony, null);
   const honeymoonDest = plan?.honeymoon_id ? HONEYMOONS.find((h) => h.id === String(plan.honeymoon_id)) : undefined;
+  const honeymoonStory = parseJson<Record<string, unknown> | null>(plan?.honeymoon_story, null);
   const honeymoon = plan?.honeymoon_id
     ? {
         id: String(plan.honeymoon_id),
@@ -2370,8 +2600,26 @@ export function romanceOverview(playerId: string) {
         cost: honeymoonDest?.cost ?? 0,
         at: plan.honeymoon_at ? String(plan.honeymoon_at) : null,
         doneAt: plan.honeymoon_done_at ? String(plan.honeymoon_done_at) : null,
+        story: honeymoonStory,
       }
     : null;
+  const buyoutRows = many(
+    "SELECT id, name, kind, value, divorce_half_paid, note FROM player_assets WHERE player_id = ? AND status = 'owned' AND (divorce_half_paid > 0 OR COALESCE(note, '') LIKE '%Divorce settlement%')",
+    playerId,
+  );
+  const buyouts = buyoutRows
+    .map((a) => {
+      const cost = divorceHalfPaid(a);
+      return { assetId: String(a.id), name: String(a.name), kind: String(a.kind), currentValue: Number(a.value ?? 0), cost };
+    })
+    .filter((b) => b.cost > 0);
+  const talkRow = one(
+    "SELECT npc_id, divorce_talk FROM courtships WHERE player_id = ? AND divorce_talk IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
+    playerId,
+  );
+  const talkRaw = talkRow ? parseJson<Record<string, unknown> | null>(talkRow.divorce_talk, null) : null;
+  const talkNpc = talkRow ? one("SELECT name FROM npcs WHERE id = ?", String(talkRow.npc_id)) : undefined;
+  const divorceTalk = talkRaw ? { ...talkRaw, npcName: String(talkNpc?.name ?? "") } : null;
   return {
     now,
     gateOpen,
@@ -2412,6 +2660,8 @@ export function romanceOverview(playerId: string) {
     vowStyles: VOW_STYLES,
     honeymoons: HONEYMOONS,
     datePlaces: DATE_PLACES,
+    buyouts,
+    divorceTalk,
     wedding: {
       outfit: String(plan?.outfit ?? "classic"),
       vowStyle: String(plan?.vow_style ?? "memories"),
@@ -2435,7 +2685,7 @@ export function romanceContextFor(playerId: string, npcId: string, now: string) 
   let tangoBlocked: string | null = null;
   if (!dating) tangoBlocked = "You are only friends, so intimacy is not possible yet.";
   else if (Number(rel?.affection ?? 0) < 70) tangoBlocked = "Your affection is below 70, so intimacy is not possible yet.";
-  else if (!tangoState.allowed) tangoBlocked = "Intimacy has reached its limit (twice a day, never two days in a row).";
+  else if (!tangoState.allowed) tangoBlocked = "Intimacy has reached its limit for now (about twice a week, up to 4 times in 7 game days).";
   const since = String(courtship?.last_interaction_at ?? courtship?.started_at ?? now);
   const stageTyped = stage;
   const missed = missedDaysFor(stageTyped, since, now);

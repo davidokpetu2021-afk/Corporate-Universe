@@ -139,12 +139,14 @@ const phoneBars = vitalsPrompt({
   player: { vitals: { energy: 10, food: 15, water: 90 } },
 } as never);
 assert.equal(phoneBars, "", "a phone chat gets no visible hunger or tiredness clue");
-const tangoOpen = tangoPrompt({ tango: { allowed: true, todayCount: 1, lastDay: "2026-01-04", maxPerDay: 2 } } as never);
+const tangoOpen = tangoPrompt({ tango: { allowed: true, todayCount: 1, weekCount: 2, lastDay: "2026-01-04", maxPerDay: 2, maxPerWeek: 4 } } as never);
 assert.match(tangoOpen, /PG code word for sex/, "the prompt knows Intimacy is the PG code word for sex");
-assert.match(tangoOpen, /at most 2 times in one game day/, "Intimacy is capped twice per game day");
-const tangoBlocked = tangoPrompt({ tango: { allowed: false, todayCount: 2, lastDay: "2026-01-05", maxPerDay: 2 } } as never);
+assert.match(tangoOpen, /about twice a week is normal/, "Intimacy reads as a flexible weekly rhythm");
+assert.match(tangoOpen, /up to 4 times in 7 game days/, "Intimacy is capped at four times in seven game days");
+assert.match(tangoOpen, /at most 2 times in one day/, "Intimacy is capped twice per game day");
+const tangoBlocked = tangoPrompt({ tango: { allowed: false, todayCount: 1, weekCount: 4, lastDay: "2026-01-05", maxPerDay: 2, maxPerWeek: 4 } } as never);
 assert.match(tangoBlocked, /may not offer Intimacy now/, "the prompt blocks Intimacy when its limit is used");
-assert.match(tangoBlocked, /never on two days in a row/, "Intimacy never happens on two days in a row");
+assert.match(tangoBlocked, /up to 4 times in 7 game days/, "the block states the weekly limit");
 assert.match(kemiPrompt, /do not repeat the same complaint/i, "Kemi must not repeat one complaint");
 assert.match(kemiPrompt, /Vary the things you suggest/i, "Kemi must vary her suggestions");
 assert.match(kemiPrompt, /sore back/i, "Kemi must not repeat the back ache gimmick");

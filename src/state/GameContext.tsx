@@ -139,6 +139,7 @@ interface GameContextValue {
   bookHoneymoon: (destinationId: string) => Promise<string | null>;
   planDateNight: (npcId: string, placeId?: string, days?: number) => Promise<string | null>;
   divorceMarriage: (action: "suggest" | "accept" | "decline") => Promise<string | null>;
+  buyOutProperty: (assetId: string) => Promise<string | null>;
   restoreSave: (code: string) => Promise<string | null>;
   loginPlayer: (name: string, password: string) => Promise<string | null>;
   setSavePassword: (password: string) => Promise<string | null>;
@@ -1204,6 +1205,10 @@ export function GameProvider({ children }: { children: ReactNode }) {
     (action: "suggest" | "accept" | "decline") => act("romance", () => api.romanceDivorce(action)),
     [act],
   );
+  const buyOutProperty = useCallback(
+    (assetId: string) => act("romance", () => api.romanceBuyout(assetId)),
+    [act],
+  );
   const reportRobbery = useCallback(() => act("police", () => api.reportRobbery()), [act]);
   const buyInsurance = useCallback(() => act("insurance", () => api.buyInsurance()), [act]);
 
@@ -1381,6 +1386,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       bookHoneymoon,
       planDateNight,
       divorceMarriage,
+      buyOutProperty,
       restoreSave,
       loginPlayer,
       setSavePassword,
@@ -1477,6 +1483,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       bookHoneymoon,
       planDateNight,
       divorceMarriage,
+      buyOutProperty,
       restoreSave,
       loginPlayer,
       setSavePassword,

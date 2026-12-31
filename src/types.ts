@@ -261,6 +261,7 @@ export interface PlayerAsset {
   status: "owned" | "repossessed" | "sold" | string;
   acquired_at: string;
   note: string | null;
+  divorce_half_paid?: number;
 }
 
 export interface GameConfig {
@@ -1191,6 +1192,33 @@ export interface CeremonyInfo {
   reactions: string[];
 }
 
+export interface HoneymoonStoryInfo {
+  at: string;
+  destinationId: string;
+  name: string;
+  days: number;
+  backAt: string;
+  lines: string[];
+  reactions: string[];
+}
+
+export interface DivorceTalkInfo {
+  at: string;
+  by: string;
+  outcome: string;
+  wife: string;
+  npcName: string;
+  lines: string[];
+}
+
+export interface PropertyBuyoutInfo {
+  assetId: string;
+  name: string;
+  kind: string;
+  currentValue: number;
+  cost: number;
+}
+
 export interface RomanceInfo {
   now: string;
   gateOpen: boolean;
@@ -1231,8 +1259,17 @@ export interface RomanceInfo {
     guests: { npc_id: string; name: string; rsvp: string }[];
     toastNpcId: string | null;
     ceremony: CeremonyInfo | null;
-    honeymoon: { id: string; name: string; cost: number; at: string | null; doneAt: string | null } | null;
+    honeymoon: {
+      id: string;
+      name: string;
+      cost: number;
+      at: string | null;
+      doneAt: string | null;
+      story: HoneymoonStoryInfo | null;
+    } | null;
   };
+  buyouts: PropertyBuyoutInfo[];
+  divorceTalk: DivorceTalkInfo | null;
   candidates: RomanceCandidateInfo[];
 }
 
