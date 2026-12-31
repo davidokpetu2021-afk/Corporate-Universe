@@ -2468,6 +2468,93 @@ export function buyOutDivorcedShare(playerId: string, rawAssetId: unknown, nowAr
   return { message: `You bought back her half of ${String(asset.name)} for ${money(cost)}. The full value is yours again.`, cost };
 }
 
+/** A short closure conversation after a divorce. It changes trust and affection. */
+function closureTalkRecord(
+  wifeName: string,
+  playerName: string,
+  at: string,
+): string {
+  const wifeFirst = firstName(wifeName);
+  const lines = [
+    `${playerName}: "I wanted to talk. Not to fix anything. Just to say I am sorry."`,
+    `${wifeFirst}: "I hear you. I am not ready to be friends yet, but I am listening."`,
+    "You both sat with the silence for a while. Some things were said that needed saying.",
+    `${wifeFirst}: "Take care of yourself. We will talk again when the dust settles."`,
+  ];
+  return JSON.stringify({ at, outcome: "closure", wife: wifeName, lines });
+}
+
+/** Talk through a divorce after it is final. Works with the ex (or Kemi) and moves trust and affection. */
+export function closureTalk(
+  playerId: string,
+  rawNpcIdOrNow?: unknown,
+  nowArg?: string,
+): { message: string; trust: number; affection: number } {
+  ensureCourtships(playerId);
+  let npcId: string | null = null;
+  let now = nowArg;
+  if (typeof rawNpcIdOrNow === "string") {
+    if (rawNpcIdOrNow.includes("T") || rawNpcIdOrNow.includes(":") || rawNpcIdOrNow.includes("-") && rawNpcIdOrNow.length > 12) {
+      now = rawNpcIdOrNow;
+    } else {
+      npcId = rawNpcIdOrNow;
+    }
+  }
+  if (!now) now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  // Default to the most recent ex-spouse when no npc is given.
+  if (!npcId) {
+    const row = one(
+      "SELECT npc_id FROM courtships WHERE player_id = ? AND divorced_at IS NOT NULL ORDER BY divorced_at DESC LIMIT 1",
+      playerId,
+    );
+    npcId = row ? String(row.npc_id) : "npc-kemi";
+  }
+  const rel = one("SELECT trust, affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  if (!rel) throw new RuleError("She is not in your contacts.");
+  const npc = one("SELECT name FROM npcs WHERE id = ?", npcId);
+  const name = String(npc?.name ?? "She");
+  const first = firstName(name);
+  const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
+  // Only allow after a divorce, unless it is Kemi (a close friend).
+  const courtship = one("SELECT id, divorced_at FROM courtships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  const divorced = Boolean(courtship?.divorced_at);
+  const anyDivorce = one("SELECT id FROM courtships WHERE player_id = ? AND divorced_at IS NOT NULL LIMIT 1", playerId);
+  if (!divorced && !(npcId === "npc-kemi" && anyDivorce)) {
+    throw new RuleError("There is no divorce to talk through yet.");
+  }
+  const trustBefore = Number(rel.trust ?? 0);
+  const affectionBefore = Number(rel.affection ?? 0);
+  const trustAfter = Math.min(100, trustBefore + 6);
+  const affectionAfter = Math.min(100, affectionBefore + 8);
+  run(
+    "UPDATE relationships SET trust = ?, affection = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+    trustAfter,
+    affectionAfter,
+    now,
+    playerId,
+    npcId,
+  );
+  if (courtship?.id) {
+    run(
+      "UPDATE courtships SET closure_talk = ?, updated_at = ? WHERE id = ?",
+      closureTalkRecord(name, playerFirst, now),
+      now,
+      courtship.id,
+    );
+  }
+  remember(playerId, npcId, `You had a closure talk after the divorce. It helped a little.`, 7, now);
+  gameHooks().notify(
+    playerId,
+    "messages",
+    `Closure talk with ${first}`,
+    `You and ${first} talked it through after the divorce. Trust is now ${trustAfter}, affection ${affectionAfter}.`,
+    null,
+    { sender: name, action: "/life?focus=family", priority: "normal" },
+  );
+  gameHooks().recordEvent(playerId, "romance.closure_talk", { npcId, trustAfter, affectionAfter }, "player_action");
+  return { message: `You and ${first} had a closure talk. Trust ${trustAfter}, affection ${affectionAfter}.`, trust: trustAfter, affection: affectionAfter };
+}
+
 // ---------------------------------------------------------------------------
 // Read view for the Life screen and the AI prompt
 // ---------------------------------------------------------------------------
@@ -2620,6 +2707,13 @@ export function romanceOverview(playerId: string) {
   const talkRaw = talkRow ? parseJson<Record<string, unknown> | null>(talkRow.divorce_talk, null) : null;
   const talkNpc = talkRow ? one("SELECT name FROM npcs WHERE id = ?", String(talkRow.npc_id)) : undefined;
   const divorceTalk = talkRaw ? { ...talkRaw, npcName: String(talkNpc?.name ?? "") } : null;
+  const closureRow = one(
+    "SELECT npc_id, closure_talk FROM courtships WHERE player_id = ? AND closure_talk IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
+    playerId,
+  );
+  const closureRaw = closureRow ? parseJson<Record<string, unknown> | null>(closureRow.closure_talk, null) : null;
+  const closureNpc = closureRow ? one("SELECT name FROM npcs WHERE id = ?", String(closureRow.npc_id)) : undefined;
+  const closureTalk = closureRaw ? { ...closureRaw, npcName: String(closureNpc?.name ?? "") } : null;
   return {
     now,
     gateOpen,
@@ -2662,6 +2756,7 @@ export function romanceOverview(playerId: string) {
     datePlaces: DATE_PLACES,
     buyouts,
     divorceTalk,
+    closureTalk,
     wedding: {
       outfit: String(plan?.outfit ?? "classic"),
       vowStyle: String(plan?.vow_style ?? "memories"),

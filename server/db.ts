@@ -963,6 +963,7 @@ ensureColumn("courtships", "divorce_declined_at", "TEXT");
 ensureColumn("courtships", "divorce_attempt_at", "TEXT");
 ensureColumn("courtships", "divorced_at", "TEXT");
 ensureColumn("courtships", "divorce_talk", "TEXT");
+ensureColumn("courtships", "closure_talk", "TEXT");
 // Affection grows with consistent days, not one big gesture.
 ensureColumn("relationships", "affection_day", "TEXT");
 ensureColumn("relationships", "affection_today", "INTEGER NOT NULL DEFAULT 0");

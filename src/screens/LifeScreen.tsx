@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Banner, Card, Empty, PageHead, Tabs } from "../components/Bits";
+import { BackLink, Banner, Card, Collapse, Empty, PageHead, Tabs } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
 
 const STAGE_LABEL: Record<string, string> = {
@@ -65,6 +65,7 @@ export default function LifeScreen() {
     planDateNight,
     divorceMarriage,
     buyOutProperty,
+    closureTalk,
   } = useGame();
   const [notice, setNotice] = useState<string | null>(null);
   const [firstName, setFirstName] = useState("");
@@ -153,9 +154,7 @@ export default function LifeScreen() {
                 <span className="muted">Her monthly income</span>
                 <span className="mono">{naira(family.spouse.monthlyIncome)}</span>
               </div>
-              <span className="small muted">
-                50:50 prenup signed during courtship. If the marriage ends, she takes half of your shared cash, half of your company shares and half the value of your property.
-              </span>
+              <span className="small muted">50:50 prenup signed during courtship.</span>
             </>
           ) : (
             <>
@@ -351,9 +350,7 @@ export default function LifeScreen() {
             {romance.spouse ? (
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span className="section-label">Marriage</span>
-                <span className="small muted">
-                  Divorce needs trust and affection at rock bottom, about 20. If she still loves you, your first request only hurts her and she asks you to think again.
-                </span>
+                <span className="small muted">Divorce needs trust and affection at rock bottom.</span>
                 <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
                   <button
                     className="btn btn-sm"
@@ -378,18 +375,17 @@ export default function LifeScreen() {
                         : ""}
                   </span>
                 ) : (
-                  <span className="small muted">Optional. Book a trip for the two of you after the wedding.</span>
+                  <span className="small muted">Optional trip for two after the wedding.</span>
                 )}
                 {plan?.honeymoon?.story ? (
-                  <div className="col" style={{ gap: 4 }}>
-                    <span className="section-label">Honeymoon story · {shortDate(plan.honeymoon.story.at)}</span>
+                  <Collapse title={`Honeymoon story · ${shortDate(plan.honeymoon.story.at)}`} defaultOpen={false}>
                     {plan.honeymoon.story.lines.map((line, i) => (
                       <span key={`honeymoon-line-${i}`} className="small">{line}</span>
                     ))}
                     {plan.honeymoon.story.reactions.map((line, i) => (
                       <span key={`honeymoon-reaction-${i}`} className="small muted">{line}</span>
                     ))}
-                  </div>
+                  </Collapse>
                 ) : null}
                 <div className="row" style={{ gap: 6 }}>
                   <select
@@ -415,9 +411,7 @@ export default function LifeScreen() {
             {romance.buyouts.length > 0 ? (
               <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span className="section-label">Property buyout</span>
-                <span className="small muted">
-                  Your ex-wife took half the value of these assets in the divorce. Pay her share to own them fully again.
-                </span>
+                <span className="small muted">Pay her half to own these fully again.</span>
                 {romance.buyouts.map((b) => (
                   <div key={b.assetId} className="row between" style={{ gap: 8 }}>
                     <span className="small">{b.name} · full value {naira(b.currentValue + b.cost)}</span>
@@ -433,15 +427,27 @@ export default function LifeScreen() {
               </div>
             ) : null}
             {romance.divorceTalk ? (
-              <div className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
-                <span className="section-label">
-                  Divorce talk · {shortDate(romance.divorceTalk.at)}
-                  {romance.divorceTalk.npcName ? ` · ${romance.divorceTalk.npcName}` : ""}
-                </span>
+              <Collapse title={`Divorce talk · ${shortDate(romance.divorceTalk.at)}${romance.divorceTalk.npcName ? ` · ${romance.divorceTalk.npcName}` : ""}`} defaultOpen={false}>
                 {romance.divorceTalk.lines.map((line, i) => (
                   <span key={`divorce-talk-${i}`} className="small">{line}</span>
                 ))}
-              </div>
+                {!romance.closureTalk ? (
+                  <button
+                    className="btn btn-sm"
+                    disabled={busy !== null}
+                    onClick={() => void closureTalk().then(say)}
+                  >
+                    Closure talk
+                  </button>
+                ) : null}
+              </Collapse>
+            ) : null}
+            {romance.closureTalk ? (
+              <Collapse title={`Closure talk · ${shortDate(romance.closureTalk.at)}${romance.closureTalk.npcName ? ` · ${romance.closureTalk.npcName}` : ""}`} defaultOpen={false}>
+                {romance.closureTalk.lines.map((line, i) => (
+                  <span key={`closure-talk-${i}`} className="small">{line}</span>
+                ))}
+              </Collapse>
             ) : null}
             {romance.candidates.map((c) => (
               <div key={c.npc_id} className="col" style={{ gap: 4, borderTop: "1px solid var(--line)", paddingTop: 8 }}>

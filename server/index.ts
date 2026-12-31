@@ -95,7 +95,7 @@ import {
 } from "./admin.ts";
 import { deletePlayerByKey, loginPlayer, rotatePlayerKey, setPlayerPassword } from "./account.ts";
 import { finalCareChoice } from "./family.ts";
-import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
+import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, closureTalk, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
 import { one } from "./domain.ts";
@@ -782,6 +782,16 @@ app.post("/api/romance/buyout", (req, res, next) => {
   try {
     const player = requirePlayer(req.body?.playerKey);
     const result = buyOutDivorcedShare(player.id as string, req.body?.assetId);
+    res.json({ ...result, state: getState(player.id as string) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/romance/closure", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    const result = closureTalk(player.id as string, req.body?.npcId);
     res.json({ ...result, state: getState(player.id as string) });
   } catch (error) {
     next(error);
