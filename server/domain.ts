@@ -770,7 +770,7 @@ function npcRoutine(npc: Row, iso: string): { location: string; activity: string
 
   // Night lounge regulars: out at the lounge from 19:00 until midnight.
   if (kind === "nightlife") {
-    if (hour >= 19) return { location: baseWork, activity: "working the lounge" };
+    if (hour >= 19) return { location: baseWork, activity: "at the lounge, free to talk" };
     if (hour >= 18) return { location: HOME_LOCATION, activity: "getting ready for the night" };
     return { location: HOME_LOCATION, activity: hour < 6 ? "asleep" : "at home" };
   }
@@ -4396,43 +4396,48 @@ const WALLET_INSURANCE_PREMIUM = 1500;
 const WALLET_INSURANCE_DAYS = 30;
 const WALLET_INSURANCE_COVER = 0.8;
 
-function attemptRobbery(playerId: string, now: string) {
+function attemptRobbery(playerId: string, now: string, opts: { travel?: boolean } = {}): { amount: number; beatUp: boolean } | null {
   const save = one(
     "SELECT last_robbery_check, last_robbery_at, wallet_insurance_until FROM saves WHERE player_id = ?",
     playerId,
   );
-  if (!save) return;
-  const date = now.slice(0, 10);
-  if (String(save.last_robbery_check ?? "") === date) return;
-  run("UPDATE saves SET last_robbery_check = ? WHERE player_id = ?", date, playerId);
+  if (!save) return null;
   const hour = new Date(now).getUTCHours();
   const late = hour >= 22 || hour <= 4;
-  if (!late) return;
+  if (!late) return null;
+  const travel = Boolean(opts.travel);
+  const date = now.slice(0, 10);
+  if (!travel) {
+    if (String(save.last_robbery_check ?? "") === date) return null;
+    run("UPDATE saves SET last_robbery_check = ? WHERE player_id = ?", date, playerId);
+  }
   const lastRobbery = save.last_robbery_at ? String(save.last_robbery_at) : null;
   const daysSince = lastRobbery ? (Date.parse(now) - Date.parse(lastRobbery)) / 86400_000 : 999;
-  if (daysSince < 45) return;
-  // ~4 robberies a year: roll once per late night.
-  if (Math.random() > 0.5) return;
+  if (daysSince < 45) return null;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
-  if (!character) return;
+  if (!character) return null;
   const wallet = one("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind = 'personal'", playerId);
   const balance = wallet ? ledgerBalance(playerId, wallet.id as string) : 0;
-  if (wallet && balance > 0) {
-    postTransaction({
-      playerId,
-      accountId: wallet.id as string,
-      amount: -balance,
-      type: "robbery",
-      description: "Robbed on the street",
-      reference: `rob-${randomUUID().slice(0, 8)}`,
-      timestamp: now,
-    });
-  }
+  if (!wallet || balance <= 0) return null;
+  // Late-night travel or a visit raises the risk. The nightly street roll stays the same.
+  const chance = travel ? 0.45 : 0.5;
+  if (Math.random() > chance) return null;
+  // Take a share of the wallet (20% to 40%), never the whole balance.
+  const stolen = Math.max(1, Math.min(balance, Math.round(balance * (0.2 + Math.random() * 0.2))));
+  postTransaction({
+    playerId,
+    accountId: wallet.id as string,
+    amount: -stolen,
+    type: "robbery",
+    description: "Robbed on the street",
+    reference: `rob-${randomUUID().slice(0, 8)}`,
+    timestamp: now,
+  });
   // Wallet insurance pays back a share of the loss when the policy is active.
   const insuranceUntil = save.wallet_insurance_until ? Date.parse(String(save.wallet_insurance_until)) : NaN;
   const insured = Number.isFinite(insuranceUntil) && insuranceUntil > Date.parse(now);
-  const insurancePayout = wallet && insured && balance > 0 ? Math.round(balance * WALLET_INSURANCE_COVER) : 0;
-  if (wallet && insurancePayout > 0) {
+  const insurancePayout = insured ? Math.round(stolen * WALLET_INSURANCE_COVER) : 0;
+  if (insurancePayout > 0) {
     postTransaction({
       playerId,
       accountId: wallet.id as string,
@@ -4455,7 +4460,7 @@ function attemptRobbery(playerId: string, now: string) {
   run(
     "UPDATE saves SET last_robbery_at = ?, last_robbery_amount = ?, wallet_insurance_payout = ?, police_report_status = NULL, police_report_at = NULL, police_report_due_at = NULL, police_report_payout = 0 WHERE player_id = ?",
     now,
-    balance,
+    stolen,
     insurancePayout,
     playerId,
   );
@@ -4466,25 +4471,28 @@ function attemptRobbery(playerId: string, now: string) {
     randomUUID(),
     playerId,
     now,
-    balance,
+    stolen,
     now,
   );
   const beatUp = Math.random() < 0.4;
   if (beatUp) {
     run("UPDATE characters SET energy = 10, hospital_until = ? WHERE player_id = ?", addHours(now, 24), playerId);
   }
-  const eventId = recordEvent(playerId, "life.robbery", { amount: balance, beatUp }, "system");
+  const left = Math.max(0, balance - stolen);
+  const eventId = recordEvent(playerId, "life.robbery", { amount: stolen, beatUp }, "system");
   notify(
     playerId,
     "police",
     "Robbed on the street",
     (beatUp
-      ? `You were robbed and beaten on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet. You are in hospital.`
-      : `You were robbed on the street. ₦${Math.round(balance).toLocaleString("en-NG")} taken from your wallet.`) +
+      ? `You were robbed and beaten on the street. ₦${stolen.toLocaleString("en-NG")} taken from your wallet. You are in hospital.`
+      : `You were robbed on the street. ₦${stolen.toLocaleString("en-NG")} taken from your wallet.`) +
+      ` You still have ₦${left.toLocaleString("en-NG")}.` +
       (insurancePayout > 0 ? ` Your wallet insurance paid back ₦${insurancePayout.toLocaleString("en-NG")}.` : ""),
     eventId,
     { sender: "City police", action: "/phone/police", priority: "high" },
   );
+  return { amount: stolen, beatUp };
 }
 
 function applyBankMaintenance(playerId: string, now: string) {
@@ -6982,10 +6990,16 @@ export function visitLocation(playerId: string, locationId: unknown) {
     (sameCommunity
       ? `You visit ${location.name}. The walk took ${travel} minutes.`
       : `You travel to ${location.name} and look around.`);
-  const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary }, "player_action");
-  notify(playerId, "world", `Visited ${location.name}`, summary, eventId);
+  // Late-night travel raises the robbery risk. The loss is a share of the wallet.
+  const robbery = attemptRobbery(playerId, now, { travel: true });
+  const robbedNote = robbery
+    ? ` On the way, robbers took ₦${robbery.amount.toLocaleString("en-NG")} from your wallet.${robbery.beatUp ? " You were beaten and wake in hospital." : ""}`
+    : "";
+  const finalSummary = `${summary}${robbedNote}`;
+  const eventId = recordEvent(playerId, "location.visited", { locationId: location.id, summary: finalSummary }, "player_action");
+  notify(playerId, "world", `Visited ${location.name}`, finalSummary, eventId);
   maybePostNews(playerId, now);
-  return { now, summary };
+  return { now, summary: finalSummary };
 }
 
 /** Wait at the current place until it opens, or wait for the evening. */
@@ -7000,6 +7014,8 @@ export function waitUntil(playerId: string, rawTarget: unknown) {
   let targetIso: string | null = null;
   let message = "";
   if (target === "evening") {
+    const startHour = new Date(start).getUTCHours();
+    if (startHour < 10 || startHour >= 19) throw new GameError("You can only wait for the evening between 10:00 and 19:00.");
     const day = new Date(start);
     const evening = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 19, 0, 0, 0);
     const at = evening > startMs ? evening : evening + 86400000;

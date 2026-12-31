@@ -233,8 +233,8 @@ export default function WorldScreen() {
                         )}
                       </>
                     );
-                    return loc && open ? (
-                      <Link key={hit.key} to={`/world/${loc.id}`} className="list-item">
+                    return loc ? (
+                      <Link key={hit.key} to={`/world/${loc.id}`} className={`list-item ${open ? "" : "closed-card"}`.trim()}>
                         {body}
                       </Link>
                     ) : (
@@ -348,14 +348,10 @@ export default function WorldScreen() {
                           )}
                         </>
                       );
-                      return open ? (
-                        <Link key={l.id} to={`/world/${l.id}`} className="list-item">
+                      return (
+                        <Link key={l.id} to={`/world/${l.id}`} className={`list-item ${open ? "" : "closed-card"}`.trim()}>
                           {body}
                         </Link>
-                      ) : (
-                        <div key={l.id} className="list-item closed-card" aria-disabled="true">
-                          {body}
-                        </div>
                       );
                     })}
                     {group.length === 0 ? <p className="card-text">No facilities here yet.</p> : null}
@@ -398,13 +394,13 @@ export default function WorldScreen() {
                   <span className="pill good">Open</span>
                 </Link>
               ) : (
-                <div key={l.id} className="list-item closed-card" aria-disabled="true">
+                <Link key={l.id} to={`/world/${l.id}`} className="list-item closed-card">
                   <div className="grow col">
                     <span style={{ fontWeight: 600, fontSize: 13.5 }}>{l.name}</span>
                     <span className="small muted">{hoursText(config?.locationHours?.[l.id])}</span>
                   </div>
                   <span className="pill">Closed</span>
-                </div>
+                </Link>
               ),
             )}
           </div>

@@ -376,7 +376,7 @@ export default function LocationScreen() {
               </button>
             </div>
           ) : null}
-          {new Date(state.save.now).getUTCHours() < 19 ? (
+          {new Date(state.save.now).getUTCHours() >= 10 && new Date(state.save.now).getUTCHours() < 19 ? (
             <div className="row between" style={{ gap: 10 }}>
               <div className="col grow">
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>Wait for the evening</span>

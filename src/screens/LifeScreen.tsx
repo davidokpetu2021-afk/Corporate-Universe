@@ -562,8 +562,11 @@ export default function LifeScreen() {
               </Link>
               <div className="col" style={{ gap: 2 }}>
                 {adoption.steps.map((step) => (
-                  <div key={step.id} className="row between small">
-                    <span className={step.current ? "" : "muted"} style={step.current ? { fontWeight: 600 } : undefined}>
+                  <div key={step.id} className="row between small" style={{ alignItems: "flex-start" }}>
+                    <span
+                      className={step.current ? "" : "muted"}
+                      style={{ fontWeight: step.current ? 600 : undefined, minWidth: 0, overflowWrap: "anywhere" }}
+                    >
                       {step.done ? "✓ " : step.current ? "→ " : "· "}
                       {step.label}
                     </span>

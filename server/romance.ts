@@ -585,6 +585,25 @@ export function intimacyCheck(
   const intimate = isIntimateAction(kind, label);
   const flirt = isFlirtAction(kind, label);
   if (!tango && !intimate && !flirt) return { allowed: true, reason: null, stage, affection };
+  // Lounge workers take paid clients at the Ivory Lounge at night. They skip the
+  // dating and affection path. Intimacy still has its own daily limits.
+  if (isSexWorker(npcId)) {
+    const place = locationId ? String(locationId) : null;
+    if (flirt && !intimate) {
+      return { allowed: false, reason: "She is business only. She does not take love talk.", stage, affection };
+    }
+    if (place !== "ivory-lounge") {
+      return { allowed: false, reason: "She only takes clients at the Ivory Lounge at night.", stage, affection };
+    }
+    const hour = new Date(now).getUTCHours();
+    if (hour < 19 || hour >= 24) {
+      return { allowed: false, reason: "She only works at the Ivory Lounge from 19:00 to 24:00.", stage, affection };
+    }
+    if (tango && !tangoStateFor(playerId, npcId, now).allowed) {
+      return { allowed: false, reason: "Intimacy can happen at most 2 times in one game day and never on two days in a row.", stage, affection };
+    }
+    return { allowed: true, reason: null, stage, affection };
+  }
   const dating = stage === "dating" || stage === "engaged" || stage === "married";
   if (tango) {
     if (!dating) return { allowed: false, reason: "You are only friends. Tango needs dating first.", stage, affection };
