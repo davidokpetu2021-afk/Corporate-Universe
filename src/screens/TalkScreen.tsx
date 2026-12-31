@@ -214,7 +214,7 @@ export default function TalkScreen() {
               )}
             </div>
             <span className="small" style={{ color: "var(--muted-2)" }}>
-              {config?.aiAvailable ? "Face-to-face · AI dialogue with memory" : "Short replies · AI line is busy"}
+              {config?.aiAvailable ? "Face-to-face" : "Short replies"}
             </span>
           </div>
         ) : null}
