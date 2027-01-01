@@ -2925,13 +2925,13 @@ export function romanceOverview(playerId: string) {
     dinner: "/story-scenes/date-dinner.jpg",
     cinema: "/story-scenes/date-cinema.jpg",
     picnic: "/story-scenes/date-picnic.jpg",
-    safari: "/story-scenes/date-picnic.jpg",
-    "theme-park": "/story-scenes/date-picnic.jpg",
-    beach: "/story-scenes/date-picnic.jpg",
-    "live-music": "/story-scenes/date-dinner.jpg",
-    museum: "/story-scenes/date-cinema.jpg",
-    boat: "/story-scenes/date-dinner.jpg",
-    cooking: "/story-scenes/date-dinner.jpg",
+    safari: "/story-scenes/date-safari.jpg",
+    "theme-park": "/story-scenes/date-theme-park.jpg",
+    beach: "/story-scenes/date-beach.jpg",
+    "live-music": "/story-scenes/date-live-music.jpg",
+    museum: "/story-scenes/date-museum.jpg",
+    boat: "/story-scenes/date-boat.jpg",
+    cooking: "/story-scenes/date-cooking.jpg",
   };
   // Date night stories from done schedule rows.
   const doneDates = many(

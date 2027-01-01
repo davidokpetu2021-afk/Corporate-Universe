@@ -6,7 +6,7 @@ import { db } from "./db.ts";
 import { genderForNpcName } from "./npcGender.ts";
 
 /** Bump when the illustration style or crop changes so cache tags refresh. */
-const PORTRAIT_STYLE = 4;
+const PORTRAIT_STYLE = 5;
 
 export type PortraitAgeGroup = "toddler" | "child" | "adolescent" | "young" | "middle" | "elderly";
 export type PortraitGender = "male" | "female";
@@ -279,14 +279,12 @@ export function traitsFor(
   // show a little grey. The colour family stays tied to the seed.
   let grey = false;
   let hair = HAIR_DARK[colourRoll];
-  if (ageGroup === "elderly") {
+  // Grey hair only from age 50 and above. Never below 50.
+  if (age >= 50) {
     grey = true;
-    hair = HAIR_GREY[hairRoll % HAIR_GREY.length];
-  } else if (ageGroup === "middle") {
-    // Grey hair becomes more likely as the NPC moves through middle age.
-    const greyThreshold = age >= 55 ? 40 : age >= 48 ? 30 : 22;
-    if ((styleRoll % 100) < greyThreshold) {
-      grey = true;
+    if (ageGroup === "elderly") {
+      hair = HAIR_GREY[hairRoll % HAIR_GREY.length];
+    } else {
       hair = HAIR_GREY[(hairRoll + 1) % HAIR_GREY.length];
     }
   } else if (age >= 80) {
@@ -313,24 +311,20 @@ export function traitsFor(
   const outfit = outfitFor(ageGroup, workKind, outfitRoll);
   const outfitType = outfitTypeFor(ageGroup, gender, workKind, outfitRoll);
 
-  // Facial hair is an adult trait. Adolescents may have a light moustache.
+  // Facial hair is an adult trait for men 20 and above: goatee, moustache or full beard.
   let facialHair: PortraitTraits["facialHair"] = "none";
-  if (gender === "male") {
-    if (ageGroup === "adolescent") {
-      if (age >= 16 && beardRoll < 0.08) facialHair = "moustache";
-    } else if (ageGroup === "young" || ageGroup === "middle" || ageGroup === "elderly") {
-      const p = ageGroup === "elderly" ? 0.55 : ageGroup === "middle" ? 0.46 : 0.36;
-      if (beardRoll < p) {
-        const order: PortraitTraits["facialHair"][] = ["full", "goatee", "moustache"];
-        facialHair = order[Math.floor((beardRoll / p) * order.length) % order.length];
-      }
+  if (gender === "male" && age >= 20) {
+    const p = ageGroup === "elderly" ? 0.55 : ageGroup === "middle" ? 0.46 : 0.36;
+    if (beardRoll < p) {
+      const order: PortraitTraits["facialHair"][] = ["full", "goatee", "moustache"];
+      facialHair = order[Math.floor((beardRoll / p) * order.length) % order.length];
     }
   }
 
-  // Male NPCs who wear braids, locs or puffs always show facial hair when of age.
-  const ofAge = ageGroup === "young" || ageGroup === "middle" || ageGroup === "elderly" || (ageGroup === "adolescent" && age >= 16);
+  // Male NPCs who wear braids, locs or puffs always show facial hair when of age (20+).
+  const ofAge = age >= 20;
   if (gender === "male" && BRAID_LIKE_HAIR.has(hairStyle) && ofAge) {
-    if (facialHair === "none") facialHair = ageGroup === "adolescent" ? "moustache" : "full";
+    if (facialHair === "none") facialHair = "full";
   }
 
   let glasses: PortraitTraits["glasses"] = "none";

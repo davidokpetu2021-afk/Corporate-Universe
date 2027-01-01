@@ -173,12 +173,8 @@ function genderForName(name: string): "female" | "male" {
 export function backfillGenders(): void {
   const rows = many("SELECT id, name, gender FROM npcs");
   for (const row of rows) {
-    const known = genderForNpcName(String(row.name));
-    if (known) {
-      if (String(row.gender ?? "") !== known) run("UPDATE npcs SET gender = ? WHERE id = ?", known, row.id);
-    } else if (!row.gender) {
-      run("UPDATE npcs SET gender = ? WHERE id = ?", genderForNpc(String(row.name)), row.id);
-    }
+    const gender = genderForNpc(String(row.name));
+    if (String(row.gender ?? "") !== gender) run("UPDATE npcs SET gender = ? WHERE id = ?", gender, row.id);
   }
 }
 
