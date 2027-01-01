@@ -139,7 +139,7 @@ export default function TalkScreen() {
       </button>
       <Card className="thread-head talk-head">
         <div className="row" style={{ gap: 10 }}>
-          <Avatar name={rel.name} />
+          <Avatar name={rel.name} npcId={rel.npc_id} />
           <div className="grow col">
             <span style={{ fontWeight: 650 }}>{rel.name}</span>
             <span className="small muted">

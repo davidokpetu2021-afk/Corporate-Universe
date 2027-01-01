@@ -97,6 +97,7 @@ import {
 } from "./admin.ts";
 import { deletePlayerByKey, loginPlayer, rotatePlayerKey, setPlayerPassword } from "./account.ts";
 import { finalCareChoice } from "./family.ts";
+import { portraitForNpc } from "./portraits.ts";
 import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, closureTalk, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
@@ -1027,6 +1028,24 @@ app.post("/api/notifications/read", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   markNotificationsRead(player.id as string, { id: req.body?.id, app: req.body?.app });
   res.json({ state: getState(player.id as string) });
+});
+
+// Deterministic illustrated NPC portraits. Cached in memory and by the browser.
+app.get("/api/portrait/:id", (req, res) => {
+  const id = String(req.params.id ?? "").replace(/\.svg$/i, "");
+  const result = id ? portraitForNpc(id) : null;
+  if (!result) {
+    res.status(404).json({ error: "Portrait not found." });
+    return;
+  }
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+  res.setHeader("ETag", result.etag);
+  if (req.headers["if-none-match"] === result.etag) {
+    res.status(304).end();
+    return;
+  }
+  res.send(result.svg);
 });
 
 app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route." }));

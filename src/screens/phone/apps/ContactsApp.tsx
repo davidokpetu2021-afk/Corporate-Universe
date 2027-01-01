@@ -54,7 +54,7 @@ export function ContactsApp() {
       {contacts.map((r) => (
         <div key={r.npc_id} className="wa-contact">
           <Link to={`/phone/messages/${r.npc_id}`} className="wa-contact-main">
-            <Avatar name={r.name} />
+            <Avatar name={r.name} npcId={r.npc_id} />
             <div className="grow col">
               <span style={{ fontWeight: 650, fontSize: 13.5 }}>{r.name}</span>
               <span className="small muted truncate">

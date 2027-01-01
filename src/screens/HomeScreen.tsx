@@ -242,7 +242,7 @@ export default function HomeScreen() {
       <Collapse title="Key relationships" summary={`${people.length} people`}>
         {people.map((p) => (
           <div key={p.id} className="row" style={{ gap: 12 }}>
-            <Avatar name={p.name} />
+            <Avatar name={p.name} npcId={p.npc_id} />
             <div className="grow col" style={{ gap: 6 }}>
               <div className="row between">
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>

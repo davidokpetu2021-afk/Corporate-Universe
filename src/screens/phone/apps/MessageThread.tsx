@@ -125,7 +125,7 @@ export function MessageThread() {
   return (
     <div className="col thread wa-thread" style={{ gap: 0 }}>
       <div className="wa-header">
-        <Avatar name={rel.name} />
+        <Avatar name={rel.name} npcId={rel.npc_id} />
         <div className="wa-header-info grow col">
           <span className="wa-name">{rel.name}</span>
           <span className="wa-status">

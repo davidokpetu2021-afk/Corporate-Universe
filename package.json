@@ -21,6 +21,7 @@
     "check:layout": "tsx scripts/layout-check.ts",
     "check:weekend": "tsx scripts/weekend-check.ts",
     "check:db": "tsx scripts/db-check.ts",
+    "check:portrait": "tsx scripts/portrait-check.ts",
     "deploy": "npm run check && fly deploy",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "start": "tsx server/index.ts"

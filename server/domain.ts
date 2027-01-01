@@ -4929,7 +4929,8 @@ export function getState(playerId: string) {
     .filter((row) => isLifeEventNotification({ app: "world", title: String(row.title) }))
     .slice(0, 40);
   const posts = many(
-    `SELECT p.*, CASE WHEN l.post_id IS NULL THEN 0 ELSE 1 END AS liked
+    `SELECT p.*, CASE WHEN l.post_id IS NULL THEN 0 ELSE 1 END AS liked,
+            (SELECT id FROM npcs WHERE name = p.author_name LIMIT 1) AS author_npc_id
      FROM posts p LEFT JOIN post_likes l ON l.post_id = p.id AND l.player_id = p.player_id
      WHERE p.player_id = ? ORDER BY p.created_at DESC, p.rowid DESC LIMIT 40`,
     playerId,

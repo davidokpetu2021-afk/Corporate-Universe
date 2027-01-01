@@ -34,7 +34,7 @@ export default function PeopleScreen() {
               style={{ gap: 12, textAlign: "left", width: "100%" }}
               onClick={() => setOpen(expanded ? null : p.npc_id)}
             >
-              <Avatar name={p.name} />
+              <Avatar name={p.name} npcId={p.npc_id} />
               <div className="grow col">
                 <span style={{ fontWeight: 650 }}>
                   {p.name}

@@ -59,7 +59,7 @@ export function MessagesApp() {
       {threads.map(({ rel, last, pending, typing }) => (
         <Link key={rel.npc_id} to={`/phone/messages/${rel.npc_id}`} className="card wa-chat-card">
           <div className="row" style={{ gap: 10 }}>
-            <Avatar name={rel.name} />
+            <Avatar name={rel.name} npcId={rel.npc_id} />
             <div className="grow col" style={{ gap: 2 }}>
               <div className="row between">
                 <span style={{ fontWeight: 650, fontSize: 13.5 }}>{rel.name}</span>

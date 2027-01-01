@@ -125,14 +125,32 @@ export function Meter({ label, value, tone }: { label: string; value: number; to
   );
 }
 
-export function Avatar({ name, size = "" }: { name: string; size?: "" | "sm" | "lg" }) {
+export function Avatar({ name, npcId, size = "" }: { name: string; npcId?: string; size?: "" | "sm" | "lg" }) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const initials = name
     .split(" ")
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("");
-  return <div className={`avatar ${size}`}>{initials}</div>;
+  const src = npcId ? `/api/portrait/${encodeURIComponent(npcId)}.svg` : null;
+  const showImage = Boolean(src) && failedSrc !== src;
+  return (
+    <div className={`avatar ${size}`}>
+      {showImage ? (
+        <img
+          className="avatar-portrait"
+          src={src ?? undefined}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedSrc(src)}
+        />
+      ) : (
+        initials
+      )}
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

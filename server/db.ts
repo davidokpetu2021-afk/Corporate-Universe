@@ -510,6 +510,9 @@ ensureColumn("characters", "jail_reason", "TEXT");
 ensureColumn("characters", "hydration", "INTEGER NOT NULL DEFAULT 100");
 
 // NPC life cycle: date of birth, life stage, parents, spouse and household.
+// The portrait seed keeps each NPC's illustrated face stable.
+ensureColumn("npcs", "portrait_seed", "TEXT");
+ensureColumn("npcs", "portrait_version", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("npcs", "birth_date", "TEXT");
 ensureColumn("npcs", "gender", "TEXT");
 ensureColumn("npcs", "life_stage", "TEXT NOT NULL DEFAULT 'adult'");

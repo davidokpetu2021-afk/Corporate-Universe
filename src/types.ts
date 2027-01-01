@@ -627,6 +627,7 @@ export interface Post {
   id: string;
   author_name: string;
   author_role: string;
+  author_npc_id?: string | null;
   body: string;
   source_event_id: string | null;
   likes: number;
