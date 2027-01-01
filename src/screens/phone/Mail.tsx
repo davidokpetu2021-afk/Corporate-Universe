@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGame, useGameState } from "../../state/GameContext";
-import { Banner, Card, Empty } from "../../components/Bits";
+import { Avatar, Banner, Card, Empty } from "../../components/Bits";
 import { LineIcon } from "../../components/Icons";
 import { api } from "../../lib/api";
 import { clock, isMailNotification, shortDate } from "../../lib/format";
@@ -76,6 +76,11 @@ export function MailApp() {
     void markRead(id);
     navigate(action);
   };
+  const senderNpcId = (sender?: string | null) => {
+    const name = String(sender ?? "").trim();
+    if (!name) return undefined;
+    return state.relationships.find((r) => r.name === name)?.npc_id;
+  };
 
   return (
     <div className="col" style={{ gap: 8 }}>
@@ -96,6 +101,7 @@ export function MailApp() {
       {shown.length === 0 ? <Empty>No mail here yet.</Empty> : null}
       {visible.map((m) => {
         const open = openId === m.id;
+        const senderId = senderNpcId(m.sender);
         return (
           <Card key={m.id} className={`mail-item ${m.read ? "" : "unread"} ${open ? "open" : ""}`.trim()}>
             <button
@@ -104,6 +110,7 @@ export function MailApp() {
               aria-expanded={open}
               onClick={() => toggleOpen(m.id, Boolean(m.read))}
             >
+              {senderId ? <Avatar name={String(m.sender)} npcId={senderId} size="sm" /> : null}
               <span className={`notif-dot ${m.read ? "read" : ""}`} aria-hidden />
               <span className="grow col" style={{ gap: 2 }}>
                 <span className="mail-meta row between" style={{ gap: 6 }}>

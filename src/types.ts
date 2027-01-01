@@ -332,6 +332,7 @@ export interface Character {
   attire: string;
   gender?: string | null;
   portrait_seed?: string | null;
+  portrait_version?: number | null;
   intelligence: number;
   communication: number;
   leadership: number;

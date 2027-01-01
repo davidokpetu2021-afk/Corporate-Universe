@@ -23,6 +23,7 @@ import {
   sleepRest,
   purchaseFromBusiness,
   createCharacter,
+  updateCharacterLook,
   createPlayerPost,
   getState,
   ledgerFor,
@@ -322,6 +323,13 @@ app.post("/api/character", (req, res) => {
   const { playerKey, ...input } = req.body ?? {};
   const playerId = createCharacter(playerKey, input);
   res.status(201).json(getState(playerId));
+});
+
+app.post("/api/character/look", (req, res) => {
+  const player = requirePlayer(req.body?.playerKey);
+  const { playerKey: _key, ...input } = req.body ?? {};
+  const result = updateCharacterLook(player.id as string, input);
+  res.json({ ...result, state: getState(player.id as string) });
 });
 
 app.post("/api/time", (req, res) => {

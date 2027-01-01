@@ -6,9 +6,43 @@ import { fullDate } from "../lib/format";
 import { getPlayerKey } from "../lib/api";
 import { ATTRIBUTES } from "../types";
 
+const LOOK_FACES = ["Round", "Angular", "Soft", "Long"];
+const LOOK_HAIR = ["Short", "Fade", "Braids", "Locs", "Bald"];
+const LOOK_SKIN = [
+  { id: "deep", label: "Deep", swatch: "#4a2c1c" },
+  { id: "dark", label: "Dark", swatch: "#6b3f24" },
+  { id: "brown", label: "Brown", swatch: "#8d5a34" },
+  { id: "tan", label: "Tan", swatch: "#b5794b" },
+  { id: "light", label: "Light", swatch: "#d8a97e" },
+  { id: "fair", label: "Fair", swatch: "#e8c6a4" },
+];
+const LOOK_ATTIRE = ["Business formal", "Smart casual", "Corporate minimal", "Creative"];
+const LOOK_GENDERS = [
+  { id: "male", label: "Male" },
+  { id: "female", label: "Female" },
+];
+
 export default function ProfileScreen() {
   const state = useGameState();
-  const { startNewGame, restoreSave, rotateRecoveryCode, setSavePassword, config, busy } = useGame();
+  const { startNewGame, restoreSave, rotateRecoveryCode, setSavePassword, updateLook, config, busy } = useGame();
+  const [lookGender, setLookGender] = useState(String(state.character.gender ?? "male").toLowerCase());
+  const [lookFace, setLookFace] = useState(state.character.face);
+  const [lookSkin, setLookSkin] = useState(String(state.character.skin_tone ?? "brown").toLowerCase());
+  const [lookHair, setLookHair] = useState(state.character.hair);
+  const [lookAttire, setLookAttire] = useState(state.character.attire);
+  const [lookMessage, setLookMessage] = useState<string | null>(null);
+  const [shareMessage, setShareMessage] = useState<string | null>(null);
+  const saveLook = async () => {
+    setLookMessage(null);
+    const problem = await updateLook({
+      gender: lookGender,
+      face: lookFace,
+      skinTone: lookSkin,
+      hair: lookHair,
+      attire: lookAttire,
+    });
+    setLookMessage(problem ?? "Your look is saved.");
+  };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [briefingOpen, setBriefingOpen] = useState(false);
 
@@ -127,7 +161,12 @@ export default function ProfileScreen() {
 
       <Card>
         <div className="row" style={{ gap: 12 }}>
-          <Avatar name={`${c.first_name} ${c.surname}`} playerId={c.player_id} size="lg" />
+          <Avatar
+            name={`${c.first_name} ${c.surname}`}
+            playerId={c.player_id}
+            version={c.portrait_version ?? 1}
+            size="lg"
+          />
           <div className="col">
             <span style={{ fontWeight: 700, fontSize: 17 }}>
               {c.first_name} {c.surname}
@@ -151,6 +190,44 @@ export default function ProfileScreen() {
           <span className="muted">Attire</span>
           <span>{c.attire}</span>
         </div>
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          <a
+            className="btn btn-sm btn-ghost"
+            href={`/api/portrait/player/${encodeURIComponent(c.player_id)}.svg`}
+            download={`${c.first_name}-${c.surname}-portrait.svg`.replace(/\s+/g, "-")}
+          >
+            Download portrait
+          </a>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={async () => {
+              setShareMessage(null);
+              const url = `${window.location.origin}/api/portrait/player/${encodeURIComponent(c.player_id)}.svg`;
+              try {
+                const res = await fetch(url);
+                const blob = await res.blob();
+                const file = new File([blob], `${c.first_name}-${c.surname}-portrait.svg`, { type: "image/svg+xml" });
+                if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+                  await navigator.share({ files: [file], title: `${c.first_name} ${c.surname}` });
+                  setShareMessage("Portrait shared.");
+                  return;
+                }
+                if (typeof navigator.share === "function") {
+                  await navigator.share({ title: `${c.first_name} ${c.surname}`, url });
+                  return;
+                }
+                await navigator.clipboard.writeText(url);
+                setShareMessage("Portrait link copied.");
+              } catch {
+                setShareMessage("Sharing is not available here. Use Download portrait.");
+              }
+            }}
+          >
+            Share portrait
+          </button>
+          {shareMessage ? <span className="small muted">{shareMessage}</span> : null}
+        </div>
         <div className="row between small">
           <span className="muted">Home</span>
           <span>{homeNb?.name ?? "New Market Gardens"}</span>
@@ -159,6 +236,97 @@ export default function ProfileScreen() {
         <Meter label="Energy" value={c.energy ?? 100} />
         <Meter label="Food" value={c.food ?? 100} tone="food" />
       </Card>
+
+      <Collapse title="Edit appearance" summary="Face, hair, tone, attire">
+        <div className="col" style={{ gap: 10 }}>
+          <div className="field">
+            <span className="field-label">Gender</span>
+            <div className="chip-row">
+              {LOOK_GENDERS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`chip ${lookGender === g.id ? "selected" : ""}`}
+                  onClick={() => setLookGender(g.id)}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Face preset</span>
+            <div className="chip-row">
+              {LOOK_FACES.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`chip ${lookFace.toLowerCase() === f.toLowerCase() ? "selected" : ""}`}
+                  onClick={() => setLookFace(f)}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Skin tone</span>
+            <div className="chip-row">
+              {LOOK_SKIN.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`chip ${lookSkin === t.id ? "selected" : ""}`}
+                  onClick={() => setLookSkin(t.id)}
+                  style={{ display: "flex", alignItems: "center", gap: 6 }}
+                >
+                  <span style={{ width: 12, height: 12, borderRadius: 4, background: t.swatch }} />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Hair</span>
+            <div className="chip-row">
+              {LOOK_HAIR.map((h) => (
+                <button
+                  key={h}
+                  type="button"
+                  className={`chip ${lookHair.toLowerCase() === h.toLowerCase() ? "selected" : ""}`}
+                  onClick={() => setLookHair(h)}
+                >
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <span className="field-label">Clothing style</span>
+            <div className="chip-row">
+              {LOOK_ATTIRE.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`chip ${lookAttire.toLowerCase() === a.toLowerCase() ? "selected" : ""}`}
+                  onClick={() => setLookAttire(a)}
+                >
+                  {a}
+                </button>
+              ))}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-accent"
+            disabled={busy !== null}
+            onClick={() => void saveLook()}
+          >
+            {busy === "look" ? "Saving…" : "Save appearance"}
+          </button>
+          {lookMessage ? <span className="small muted">{lookMessage}</span> : null}
+        </div>
+      </Collapse>
 
       <Collapse title="Attributes" summary={`${ATTRIBUTES.length}`}>
         <div className="col" style={{ gap: 10 }}>

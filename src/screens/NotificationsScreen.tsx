@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useGame, useGameState } from "../state/GameContext";
 import { useNavigate } from "react-router-dom";
-import { Card, Empty, PageHead } from "../components/Bits";
+import { Avatar, Card, Empty, PageHead } from "../components/Bits";
 import { appLabel, relativeTime } from "../lib/format";
 import { CalendarReminderActions } from "../components/CalendarReminderActions";
 import type { Notification } from "../types";
@@ -35,6 +35,11 @@ export default function NotificationsScreen() {
   const openSource = (id: string, action?: string | null) => {
     void markRead(id);
     if (action) navigate(action);
+  };
+  const senderNpcId = (sender?: string | null) => {
+    const name = String(sender ?? "").trim();
+    if (!name) return undefined;
+    return state.relationships.find((r) => r.name === name)?.npc_id;
   };
 
   return (
@@ -120,6 +125,9 @@ export default function NotificationsScreen() {
           {list.map((n) => (
             <Card key={n.id}>
               <div className="row between">
+                {senderNpcId(n.sender) ? (
+                  <Avatar name={String(n.sender)} npcId={senderNpcId(n.sender)} size="sm" />
+                ) : null}
                 <span style={{ fontWeight: 650, fontSize: 13.5, flex: "1 1 auto", minWidth: 0, overflowWrap: "anywhere" }}>
                   {n.title}
                 </span>

@@ -23,6 +23,8 @@ const {
 } = await import("../server/portraits.ts");
 const { NPCS, EXTRA_NPCS } = await import("../server/world.ts");
 const { genderForNpcName, isUnisexName } = await import("../server/npcGender.ts");
+const { inheritedChildSeed } = await import("../server/portraits.ts");
+const { updateCharacterLook } = await import("../server/domain.ts");
 
 function addNpc(id: string, name: string, age: number, gender: string | null, role = "Resident") {
   db.prepare(
@@ -156,6 +158,34 @@ try {
   function middleWomanPattern() {
     return traitsFor("seed-mid-w", "npc-mid-w", "Kemi Okonkwo", 45, "female", "Teacher, Unity Community Primary").outfit.pattern;
   }
+  // 6c. Job uniforms: health, security, trades and kitchen work.
+  const nurse = traitsFor("seed-nurse", "npc-nurse", "Grace Bello", 29, "female", "Nurse, Meridian General Hospital");
+  const guard = traitsFor("seed-guard", "npc-guard", "Peter Okafor", 29, "male", "Security guard, Summit Centre");
+  const mechanic = traitsFor("seed-mech", "npc-mech", "Emeka Obi", 34, "male", "Mechanic, Foundry Belt");
+  const cook = traitsFor("seed-cook", "npc-cook", "Bisi Adeyemi", 28, "female", "Cook, Unity Hotel");
+  assert.equal(nurse.workKind, "health");
+  assert.equal(nurse.outfitType, "scrubs", "health staff wear scrubs");
+  assert.equal(guard.workKind, "uniform");
+  assert.equal(guard.outfitType, "uniform", "security staff wear a uniform");
+  assert.equal(mechanic.workKind, "overalls");
+  assert.equal(mechanic.outfitType, "overalls", "trades wear overalls");
+  assert.equal(cook.workKind, "apron");
+  assert.equal(cook.outfitType, "apron", "kitchen staff wear an apron");
+  assert.equal(workKindFor("Patrol Officer, Metropolitan Police Station"), "uniform");
+  assert.equal(workKindFor("Office cleaner, Civic Square"), "overalls");
+  assert.equal(workKindFor("Teacher, Unity Community Primary"), "other");
+  assert.match(renderPortrait(nurse), /data-work="health"/);
+  assert.match(renderPortrait(guard), /data-work="uniform"/);
+  assert.match(renderPortrait(mechanic), /data-work="overalls"/);
+  assert.match(renderPortrait(cook), /data-work="apron"/);
+  for (const worker of [nurse, guard, mechanic, cook]) {
+    assert.notEqual(worker.outfit.pattern, "ankara", "work uniforms have no native print");
+  }
+  // The elderly keep native print, even with a job role.
+  const oldNurse = traitsFor("seed-old-nurse", "npc-old-nurse", "Helen Okafor", 68, "female", "Nurse, Meridian General Hospital");
+  assert.equal(oldNurse.outfit.pattern, "ankara", "elderly workers still wear native print");
+  assert.ok(["kaftan", "dress"].includes(oldNurse.outfitType));
+
   const gElder = portraitGeometryFor(elder);
   assert.ok(gElder.eyeY > 0);
   // Forehead, crow's feet and smile lines add several strokes compared to a young face.
@@ -273,6 +303,58 @@ try {
   assert.match(playerOld.svg, /data-age-group="elderly"/, "player ages into the elderly group");
   assert.match(playerOld.svg, /data-gender="male"/, "player ageing keeps gender");
   assert.equal(portraitForPlayer("player-does-not-exist"), null, "unknown player has no portrait");
+
+  // 9b. Editing picks in Profile changes the saved look and bumps the version.
+  const beforeVersion = Number((db.prepare("SELECT portrait_version FROM characters WHERE id = 'char-p1'").get() as { portrait_version: number }).portrait_version);
+  const beforeEdit = portraitForPlayer("player-p1")!.svg;
+  updateCharacterLook("player-p1", { face: "Soft", skinTone: "deep", hair: "Braids", attire: "Smart casual", gender: "female" });
+  const afterEdit2 = portraitForPlayer("player-p1")!;
+  assert.notEqual(afterEdit2.svg, beforeEdit, "saved appearance edit updates the portrait");
+  assert.match(afterEdit2.svg, /data-gender="female"/);
+  assert.equal(
+    Number((db.prepare("SELECT portrait_version FROM characters WHERE id = 'char-p1'").get() as { portrait_version: number }).portrait_version),
+    beforeVersion + 1,
+    "appearance edit bumps the portrait version for cache refresh",
+  );
+  assert.throws(() => updateCharacterLook("player-p1", { face: "Triangle", skinTone: "deep", hair: "Braids", attire: "Smart casual", gender: "female" }));
+
+  // 9c. Newborn children inherit skin tone, face shape and hair family from parents.
+  addNpc("npc-mum", "Rachel Bello", 30, "female", "Teacher");
+  addNpc("npc-dad", "David Bello", 32, "male", "Banker");
+  assert.ok(portraitForNpc("npc-mum") && portraitForNpc("npc-dad"));
+  const mumTraits = traitsFor(
+    (db.prepare("SELECT portrait_seed FROM npcs WHERE id = 'npc-mum'").get() as { portrait_seed: string }).portrait_seed,
+    "npc-mum",
+    "Rachel Bello",
+    30,
+    "female",
+    "Teacher",
+  );
+  const dadTraits = traitsFor(
+    (db.prepare("SELECT portrait_seed FROM npcs WHERE id = 'npc-dad'").get() as { portrait_seed: string }).portrait_seed,
+    "npc-dad",
+    "David Bello",
+    32,
+    "male",
+    "Banker",
+  );
+  const childSeed = inheritedChildSeed(["npc-mum", "npc-dad"], null, "npc-child-test-1");
+  assert.ok(childSeed, "newborn gets an inherited look seed");
+  const babyTraits = traitsFor(childSeed!, "npc-child-test-1", "Baby Bello", 0, "female", "Baby");
+  assert.equal(
+    babyTraits.skinIndex,
+    Math.round((mumTraits.skinIndex + dadTraits.skinIndex) / 2),
+    "baby skin tone comes from the parents",
+  );
+  assert.ok(
+    [mumTraits.faceShape, dadTraits.faceShape].includes(babyTraits.faceShape),
+    "baby face shape comes from a parent",
+  );
+  assert.ok(
+    [mumTraits.hair.color, dadTraits.hair.color].includes(babyTraits.hair.color),
+    "baby hair colour comes from a parent",
+  );
+  assert.equal(inheritedChildSeed(["npc-missing"], null, "salt"), null, "unknown parents give no seed");
 
   // Preview follows the unsaved picks and changes when a pick changes.
   const previewA = portraitPreview({ name: "New Player", age: 27, gender: "female", face: "Soft", skinTone: "deep", hair: "Braids", attire: "Business formal" });

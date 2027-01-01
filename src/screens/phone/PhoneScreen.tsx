@@ -153,6 +153,7 @@ export default function PhoneScreen() {
                   <Avatar
                     name={`${state.character.first_name} ${state.character.surname}`}
                     playerId={state.character.player_id}
+                    version={state.character.portrait_version ?? 1}
                   />
                   <span className="vivo-hi">Hello, {firstName}</span>
                 </div>

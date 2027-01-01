@@ -11,6 +11,7 @@ import { SIM } from "./sim.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
 import { SCHOOLS } from "./world.ts";
 import { applyAffectionChange, spouseNpcId, spouseOf } from "./romance.ts";
+import { inheritedChildSeed } from "./portraits.ts";
 
 type Row = Record<string, unknown>;
 
@@ -363,6 +364,9 @@ function deliverChild(playerId: string, pregnancy: Row, now: string): void {
       id,
       now,
     );
+    // The baby takes looks from the mother and the player.
+    const lookSeed = inheritedChildSeed([motherId], playerId, id);
+    if (lookSeed) run("UPDATE npcs SET portrait_seed = ? WHERE id = ?", lookSeed, id);
     ids.push(id);
   }
   if (ids.length > 0) {

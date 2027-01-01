@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Banner, Card, Collapse, Empty, PageHead, Tabs } from "../components/Bits";
+import { Avatar, BackLink, Banner, Card, Collapse, Empty, PageHead, Tabs } from "../components/Bits";
 import { naira, shortDate } from "../lib/format";
 
 const STAGE_LABEL: Record<string, string> = {
@@ -176,7 +176,10 @@ export default function LifeScreen() {
           {family.spouse ? (
             <>
               <div className="row between">
-                <span style={{ fontWeight: 650 }}>{family.spouse.name}</span>
+                <div className="row" style={{ gap: 10 }}>
+                  <Avatar name={family.spouse.name} npcId={family.spouse.id} />
+                  <span style={{ fontWeight: 650 }}>{family.spouse.name}</span>
+                </div>
                 <span className="pill good">Married</span>
               </div>
               <span className="small muted">
@@ -285,7 +288,8 @@ export default function LifeScreen() {
             <div className="list">
               {family.children.map((child) => (
                 <div key={child.id} className="list-item">
-                  <span>
+                  <Avatar name={child.name} npcId={child.id} size="sm" />
+                  <span className="grow">
                     {child.name} · {child.gender}
                   </span>
                   <span className="muted">{shortDate(child.birth_date)}</span>
@@ -351,6 +355,7 @@ export default function LifeScreen() {
                     <div className="list">
                       {adoption.adoption.availableChildren.map((child) => (
                         <div key={child.id} className="list-item">
+                          <Avatar name={child.name} npcId={child.id} size="sm" />
                           <span className="small grow">
                             {child.name} · {child.gender} · age {child.age}
                           </span>

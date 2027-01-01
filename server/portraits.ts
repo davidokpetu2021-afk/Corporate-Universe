@@ -6,7 +6,7 @@ import { db } from "./db.ts";
 import { genderForNpcName } from "./npcGender.ts";
 
 /** Bump when the illustration style or crop changes so cache tags refresh. */
-const PORTRAIT_STYLE = 2;
+const PORTRAIT_STYLE = 3;
 
 export type PortraitAgeGroup = "toddler" | "child" | "adolescent" | "young" | "middle" | "elderly";
 export type PortraitGender = "male" | "female";
@@ -97,19 +97,44 @@ const OUTFITS = [
   { label: "emerald", primary: "#1f6f4a", secondary: "#145036", accent: "#f0c9a4", pattern: "ankara" },
   // Office suits for young office workers.
   { label: "charcoal", primary: "#3a3d45", secondary: "#26282e", accent: "#d9c08c", pattern: "plain" },
+  // Work uniforms.
+  { label: "scrub", primary: "#2f8f83", secondary: "#1f675e", accent: "#f4f8f6", pattern: "plain" },
+  { label: "scrub", primary: "#4a7fa8", secondary: "#335f82", accent: "#f4f8f6", pattern: "plain" },
+  { label: "khaki", primary: "#8c7a4b", secondary: "#665838", accent: "#2a1c15", pattern: "plain" },
+  { label: "khaki", primary: "#3d4f66", secondary: "#283549", accent: "#e8c170", pattern: "plain" },
+  { label: "denim", primary: "#3f5e86", secondary: "#2a415f", accent: "#e8c170", pattern: "plain" },
+  { label: "denim", primary: "#5b6f83", secondary: "#3d4e60", accent: "#e8c170", pattern: "plain" },
+  { label: "apron", primary: "#4a6a86", secondary: "#2f4a63", accent: "#f4efe4", pattern: "plain" },
+  { label: "apron", primary: "#3e6b4a", secondary: "#2a4d35", accent: "#f4efe4", pattern: "plain" },
 ];
 
 const NATIVE_OUTFITS = OUTFITS.filter((o) => o.pattern === "ankara");
 const SUIT_OUTFITS = OUTFITS.filter((o) => o.label === "navy" || o.label === "charcoal");
 const SOFT_OUTFITS = OUTFITS.filter((o) => ["coral", "mustard", "sage", "teal"].includes(o.label));
 const CHILD_OUTFITS = OUTFITS.filter((o) => ["teal", "mustard", "forest", "coral", "sage"].includes(o.label));
-const DAY_OUTFITS = OUTFITS.filter((o) => o.pattern !== "ankara" && o.label !== "charcoal");
+const DAY_OUTFITS = OUTFITS.filter(
+  (o) => o.pattern !== "ankara" && !["charcoal", "scrub", "khaki", "denim", "apron"].includes(o.label),
+);
+const SCRUB_OUTFITS = OUTFITS.filter((o) => o.label === "scrub");
+const UNIFORM_OUTFITS = OUTFITS.filter((o) => o.label === "khaki");
+const OVERALL_OUTFITS = OUTFITS.filter((o) => o.label === "denim");
+const APRON_OUTFITS = OUTFITS.filter((o) => o.label === "apron");
 
-export type WorkKind = "office" | "other";
+export type WorkKind = "office" | "health" | "uniform" | "overalls" | "apron" | "other";
 
-/** Office workers wear suits. Other jobs wear casual or smart everyday clothes. */
+const WORK_WEAR: [WorkKind, RegExp][] = [
+  ["health", /(nurse|midwife|matron|doctor|physician|pharmac|dentist|surgeon|paramedic|therapist|counsellor|caregiver|veterinar|lab technician)/i],
+  ["uniform", /(security|guard|police|patrol|sergeant|soldier|military|driver|pilot|firefighter|messenger|courier)/i],
+  ["overalls", /(mechanic|welder|sanitation|cleaner|laundry|warehouse|loader|labour|laborer|porter|maintenance|tailor|seamstress|print shop|factory|workshop|artisan|carpenter|plumber|electrician|gardener|farmer|worker)/i],
+  ["apron", /(chef|cook|baker|butcher|cafeteria|kitchen|waiter|waitress|barista|restaurant|food vendor|kiosk vendor|water seller|caterer)/i],
+];
+
+/** Job wear: office suits, health scrubs, uniforms, overalls, aprons or casual clothes. */
 export function workKindFor(role?: string | null): WorkKind {
   const text = String(role ?? "");
+  for (const [kind, pattern] of WORK_WEAR) {
+    if (pattern.test(text)) return kind;
+  }
   return /(officer|manager|analyst|banker|consultant|chairman|director|head|human resources|\bhr\b|finance|accountant|compliance|administrator|\badmin\b|lawyer|lecturer|software|developer|engineer|executive|clerk|registrar|secretary|receptionist|supervisor|coordinator|auditor|treasurer)/i.test(text)
     ? "office"
     : "other";
@@ -185,6 +210,13 @@ function outfitTypeFor(group: PortraitAgeGroup, gender: PortraitGender, workKind
   if (group === "toddler") return pick(["onesie", "romper"]);
   if (group === "child") return gender === "female" ? pick(["dress", "pinafore", "tee"]) : pick(["tee", "shirt", "hoodie"]);
   if (group === "adolescent") return gender === "female" ? pick(["tee", "blouse", "dress", "hoodie"]) : pick(["tee", "hoodie", "shirt"]);
+  // The elderly wear native print only, whatever their job.
+  if (group === "elderly") return gender === "female" ? pick(["kaftan", "dress"]) : "kaftan";
+  // Work wear for working adults.
+  if (workKind === "health") return "scrubs";
+  if (workKind === "uniform") return "uniform";
+  if (workKind === "overalls") return "overalls";
+  if (workKind === "apron") return "apron";
   if (group === "young") {
     if (workKind === "office") return "suit";
     return gender === "female" ? pick(["tee", "blouse", "dress", "hoodie"]) : pick(["tee", "hoodie", "shirt"]);
@@ -193,15 +225,18 @@ function outfitTypeFor(group: PortraitAgeGroup, gender: PortraitGender, workKind
     if (workKind === "office") return gender === "female" ? pick(["suit", "blouse", "dress"]) : pick(["suit", "shirt"]);
     return gender === "female" ? pick(["blouse", "dress", "tee"]) : pick(["shirt", "cardigan", "tee"]);
   }
-  // The elderly wear native print only.
-  return gender === "female" ? pick(["kaftan", "dress"]) : "kaftan";
+  return gender === "female" ? pick(["blouse", "dress", "tee"]) : pick(["shirt", "cardigan", "tee"]);
 }
 
 function outfitFor(group: PortraitAgeGroup, workKind: WorkKind, roll: number) {
   if (group === "elderly") return NATIVE_OUTFITS[roll % NATIVE_OUTFITS.length];
-  if (group === "young" && workKind === "office") return SUIT_OUTFITS[roll % SUIT_OUTFITS.length];
   if (group === "toddler") return SOFT_OUTFITS[roll % SOFT_OUTFITS.length];
   if (group === "child") return CHILD_OUTFITS[roll % CHILD_OUTFITS.length];
+  if (workKind === "health") return SCRUB_OUTFITS[roll % SCRUB_OUTFITS.length];
+  if (workKind === "uniform") return UNIFORM_OUTFITS[roll % UNIFORM_OUTFITS.length];
+  if (workKind === "overalls") return OVERALL_OUTFITS[roll % OVERALL_OUTFITS.length];
+  if (workKind === "apron") return APRON_OUTFITS[roll % APRON_OUTFITS.length];
+  if (group === "young" && workKind === "office") return SUIT_OUTFITS[roll % SUIT_OUTFITS.length];
   return DAY_OUTFITS[roll % DAY_OUTFITS.length];
 }
 
@@ -325,6 +360,82 @@ export function traitsFor(
     bg: BACKDROPS[bgRoll],
     bgRoll,
   };
+}
+
+interface SeedLook {
+  skinIndex: number;
+  faceShape: number;
+  colourRoll: number;
+}
+
+/** The traits that come from the same seed rolls as traitsFor. */
+function seedLook(seed: string): SeedLook {
+  const rng = mulberry32(hashText(seed));
+  const rolls = Array.from({ length: 16 }, () => rng());
+  return {
+    skinIndex: Math.floor(rolls[0] * SKINS.length),
+    faceShape: Math.floor(rolls[1] * 4),
+    colourRoll: Math.floor(rolls[15] * HAIR_DARK.length),
+  };
+}
+
+/** The seed saved for an NPC, created on first use. */
+function storedNpcSeed(npcId: string): string | null {
+  const row = db
+    .prepare("SELECT id, name, portrait_seed FROM npcs WHERE id = ?")
+    .get(npcId) as { id: string; name: string; portrait_seed: string | null } | undefined;
+  if (!row) return null;
+  if (row.portrait_seed) return String(row.portrait_seed);
+  const seed = `${hashText(`${row.id}|${row.name}`).toString(36)}${hashText(`portrait-v1|${row.id}`).toString(36)}`;
+  db.prepare("UPDATE npcs SET portrait_seed = ? WHERE id = ? AND portrait_seed IS NULL").run(seed, row.id);
+  return seed;
+}
+
+/** The seed saved for a player character, created on first use. */
+function storedPlayerSeed(playerId: string): string | null {
+  const row = db
+    .prepare("SELECT id, first_name, surname, portrait_seed FROM characters WHERE player_id = ?")
+    .get(playerId) as { id: string; first_name: string; surname: string; portrait_seed: string | null } | undefined;
+  if (!row) return null;
+  if (row.portrait_seed) return String(row.portrait_seed);
+  const seed = `${hashText(`${row.id}|${row.first_name} ${row.surname}`).toString(36)}${hashText(`portrait-player-v1|${row.id}`).toString(36)}`;
+  db.prepare("UPDATE characters SET portrait_seed = ? WHERE id = ? AND portrait_seed IS NULL").run(seed, row.id);
+  return seed;
+}
+
+/**
+ * Pick a portrait seed for a newborn child. The child takes the average skin
+ * tone of the parents, plus one parent's face shape and hair colour family.
+ * Returns null when neither parent is known.
+ */
+export function inheritedChildSeed(
+  npcIds: (string | null | undefined)[],
+  playerId: string | null | undefined,
+  salt: string,
+): string | null {
+  const parents: SeedLook[] = [];
+  for (const npcId of npcIds) {
+    if (!npcId) continue;
+    const seed = storedNpcSeed(npcId);
+    if (seed) parents.push(seedLook(seed));
+  }
+  if (playerId) {
+    const seed = storedPlayerSeed(playerId);
+    if (seed) parents.push(seedLook(seed));
+  }
+  if (parents.length === 0) return null;
+  const skin = Math.round(parents.reduce((sum, p) => sum + p.skinIndex, 0) / parents.length);
+  const face = parents[hashText(`${salt}:face`) % parents.length].faceShape;
+  const colour = parents[hashText(`${salt}:hair`) % parents.length].colourRoll;
+  let fallback: string | null = null;
+  for (let i = 0; i < 4000; i++) {
+    const seed = `${salt}|child|${i}`;
+    const look = seedLook(seed);
+    if (look.skinIndex !== skin || look.faceShape !== face) continue;
+    if (look.colourRoll === colour) return seed;
+    if (!fallback) fallback = seed;
+  }
+  return fallback;
 }
 
 const SKIN_BY_TONE: Record<string, number> = { deep: 0, dark: 1, brown: 2, tan: 3, light: 4, fair: 5 };
@@ -816,6 +927,38 @@ function garmentDetails(t: PortraitTraits, g: Geo): string {
     return `<path d="M ${f(cx - neckHalf - 12)} ${f(sy + 4)} L ${f(cx - 4)} ${f(sy + 34)} L ${f(cx)} ${f(sy + 20)} L ${f(cx - 12)} ${f(sy + 4)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M ${f(cx + neckHalf + 12)} ${f(sy + 4)} L ${f(cx + 4)} ${f(sy + 34)} L ${f(cx)} ${f(sy + 20)} L ${f(cx + 12)} ${f(sy + 4)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.6" stroke-linejoin="round"/>
       <path d="M ${f(cx)} ${f(sy + 18)} L ${f(cx - 5)} ${f(sy + 25)} L ${f(cx)} ${f(sy + 50)} L ${f(cx + 5)} ${f(sy + 25)} Z" fill="${t.outfit.pattern === "plain" ? "#7a2e40" : acc}" stroke="${dark}" stroke-width="1.6" stroke-linejoin="round"/>${seam(-1)}${seam(1)}`;
+  }
+  if (type === "scrubs") {
+    // Health staff: a V-neck scrub top with contrast piping and a chest pocket.
+    return `<path d="M ${f(cx - neckHalf - 6)} ${f(sy + 3)} L ${f(cx)} ${f(sy + 24)} L ${f(cx + neckHalf + 6)} ${f(sy + 3)}" fill="none" stroke="${acc}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M ${f(cx - neckHalf - 6)} ${f(sy + 3)} L ${f(cx)} ${f(sy + 24)} L ${f(cx + neckHalf + 6)} ${f(sy + 3)}" fill="none" stroke="${dark}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M ${f(cx + s * 0.34)} ${f(sy + 14)} L ${f(cx + s * 0.64)} ${f(sy + 14)} L ${f(cx + s * 0.64)} ${f(sy + 28)} L ${f(cx + s * 0.34)} ${f(sy + 28)} Z" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round" opacity="0.75"/>
+      <path d="M ${f(cx)} ${f(sy + 26)} L ${f(cx)} ${f(sy + 62)}" stroke="${col}" stroke-width="1.4" opacity="0.5"/>`;
+  }
+  if (type === "uniform") {
+    // Service uniform: shirt collar, shoulder tabs and a badge.
+    return `${scoop}<path d="M ${f(cx - neckHalf - 9)} ${f(sy + 3)} L ${f(cx - 5)} ${f(sy + 19)} L ${f(cx - 1)} ${f(sy + 9)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M ${f(cx + neckHalf + 9)} ${f(sy + 3)} L ${f(cx + 5)} ${f(sy + 19)} L ${f(cx + 1)} ${f(sy + 9)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.7" stroke-linejoin="round"/>
+      <path d="M ${f(cx)} ${f(sy + 12)} L ${f(cx)} ${f(sy + 56)}" stroke="${col}" stroke-width="1.6" opacity="0.7"/>${buttons}
+      <path d="M ${f(cx - s * 0.88)} ${f(sy + 15)} L ${f(cx - s * 0.52)} ${f(sy + 9)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/>
+      <path d="M ${f(cx + s * 0.88)} ${f(sy + 15)} L ${f(cx + s * 0.52)} ${f(sy + 9)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="${f(cx - s * 0.42)}" cy="${f(sy + 36)}" r="4.4" fill="${acc}" stroke="${dark}" stroke-width="1.2"/>
+      <path d="M ${f(cx - s * 0.42)} ${f(sy + 33)} l 0 5 M ${f(cx - s * 0.42 - 2)} ${f(sy + 36)} l 4 0" stroke="${dark}" stroke-width="1.1"/>`;
+  }
+  if (type === "overalls") {
+    // Trade overalls: shoulder straps, a bib and a pocket.
+    return `${scoop}<path d="M ${f(cx - neckHalf - 9)} ${f(sy + 4)} L ${f(cx - 14)} ${f(sy + 28)} M ${f(cx + neckHalf + 9)} ${f(sy + 4)} L ${f(cx + 14)} ${f(sy + 28)}" stroke="${acc}" stroke-width="5" stroke-linecap="round"/>
+      <path d="M ${f(cx - 17)} ${f(sy + 26)} L ${f(cx + 17)} ${f(sy + 26)} L ${f(cx + 20)} ${f(sy + 62)} L ${f(cx - 20)} ${f(sy + 62)} Z" fill="${col}" fill-opacity="0.55" stroke="${dark}" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M ${f(cx - 9)} ${f(sy + 38)} L ${f(cx + 9)} ${f(sy + 38)} L ${f(cx + 9)} ${f(sy + 52)} L ${f(cx - 9)} ${f(sy + 52)} Z" fill="none" stroke="${acc}" stroke-width="1.5" opacity="0.8"/>
+      <circle cx="${f(cx - 15)}" cy="${f(sy + 28)}" r="2.5" fill="${acc}" stroke="${dark}" stroke-width="1"/>
+      <circle cx="${f(cx + 15)}" cy="${f(sy + 28)}" r="2.5" fill="${acc}" stroke="${dark}" stroke-width="1"/>
+      ${seam(-1)}${seam(1)}`;
+  }
+  if (type === "apron") {
+    // Kitchen and shop apron: neck loop and a pale bib.
+    return `<path d="M ${f(cx - neckHalf - 8)} ${f(sy + 6)} Q ${f(cx)} ${f(sy + 22)} ${f(cx + neckHalf + 8)} ${f(sy + 6)}" fill="none" stroke="${col}" stroke-width="4.6" stroke-linecap="round"/>
+      <path d="M ${f(cx - 22)} ${f(sy + 24)} L ${f(cx + 22)} ${f(sy + 24)} L ${f(cx + 28)} ${f(sy + 70)} L ${f(cx - 28)} ${f(sy + 70)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.8" stroke-linejoin="round"/>
+      <path d="M ${f(cx - 10)} ${f(sy + 38)} L ${f(cx + 10)} ${f(sy + 38)}" stroke="${col}" stroke-width="1.6" opacity="0.6" stroke-linecap="round"/>`;
   }
   if (type === "tee") {
     return `${scoop}<path d="M ${f(cx - 12)} ${f(sy + 30)} l 8 0 l 0 7 l -8 0 Z M ${f(cx + 4)} ${f(sy + 30)} l 8 0 l 0 7 l -8 0 Z" fill="${acc}" opacity="0.85"/>${seam(-1)}${seam(1)}`;

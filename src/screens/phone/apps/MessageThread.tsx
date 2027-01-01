@@ -167,6 +167,13 @@ export function MessageThread() {
           <button type="button" className="btn btn-sm btn-ghost" disabled={busy !== null} onClick={() => void clearChat()}>
             Clear chat
           </button>
+          <a
+            className="btn btn-sm btn-ghost"
+            href={`/api/portrait/${encodeURIComponent(rel.npc_id)}.svg`}
+            download={`${rel.name}-portrait.svg`.replace(/\s+/g, "-")}
+          >
+            Save portrait
+          </a>
         </div>
       ) : null}
       <ThreadArchive

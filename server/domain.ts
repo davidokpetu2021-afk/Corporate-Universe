@@ -3161,6 +3161,42 @@ run(`UPDATE relationships SET stage = CASE
   ELSE 'stranger'
 END WHERE stage IS NULL OR stage = 'stranger'`);
 
+const LOOK_FACES = ["Round", "Angular", "Soft", "Long"];
+const LOOK_HAIR = ["Short", "Fade", "Braids", "Locs", "Bald"];
+const LOOK_SKIN = ["deep", "dark", "brown", "tan", "light", "fair"];
+const LOOK_ATTIRE = ["Business formal", "Smart casual", "Corporate minimal", "Creative"];
+
+/** Change the player's saved look in Profile. Stats and name stay the same. */
+export function updateCharacterLook(
+  playerId: string,
+  input: { face?: unknown; skinTone?: unknown; hair?: unknown; attire?: unknown; gender?: unknown },
+) {
+  const character = one("SELECT gender FROM characters WHERE player_id = ?", playerId);
+  if (!character) throw new GameError("No character found.", 404);
+  const pick = (value: unknown, list: string[], label: string) => {
+    const match = list.find((item) => item.toLowerCase() === String(value ?? "").trim().toLowerCase());
+    if (!match) throw new GameError(`Choose a valid ${label}.`);
+    return match;
+  };
+  const face = pick(input.face, LOOK_FACES, "face");
+  const hair = pick(input.hair, LOOK_HAIR, "hair style");
+  const skinTone = pick(input.skinTone, LOOK_SKIN, "skin tone");
+  const attire = pick(input.attire, LOOK_ATTIRE, "clothing style");
+  const gender = input.gender === undefined
+    ? String(character.gender ?? "male")
+    : pick(input.gender, ["male", "female"], "gender");
+  run(
+    "UPDATE characters SET face = ?, skin_tone = ?, hair = ?, attire = ?, gender = ?, portrait_version = COALESCE(portrait_version, 1) + 1 WHERE player_id = ?",
+    face,
+    hair,
+    skinTone,
+    attire,
+    gender,
+    playerId,
+  );
+  return { message: "Your appearance is updated." };
+}
+
 export interface CharacterInput {
   playerName: string;
   password: string;

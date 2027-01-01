@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useGame, useGameState } from "../state/GameContext";
-import { BackLink, Banner, Card, Collapse, Meter, PageHead } from "../components/Bits";
+import { Avatar, BackLink, Banner, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import { WorkTasks } from "../components/Work";
 import { clock, isWeekend, naira, shortDate } from "../lib/format";
 import { hoursText, isOpenNow } from "../lib/hours";
@@ -442,6 +442,7 @@ export default function LocationScreen() {
                   disabled={locked || asleep}
                   onClick={() => navigate(`/people/talk/${p.npc_id}`)}
                 >
+                  <Avatar name={p.name} npcId={p.npc_id} />
                   <div className="grow col">
                     <span style={{ fontWeight: 600, fontSize: 13.5 }}>
                       {p.name}
@@ -466,6 +467,7 @@ export default function LocationScreen() {
             ) : null}
             {crowd.map((c) => (
               <div key={c.id} className="list-item">
+                <Avatar name={c.name} size="sm" />
                 <div className="grow col">
                   <span style={{ fontWeight: 600, fontSize: 13.5 }}>{c.name}</span>
                   <span className="small muted">

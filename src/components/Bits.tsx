@@ -131,12 +131,15 @@ export function Avatar({
   playerId,
   portraitSrc,
   size = "",
+  version,
 }: {
   name: string;
   npcId?: string;
   playerId?: string;
   portraitSrc?: string;
   size?: "" | "sm" | "lg";
+  /** Bump to bypass the browser cache after a look change. */
+  version?: string | number | null;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const initials = name
@@ -145,13 +148,16 @@ export function Avatar({
     .slice(0, 2)
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("");
-  const src = portraitSrc
+  const baseSrc = portraitSrc
     ? portraitSrc
     : npcId
       ? `/api/portrait/${encodeURIComponent(npcId)}.svg`
       : playerId
         ? `/api/portrait/player/${encodeURIComponent(playerId)}.svg`
         : null;
+  const src = baseSrc && version !== undefined && version !== null && version !== ""
+    ? `${baseSrc}${baseSrc.includes("?") ? "&" : "?"}v=${encodeURIComponent(String(version))}`
+    : baseSrc;
   const showImage = Boolean(src) && failedSrc !== src;
   return (
     <div className={`avatar ${size}`}>

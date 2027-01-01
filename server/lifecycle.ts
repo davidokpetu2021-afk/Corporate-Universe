@@ -12,6 +12,7 @@ import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { SCHOOLS } from "./world.ts";
 import { genderForNpc, genderForNpcName } from "./npcGender.ts";
+import { inheritedChildSeed } from "./portraits.ts";
 
 type Row = Record<string, unknown>;
 
@@ -821,6 +822,9 @@ function birthChild(motherId: string, fatherId: string | null, householdId: stri
     motherId,
     fatherId,
   );
+  // The baby takes looks from the mother and father.
+  const lookSeed = inheritedChildSeed([motherId, fatherId], null, id);
+  if (lookSeed) run("UPDATE npcs SET portrait_seed = ? WHERE id = ?", lookSeed, id);
   recordLife(motherId, "life.birth", `Gave birth to ${first} ${surname}.`, now);
   if (fatherId) recordLife(fatherId, "life.birth", `Became a parent to ${first} ${surname}.`, now);
   recordLife(id, "life.born", `Born to ${mother.name}${father ? ` and ${father.name}` : ""}.`, bornAt);

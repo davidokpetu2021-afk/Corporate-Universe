@@ -186,6 +186,8 @@ export const api = {
     request<{ spending: MonthlySpending[] }>(`/api/spending?key=${encodeURIComponent(getPlayerKey())}`),
   createCharacter: (input: Record<string, unknown>) =>
     request<GameState>("/api/character", { playerKey: getPlayerKey(), ...input }),
+  updateLook: (input: { face: string; skinTone: string; hair: string; attire: string; gender: string }) =>
+    request<{ message: string; state: GameState }>("/api/character/look", { playerKey: getPlayerKey(), ...input }),
   advanceTime: (days: number) => request<{ state: GameState }>("/api/time", { playerKey: getPlayerKey(), days }),
   visit: (locationId: string) =>
     request<{ summary: string; state: GameState }>("/api/visit", { playerKey: getPlayerKey(), locationId }),

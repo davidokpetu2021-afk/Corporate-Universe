@@ -23,6 +23,7 @@ interface GameContextValue {
   clearError: () => void;
   refresh: () => Promise<void>;
   createCharacter: (input: Record<string, unknown>) => Promise<void>;
+  updateLook: (input: { face: string; skinTone: string; hair: string; attire: string; gender: string }) => Promise<string | null>;
   advanceTime: (days: number) => Promise<void>;
   visit: (locationId: string) => Promise<string | null>;
   waitUntil: (target: "opening" | "evening") => Promise<string | null>;
@@ -268,6 +269,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return next;
       }),
     [wrap],
+  );
+
+  const updateLook = useCallback(
+    (input: { face: string; skinTone: string; hair: string; attire: string; gender: string }) =>
+      act("look", () => api.updateLook(input)),
+    [],
   );
 
   const waitUntil = useCallback(async (target: "opening" | "evening") => {
@@ -1318,6 +1325,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       clearError: () => setError(null),
       refresh,
       createCharacter,
+      updateLook,
       advanceTime,
       visit,
       waitUntil,
@@ -1418,6 +1426,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
       offline,
       refresh,
       createCharacter,
+      updateLook,
       advanceTime,
       visit,
       waitUntil,
