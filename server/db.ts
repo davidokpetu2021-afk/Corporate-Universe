@@ -513,6 +513,10 @@ ensureColumn("characters", "hydration", "INTEGER NOT NULL DEFAULT 100");
 // The portrait seed keeps each NPC's illustrated face stable.
 ensureColumn("npcs", "portrait_seed", "TEXT");
 ensureColumn("npcs", "portrait_version", "INTEGER NOT NULL DEFAULT 1");
+// The player character has a portrait too. The look comes from the picks.
+ensureColumn("characters", "portrait_seed", "TEXT");
+ensureColumn("characters", "portrait_version", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("characters", "gender", "TEXT");
 ensureColumn("npcs", "birth_date", "TEXT");
 ensureColumn("npcs", "gender", "TEXT");
 ensureColumn("npcs", "life_stage", "TEXT NOT NULL DEFAULT 'adult'");

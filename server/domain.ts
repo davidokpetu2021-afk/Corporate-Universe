@@ -3142,6 +3142,7 @@ export interface CharacterInput {
   skinTone: string;
   hair: string;
   attire: string;
+  gender?: string;
   background: string;
   personality: string;
   path: string;
@@ -3231,9 +3232,9 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     nowIso(),
   );
   run(
-    `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire,
+    `INSERT INTO characters (id, player_id, first_name, surname, preferred_name, age, background, personality, start_path, face, skin_tone, hair, attire, gender,
       intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, home_neighbourhood, xp, birth_year)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ogene-villa', 'new-market-gardens', 0, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ogene-villa', 'new-market-gardens', 0, ?)`,
     characterId,
     playerId,
     firstName,
@@ -3247,6 +3248,7 @@ export function createCharacter(playerKey: string, input: CharacterInput) {
     input.skinTone,
     input.hair,
     input.attire,
+    input.gender === "female" ? "female" : input.gender === "male" ? "male" : null,
     attributes.intelligence,
     attributes.communication,
     attributes.leadership,

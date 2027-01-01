@@ -97,7 +97,7 @@ import {
 } from "./admin.ts";
 import { deletePlayerByKey, loginPlayer, rotatePlayerKey, setPlayerPassword } from "./account.ts";
 import { finalCareChoice } from "./family.ts";
-import { portraitForNpc } from "./portraits.ts";
+import { portraitForNpc, portraitForPlayer, portraitPreview } from "./portraits.ts";
 import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, closureTalk, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
@@ -1028,6 +1028,41 @@ app.post("/api/notifications/read", (req, res) => {
   const player = requirePlayer(req.body?.playerKey);
   markNotificationsRead(player.id as string, { id: req.body?.id, app: req.body?.app });
   res.json({ state: getState(player.id as string) });
+});
+
+// Preview of the player avatar while the creation picks are still unsaved.
+app.get("/api/portrait-preview", (req, res) => {
+  const q = (key: string) => (typeof req.query[key] === "string" ? String(req.query[key]) : "");
+  const result = portraitPreview({
+    name: q("name"),
+    age: Number(q("age")) || 25,
+    gender: q("gender"),
+    face: q("face"),
+    skinTone: q("skinTone"),
+    hair: q("hair"),
+    attire: q("attire"),
+  });
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.send(result.svg);
+});
+
+// The player's own portrait. Built from the picks saved at character creation.
+app.get("/api/portrait/player/:id", (req, res) => {
+  const id = String(req.params.id ?? "").replace(/\.svg$/i, "");
+  const result = id ? portraitForPlayer(id) : null;
+  if (!result) {
+    res.status(404).json({ error: "Portrait not found." });
+    return;
+  }
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+  res.setHeader("ETag", result.etag);
+  if (req.headers["if-none-match"] === result.etag) {
+    res.status(304).end();
+    return;
+  }
+  res.send(result.svg);
 });
 
 // Deterministic illustrated NPC portraits. Cached in memory and by the browser.

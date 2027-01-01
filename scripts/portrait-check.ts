@@ -13,8 +13,11 @@ const { db } = await import("../server/db.ts");
 const {
   ageGroupFor,
   traitsFor,
+  playerTraitsFor,
   renderPortrait,
   portraitForNpc,
+  portraitForPlayer,
+  portraitPreview,
   portraitGeometryFor,
 } = await import("../server/portraits.ts");
 
@@ -158,6 +161,59 @@ try {
   const baby = portraitForNpc("npc-baby");
   assert.match(baby!.svg, /data-age-group="toddler"/, "newborn NPC gets a toddler portrait");
   assert.equal(portraitForNpc("npc-does-not-exist"), null, "unknown NPC has no portrait");
+
+  // 9. Player avatar follows the features picked at character creation.
+  db.prepare(
+    "INSERT INTO players (id, player_key, display_name, created_at) VALUES ('player-p1', 'player-key-p1-1234', 'P1', '2026-01-01T00:00:00.000Z')",
+  ).run();
+  db.prepare(
+    `INSERT INTO saves (id, player_id, world_id, now, day, objective, settings, save_version)
+     VALUES ('save-p1', 'player-p1', 'world-1', '2026-01-05T08:00:00.000Z', 1, 'Grow.', '{}', 1)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO characters (id, player_id, first_name, surname, age, background, personality, start_path, face, skin_tone, hair, attire, gender,
+       intelligence, communication, leadership, negotiation, creativity, networking, discipline, professionalism, location_id, xp, birth_year)
+     VALUES ('char-p1', 'player-p1', 'Tunde', 'Bello', 29, 'bg', 'pers', 'path', 'Angular', 'light', 'Fade', 'Creative', 'male',
+       10, 10, 10, 10, 10, 10, 10, 10, 'ogene-villa', 0, 1997)`,
+  ).run();
+  const look = { face: "Angular", skinTone: "light", hair: "Fade", attire: "Creative", gender: "male", name: "Tunde Bello", age: 29, seed: "look-seed", id: "char-p1" };
+  const lookTraits = playerTraitsFor(look);
+  assert.equal(lookTraits.skinIndex, 4, "skin tone pick sets the skin palette");
+  assert.equal(lookTraits.faceShape, 1, "face preset sets the face shape");
+  assert.equal(lookTraits.hairStyle, "fade", "hair pick sets the hairstyle");
+  assert.equal(lookTraits.outfitType, "kaftan", "attire pick sets the clothing");
+  assert.equal(lookTraits.outfit.label, "ochre", "attire pick sets the outfit colours");
+  assert.equal(lookTraits.headwear, "none", "player avatar has no random headwear");
+  assert.equal(lookTraits.facialHair, "none", "player avatar has no random facial hair");
+
+  const playerFirst = portraitForPlayer("player-p1");
+  assert.ok(playerFirst, "portrait exists for a stored player");
+  assert.match(playerFirst!.svg, /data-gender="male"/);
+  assert.match(playerFirst!.svg, /data-age-group="young"/);
+  const playerSeed = db.prepare("SELECT portrait_seed FROM characters WHERE id = 'char-p1'").get() as { portrait_seed: string };
+  assert.ok(playerSeed.portrait_seed && playerSeed.portrait_seed.length > 4, "player portrait seed is stored once");
+  assert.equal(portraitForPlayer("player-p1")!.svg, playerFirst!.svg, "same player gets the same portrait on every call");
+  db.prepare("UPDATE characters SET surname = 'Bello-Ojo' WHERE id = 'char-p1'").run();
+  assert.equal(portraitForPlayer("player-p1")!.svg, playerFirst!.svg, "editing the name field does not change the player portrait");
+  db.prepare("UPDATE characters SET hair = 'Braids' WHERE id = 'char-p1'").run();
+  const playerNewHair = portraitForPlayer("player-p1")!;
+  assert.notEqual(playerNewHair.svg, playerFirst!.svg, "changing a picked feature updates the player portrait");
+  assert.equal(
+    (db.prepare("SELECT portrait_seed FROM characters WHERE id = 'char-p1'").get() as { portrait_seed: string }).portrait_seed,
+    playerSeed.portrait_seed,
+    "changing a pick keeps the stored portrait seed",
+  );
+  db.prepare("UPDATE characters SET hair = 'Fade', birth_year = 1955 WHERE id = 'char-p1'").run();
+  const playerOld = portraitForPlayer("player-p1")!;
+  assert.match(playerOld.svg, /data-age-group="elderly"/, "player ages into the elderly group");
+  assert.match(playerOld.svg, /data-gender="male"/, "player ageing keeps gender");
+  assert.equal(portraitForPlayer("player-does-not-exist"), null, "unknown player has no portrait");
+
+  // Preview follows the unsaved picks and changes when a pick changes.
+  const previewA = portraitPreview({ name: "New Player", age: 27, gender: "female", face: "Soft", skinTone: "deep", hair: "Braids", attire: "Business formal" });
+  const previewB = portraitPreview({ name: "New Player", age: 27, gender: "female", face: "Long", skinTone: "fair", hair: "Locs", attire: "Smart casual" });
+  assert.match(previewA.svg, /data-gender="female"/);
+  assert.notEqual(previewA.svg, previewB.svg, "preview changes when the creation picks change");
 
   console.log("Portrait checks passed.");
 } finally {

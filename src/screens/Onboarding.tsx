@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 import { useGame } from "../state/GameContext";
-import { Banner, Collapse } from "../components/Bits";
+import { Avatar, Banner, Collapse } from "../components/Bits";
 import type { AttributeKey } from "../types";
 import { ATTRIBUTES } from "../types";
 
 const FACES = ["Round", "Angular", "Soft", "Long"];
+const GENDERS = [
+  { id: "male", label: "Male" },
+  { id: "female", label: "Female" },
+];
 const SKIN_TONES = [
   { id: "deep", label: "Deep", swatch: "#4a2c1c" },
   { id: "dark", label: "Dark", swatch: "#6b3f24" },
@@ -26,6 +30,7 @@ export default function Onboarding() {
   const [firstName, setFirstName] = useState("");
   const [surname, setSurname] = useState("");
   const [age, setAge] = useState(27);
+  const [gender, setGender] = useState("male");
   const [face, setFace] = useState(FACES[0]);
   const [skinTone, setSkinTone] = useState(SKIN_TONES[2].id);
   const [hair, setHair] = useState(HAIR[0]);
@@ -113,6 +118,16 @@ export default function Onboarding() {
     "",
   ][step];
 
+  const previewPortrait = `/api/portrait-preview?${new URLSearchParams({
+    name: `${firstName} ${surname}`.trim() || "New Player",
+    age: String(age),
+    gender,
+    face,
+    skinTone,
+    hair,
+    attire,
+  }).toString()}`;
+
   const focusName = (id: string) => {
     window.setTimeout(() => document.getElementById(id)?.focus(), 0);
   };
@@ -135,6 +150,7 @@ export default function Onboarding() {
       firstName: firstName.trim(),
       surname: surname.trim(),
       age,
+      gender,
       face,
       skinTone,
       hair,
@@ -358,6 +374,16 @@ export default function Onboarding() {
             <span className="small muted">Tap the track or use − and +. Range {21}–{60}.</span>
           </div>
           <div className="field">
+            <span className="field-label">Gender</span>
+            <div className="chip-row">
+              {GENDERS.map((g) => (
+                <button key={g.id} className={`chip ${gender === g.id ? "selected" : ""}`} onClick={() => setGender(g.id)}>
+                  {g.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="field">
             <span className="field-label">Face preset</span>
             <div className="chip-row">
               {FACES.map((f) => (
@@ -512,7 +538,7 @@ export default function Onboarding() {
         <div className="col" style={{ gap: 12 }}>
           <div className="card">
             <div className="row">
-              <div className="avatar lg">{`${firstName[0] ?? ""}${surname[0] ?? ""}`.toUpperCase()}</div>
+              <Avatar name={`${firstName} ${surname}`} portraitSrc={previewPortrait} size="lg" />
               <div className="col">
                 <span style={{ fontWeight: 700, fontSize: 17 }}>
                   {firstName} {surname}

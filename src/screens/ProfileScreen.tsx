@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { useGame, useGameState } from "../state/GameContext";
-import { Card, Collapse, Meter, PageHead } from "../components/Bits";
+import { Avatar, Card, Collapse, Meter, PageHead } from "../components/Bits";
 import LekotaBriefing from "../components/LekotaBriefing";
 import { fullDate } from "../lib/format";
 import { getPlayerKey } from "../lib/api";
@@ -127,7 +127,7 @@ export default function ProfileScreen() {
 
       <Card>
         <div className="row" style={{ gap: 12 }}>
-          <div className="avatar lg">{`${c.first_name[0]}${c.surname[0]}`.toUpperCase()}</div>
+          <Avatar name={`${c.first_name} ${c.surname}`} playerId={c.player_id} size="lg" />
           <div className="col">
             <span style={{ fontWeight: 700, fontSize: 17 }}>
               {c.first_name} {c.surname}

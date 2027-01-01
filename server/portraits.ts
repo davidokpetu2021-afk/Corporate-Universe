@@ -291,6 +291,60 @@ export function traitsFor(
   };
 }
 
+const SKIN_BY_TONE: Record<string, number> = { deep: 0, dark: 1, brown: 2, tan: 3, light: 4, fair: 5 };
+const FACE_BY_PRESET: Record<string, number> = { round: 2, angular: 1, soft: 3, long: 0 };
+const ATTIRE_LOOK: Record<string, { outfit: string; male: string; female: string }> = {
+  "business formal": { outfit: "navy", male: "suit", female: "suit" },
+  "smart casual": { outfit: "teal", male: "shirt", female: "blouse" },
+  "corporate minimal": { outfit: "sky", male: "shirt", female: "blouse" },
+  creative: { outfit: "ochre", male: "kaftan", female: "kaftan" },
+};
+
+export interface PlayerLook {
+  id: string;
+  seed: string;
+  name: string;
+  age: number;
+  gender: PortraitGender;
+  face: string;
+  skinTone: string;
+  hair: string;
+  attire: string;
+}
+
+/** Build player traits from the features picked at character creation. */
+export function playerTraitsFor(look: PlayerLook): PortraitTraits {
+  const t: PortraitTraits = { ...traitsFor(look.seed, look.id, look.name, look.age, look.gender) };
+  const female = t.gender === "female";
+  const tone = SKIN_BY_TONE[String(look.skinTone ?? "").trim().toLowerCase()];
+  if (tone !== undefined) {
+    t.skinIndex = tone;
+    t.skin = SKINS[tone];
+  }
+  const face = FACE_BY_PRESET[String(look.face ?? "").trim().toLowerCase()];
+  if (face !== undefined) t.faceShape = face;
+  const hairPick = String(look.hair ?? "").trim().toLowerCase();
+  const style =
+    hairPick === "short" ? (female ? "shortCurls" : "lowCut")
+      : hairPick === "fade" ? "fade"
+        : hairPick === "braids" ? "braids"
+          : hairPick === "locs" ? "dreads"
+            : hairPick === "bald" ? "bald"
+              : null;
+  if (style) t.hairStyle = style;
+  const attire = ATTIRE_LOOK[String(look.attire ?? "").trim().toLowerCase()] ?? ATTIRE_LOOK["smart casual"];
+  t.outfit = OUTFITS.find((o) => o.label === attire.outfit) ?? t.outfit;
+  t.outfitType = female ? attire.female : attire.male;
+  // The player avatar shows only the chosen look. No random extras.
+  t.headwear = "none";
+  t.facialHair = "none";
+  t.glasses = "none";
+  t.earrings = false;
+  t.necklace = false;
+  t.mark = "none";
+  return t;
+}
+
 interface Geo {
   cx: number;
   cy: number;
@@ -909,6 +963,116 @@ interface PortraitResult {
 
 const CACHE_LIMIT = 700;
 const cache = new Map<string, PortraitResult>();
+
+/** Get or build the cached portrait for one player character. The seed is saved once. */
+export function portraitForPlayer(playerId: string): PortraitResult | null {
+  const id = String(playerId ?? "").trim();
+  if (!id) return null;
+  const row = db
+    .prepare(
+      `SELECT c.id AS character_id, c.first_name, c.surname, c.age, c.birth_year, c.gender, c.face, c.skin_tone, c.hair, c.attire,
+              c.portrait_seed, c.portrait_version, s.now AS save_now
+       FROM characters c JOIN players p ON p.id = c.player_id
+       LEFT JOIN saves s ON s.player_id = p.id
+       WHERE p.id = ?`,
+    )
+    .get(id) as
+    | {
+        character_id: string;
+        first_name: string;
+        surname: string;
+        age: number | null;
+        birth_year: number | null;
+        gender: string | null;
+        face: string | null;
+        skin_tone: string | null;
+        hair: string | null;
+        attire: string | null;
+        portrait_seed: string | null;
+        portrait_version: number | null;
+        save_now: string | null;
+      }
+    | undefined;
+  if (!row) return null;
+  const name = `${row.first_name ?? ""} ${row.surname ?? ""}`.trim();
+  let seed = row.portrait_seed ? String(row.portrait_seed) : "";
+  if (!seed) {
+    const a = hashText(`${row.character_id}|${name}`).toString(36);
+    const b = hashText(`portrait-player-v1|${row.character_id}`).toString(36);
+    seed = `${a}${b}`;
+    db.prepare("UPDATE characters SET portrait_seed = ? WHERE id = ? AND portrait_seed IS NULL").run(seed, row.character_id);
+  }
+  // The character ages with the game year, using the same rule as the state.
+  const storedAge = Number(row.age);
+  let age = Number.isFinite(storedAge) && storedAge >= 0 ? storedAge : 25;
+  const birth = Number(row.birth_year);
+  if (Number.isFinite(birth) && row.save_now) {
+    const year = new Date(String(row.save_now)).getUTCFullYear();
+    if (Number.isFinite(year)) age = Math.max(0, year - birth);
+  }
+  const gender = inferGender(String(row.first_name ?? ""), row.gender);
+  const version = Number(row.portrait_version ?? 1);
+  const face = String(row.face ?? "");
+  const skinTone = String(row.skin_tone ?? "");
+  const hair = String(row.hair ?? "");
+  const attire = String(row.attire ?? "");
+  const group = ageGroupFor(age);
+  const key = `${row.character_id}|${seed}|${version}|${group}|${gender}|${face}|${skinTone}|${hair}|${attire}`;
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
+  const traits = playerTraitsFor({
+    id: String(row.character_id),
+    seed,
+    name,
+    age,
+    gender,
+    face,
+    skinTone,
+    hair,
+    attire,
+  });
+  const svg = renderPortrait(traits);
+  const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}"` };
+  cache.set(key, result);
+  if (cache.size > CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  return result;
+}
+
+/** Render a portrait from unsaved character-creation picks. Not stored or cached. */
+export function portraitPreview(input: {
+  name: string;
+  age: number;
+  gender: string;
+  face: string;
+  skinTone: string;
+  hair: string;
+  attire: string;
+}): PortraitResult {
+  const name = String(input.name ?? "New Player").slice(0, 60) || "New Player";
+  const gender: PortraitGender = input.gender === "female" ? "female" : "male";
+  const seed = `${hashText(`player-preview|${name}|${input.face}|${input.skinTone}|${input.hair}|${input.attire}`).toString(36)}`;
+  const traits = playerTraitsFor({
+    id: "player-preview",
+    seed,
+    name,
+    age: Number(input.age) || 25,
+    gender,
+    face: input.face,
+    skinTone: input.skinTone,
+    hair: input.hair,
+    attire: input.attire,
+  });
+  const svg = renderPortrait(traits);
+  const key = JSON.stringify([name, traits.ageGroup, gender, input.face, input.skinTone, input.hair, input.attire]);
+  return { svg, etag: `"${hashText(key).toString(36)}-preview"` };
+}
 
 /** Get or build the cached portrait for one NPC. The seed is saved once. */
 export function portraitForNpc(npcId: string): PortraitResult | null {

@@ -330,6 +330,8 @@ export interface Character {
   skin_tone: string;
   hair: string;
   attire: string;
+  gender?: string | null;
+  portrait_seed?: string | null;
   intelligence: number;
   communication: number;
   leadership: number;
