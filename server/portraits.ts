@@ -6,7 +6,7 @@ import { db } from "./db.ts";
 import { genderForNpcName } from "./npcGender.ts";
 
 /** Bump when the illustration style or crop changes so cache tags refresh. */
-const PORTRAIT_STYLE = 3;
+const PORTRAIT_STYLE = 4;
 
 export type PortraitAgeGroup = "toddler" | "child" | "adolescent" | "young" | "middle" | "elderly";
 export type PortraitGender = "male" | "female";
@@ -197,12 +197,12 @@ const MALE_HAIR: Record<PortraitAgeGroup, string[]> = {
 };
 
 const FEMALE_HAIR: Record<PortraitAgeGroup, string[]> = {
-  toddler: ["puffs", "pigtails", "curls", "tufts"],
-  child: ["puffs", "braids", "bob", "curls", "afro", "pigtails"],
-  adolescent: ["afro", "braids", "bun", "puffs", "longCurls", "bob", "twists"],
-  young: ["afro", "braids", "bun", "bob", "longCurls", "twists", "gele"],
-  middle: ["afro", "braids", "bun", "bob", "twists", "gele"],
-  elderly: ["bun", "afro", "shortCurls", "gele"],
+  toddler: ["puffs", "braids"],
+  child: ["puffs", "braids", "dreads"],
+  adolescent: ["braids", "dreads", "puffs"],
+  young: ["braids", "dreads", "puffs"],
+  middle: ["braids", "dreads", "puffs"],
+  elderly: ["braids", "dreads", "puffs"],
 };
 
 function outfitTypeFor(group: PortraitAgeGroup, gender: PortraitGender, workKind: WorkKind, roll: number): string {
@@ -292,7 +292,22 @@ export function traitsFor(
   }
 
   const styles = gender === "female" ? FEMALE_HAIR[ageGroup] : MALE_HAIR[ageGroup];
-  const hairStyle = styles[styleRoll % styles.length];
+  let hairStyle = styles[styleRoll % styles.length];
+
+  // Named close friends: gorgeous and mostly light skinned, each a different tone.
+  const lowerName = String(name ?? "").toLowerCase();
+  const lowerId = String(id ?? "").toLowerCase();
+  let skinIndexFinal = skinIndex;
+  if (lowerId === "npc-kemi" || lowerName.includes("kemi")) {
+    skinIndexFinal = 5;
+    hairStyle = "braids";
+  } else if (lowerId === "npc-bisi" || lowerName.includes("bisi")) {
+    skinIndexFinal = 4;
+    hairStyle = "dreads";
+  } else if (lowerId.includes("yetunde") || lowerName.includes("yetunde")) {
+    skinIndexFinal = 3;
+    hairStyle = "puffs";
+  }
 
   const outfit = outfitFor(ageGroup, workKind, outfitRoll);
   const outfitType = outfitTypeFor(ageGroup, gender, workKind, outfitRoll);
@@ -309,6 +324,15 @@ export function traitsFor(
         facialHair = order[Math.floor((beardRoll / p) * order.length) % order.length];
       }
     }
+  }
+
+  // Male NPCs who wear braids, locs or puffs always show facial hair when of age.
+  if (
+    gender === "male" &&
+    ["braids", "dreads", "puffs"].includes(hairStyle) &&
+    (ageGroup === "young" || ageGroup === "middle" || ageGroup === "elderly" || (ageGroup === "adolescent" && age >= 16))
+  ) {
+    if (facialHair === "none") facialHair = ageGroup === "adolescent" ? "moustache" : "full";
   }
 
   let glasses: PortraitTraits["glasses"] = "none";
@@ -336,8 +360,8 @@ export function traitsFor(
     age,
     ageGroup,
     gender,
-    skin: SKINS[skinIndex],
-    skinIndex,
+    skin: SKINS[skinIndexFinal],
+    skinIndex: skinIndexFinal,
     hair: { ...hair, grey },
     hairStyle,
     headwrapColor: wrapColour,

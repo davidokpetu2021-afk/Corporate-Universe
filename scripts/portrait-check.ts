@@ -90,7 +90,7 @@ try {
     assert.equal(toddler.ageGroup, "toddler");
     assert.ok(["onesie", "romper"].includes(toddler.outfitType), "toddler wears toddler clothing");
     assert.equal(toddler.facialHair, "none", "toddler has no facial hair");
-    assert.ok(["tufts", "curls", "afro", "puffs", "pigtails"].includes(toddler.hairStyle), "toddler hairstyle is a child style");
+    assert.ok(["tufts", "curls", "afro", "puffs", "pigtails", "braids", "dreads"].includes(toddler.hairStyle), "toddler hairstyle is a child style");
   }
   const gToddler = portraitGeometryFor(maleToddler);
   const gAdult = portraitGeometryFor(maleAdult);

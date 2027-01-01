@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useGameState } from "../state/GameContext";
 
@@ -10,6 +10,7 @@ export interface PortraitSubject {
   src: string;
   role?: string;
   age?: number | string | null;
+  relation?: string;
 }
 
 let current: PortraitSubject | null = null;
@@ -76,6 +77,100 @@ export function PortraitViewerHost() {
     return () => document.removeEventListener("keydown", onKey);
   }, [subject]);
 
+  // Build the list of people we can move between with the viewer arrows.
+  const subjects = useMemo<PortraitSubject[]>(() => {
+    const list: PortraitSubject[] = [];
+    const seen = new Set<string>();
+    const add = (s: PortraitSubject, key: string) => {
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(s);
+    };
+    if (state.character?.player_id) {
+      add(
+        {
+          name: `${state.character.first_name} ${state.character.surname}`.trim(),
+          playerId: state.character.player_id,
+          src: `/api/portrait/player/${encodeURIComponent(state.character.player_id)}`,
+          role: state.employment?.role ?? "Job seeker",
+          age: state.character.age,
+          relation: "You",
+        },
+        `p:${state.character.player_id}`,
+      );
+    }
+    for (const r of state.relationships ?? []) {
+      if (!r?.npc_id) continue;
+      add(
+        {
+          name: r.name,
+          npcId: r.npc_id,
+          src: `/api/portrait/${encodeURIComponent(r.npc_id)}.svg`,
+          role: r.role,
+          age: r.age,
+          relation: r.kind,
+        },
+        `n:${r.npc_id}`,
+      );
+    }
+    for (const p of state.locationPeople ?? []) {
+      if (!p?.npc_id) continue;
+      add(
+        {
+          name: p.name,
+          npcId: p.npc_id,
+          src: `/api/portrait/${encodeURIComponent(p.npc_id)}.svg`,
+          role: p.role,
+          age: p.age,
+          relation: p.kind ?? "Nearby",
+        },
+        `n:${p.npc_id}`,
+      );
+    }
+    const spouse = state.family?.spouse;
+    if (spouse?.id) {
+      add(
+        {
+          name: spouse.name,
+          npcId: spouse.id,
+          src: `/api/portrait/${encodeURIComponent(spouse.id)}.svg`,
+          role: spouse.role,
+          relation: "Spouse",
+        },
+        `n:${spouse.id}`,
+      );
+    }
+    for (const child of state.family?.children ?? []) {
+      if (!child?.id) continue;
+      add(
+        {
+          name: child.name,
+          npcId: child.id,
+          src: `/api/portrait/${encodeURIComponent(child.id)}.svg`,
+          role: "Child",
+          relation: "Child",
+        },
+        `n:${child.id}`,
+      );
+    }
+    return list;
+  }, [state]);
+
+  const currentIndex = useMemo(() => {
+    if (!subject) return -1;
+    return subjects.findIndex((s) => {
+      if (subject.playerId && s.playerId === subject.playerId) return true;
+      if (subject.npcId && s.npcId === subject.npcId) return true;
+      return s.src === subject.src && s.name === subject.name;
+    });
+  }, [subject, subjects]);
+
+  const go = (delta: number) => {
+    if (subjects.length < 2 || currentIndex < 0) return;
+    const next = (currentIndex + delta + subjects.length) % subjects.length;
+    openPortrait(subjects[next]);
+  };
+
   if (!subject) return null;
 
   let role = subject.role;
@@ -85,13 +180,29 @@ export function PortraitViewerHost() {
     if (!role) role = state.employment?.role ?? "Job seeker";
   } else if (subject.npcId) {
     const known =
-      state.relationships.find((r) => r.npc_id === subject.npcId) ??
-      state.locationPeople?.find((r) => r.npc_id === subject.npcId);
+      (state.relationships ?? []).find((r) => r.npc_id === subject.npcId) ??
+      (state.locationPeople ?? []).find((r) => r.npc_id === subject.npcId);
     if (known) {
       if (!role) role = known.role;
       if (age === undefined || age === null || age === "") age = known.age;
     }
     if (!role && state.family?.spouse?.id === subject.npcId) role = state.family.spouse.role;
+  }
+
+  // Relation text shown in the viewer.
+  let relation = subject.relation;
+  if (!relation) {
+    if (subject.playerId && subject.playerId === state.character.player_id) {
+      relation = "You";
+    } else if (subject.npcId) {
+      const known =
+        (state.relationships ?? []).find((r) => r.npc_id === subject.npcId) ??
+        (state.locationPeople ?? []).find((r) => r.npc_id === subject.npcId);
+      if (known?.kind) relation = known.kind;
+      else if (state.family?.spouse?.id === subject.npcId) relation = "Spouse";
+      else if ((state.family?.children ?? []).some((c) => c.id === subject.npcId)) relation = "Child";
+      else relation = "Resident";
+    }
   }
 
   const hasAge = age !== undefined && age !== null && age !== "";
@@ -134,9 +245,21 @@ export function PortraitViewerHost() {
       <div className="sheet portrait-viewer">
         <div className="sheet-head">
           <span className="card-title">Portrait</span>
-          <button type="button" className="btn btn-sm btn-ghost" autoFocus onClick={closePortrait}>
-            Close
-          </button>
+          <div className="row" style={{ gap: 6 }}>
+            {subjects.length > 1 ? (
+              <>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => go(-1)} aria-label="Previous portrait">
+                  ‹
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => go(1)} aria-label="Next portrait">
+                  ›
+                </button>
+              </>
+            ) : null}
+            <button type="button" className="btn btn-sm btn-ghost" autoFocus onClick={closePortrait}>
+              Close
+            </button>
+          </div>
         </div>
         <div className="portrait-viewer-frame">
           {failed ? (
@@ -156,6 +279,7 @@ export function PortraitViewerHost() {
             {role ?? "Resident"}
             {hasAge ? ` · Age ${age}` : ""}
           </span>
+          {relation ? <span className="small muted">Relation: {relation}</span> : null}
         </div>
         <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
           <a className="btn btn-sm btn-accent" href={subject.src} download={fileName}>
@@ -171,3 +295,4 @@ export function PortraitViewerHost() {
     document.body,
   );
 }
+
