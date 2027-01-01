@@ -196,6 +196,8 @@ const MALE_HAIR: Record<PortraitAgeGroup, string[]> = {
   elderly: ["bald", "lowCut", "afro", "sidePart", "shortCurls"],
 };
 
+const BRAID_LIKE_HAIR = new Set(["braids", "dreads", "puffs"]);
+
 const FEMALE_HAIR: Record<PortraitAgeGroup, string[]> = {
   toddler: ["puffs", "braids"],
   child: ["puffs", "braids", "dreads"],
@@ -254,7 +256,7 @@ export function traitsFor(
   const workKind = workKindFor(role);
   const rng = mulberry32(hashText(seed || id || name));
   const rolls = Array.from({ length: 20 }, () => rng());
-  const skinIndex = Math.floor(rolls[0] * SKINS.length);
+  let skinIndex = Math.floor(rolls[0] * SKINS.length);
   const faceShape = Math.floor(rolls[1] * 4);
   const eyeShape = Math.floor(rolls[2] * 3);
   const browShape = Math.floor(rolls[3] * 3);
@@ -297,15 +299,14 @@ export function traitsFor(
   // Named close friends: gorgeous and mostly light skinned, each a different tone.
   const lowerName = String(name ?? "").toLowerCase();
   const lowerId = String(id ?? "").toLowerCase();
-  let skinIndexFinal = skinIndex;
-  if (lowerId === "npc-kemi" || lowerName.includes("kemi")) {
-    skinIndexFinal = 5;
+  if (lowerId.includes("kemi") || lowerName.includes("kemi")) {
+    skinIndex = 5;
     hairStyle = "braids";
-  } else if (lowerId === "npc-bisi" || lowerName.includes("bisi")) {
-    skinIndexFinal = 4;
+  } else if (lowerId.includes("bisi") || lowerName.includes("bisi")) {
+    skinIndex = 4;
     hairStyle = "dreads";
   } else if (lowerId.includes("yetunde") || lowerName.includes("yetunde")) {
-    skinIndexFinal = 3;
+    skinIndex = 3;
     hairStyle = "puffs";
   }
 
@@ -327,11 +328,8 @@ export function traitsFor(
   }
 
   // Male NPCs who wear braids, locs or puffs always show facial hair when of age.
-  if (
-    gender === "male" &&
-    ["braids", "dreads", "puffs"].includes(hairStyle) &&
-    (ageGroup === "young" || ageGroup === "middle" || ageGroup === "elderly" || (ageGroup === "adolescent" && age >= 16))
-  ) {
+  const ofAge = ageGroup === "young" || ageGroup === "middle" || ageGroup === "elderly" || (ageGroup === "adolescent" && age >= 16);
+  if (gender === "male" && BRAID_LIKE_HAIR.has(hairStyle) && ofAge) {
     if (facialHair === "none") facialHair = ageGroup === "adolescent" ? "moustache" : "full";
   }
 
@@ -360,8 +358,8 @@ export function traitsFor(
     age,
     ageGroup,
     gender,
-    skin: SKINS[skinIndexFinal],
-    skinIndex: skinIndexFinal,
+    skin: SKINS[skinIndex],
+    skinIndex,
     hair: { ...hair, grey },
     hairStyle,
     headwrapColor: wrapColour,

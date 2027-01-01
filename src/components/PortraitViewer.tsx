@@ -175,9 +175,11 @@ export function PortraitViewerHost() {
 
   let role = subject.role;
   let age = subject.age;
+  let relation = subject.relation;
   if (subject.playerId && subject.playerId === state.character.player_id) {
     if (age === undefined || age === null || age === "") age = state.character.age;
     if (!role) role = state.employment?.role ?? "Job seeker";
+    if (!relation) relation = "You";
   } else if (subject.npcId) {
     const known =
       (state.relationships ?? []).find((r) => r.npc_id === subject.npcId) ??
@@ -185,21 +187,11 @@ export function PortraitViewerHost() {
     if (known) {
       if (!role) role = known.role;
       if (age === undefined || age === null || age === "") age = known.age;
+      if (!relation && known.kind) relation = known.kind;
     }
     if (!role && state.family?.spouse?.id === subject.npcId) role = state.family.spouse.role;
-  }
-
-  // Relation text shown in the viewer.
-  let relation = subject.relation;
-  if (!relation) {
-    if (subject.playerId && subject.playerId === state.character.player_id) {
-      relation = "You";
-    } else if (subject.npcId) {
-      const known =
-        (state.relationships ?? []).find((r) => r.npc_id === subject.npcId) ??
-        (state.locationPeople ?? []).find((r) => r.npc_id === subject.npcId);
-      if (known?.kind) relation = known.kind;
-      else if (state.family?.spouse?.id === subject.npcId) relation = "Spouse";
+    if (!relation) {
+      if (state.family?.spouse?.id === subject.npcId) relation = "Spouse";
       else if ((state.family?.children ?? []).some((c) => c.id === subject.npcId)) relation = "Child";
       else relation = "Resident";
     }
