@@ -16,27 +16,27 @@ function run(sql: string, ...params: unknown[]) {
   return db.prepare(sql).run(...(params as never[]));
 }
 
-const STAFF_NAMES: [string, string][] = [
-  ["Akpan", "Etim"],
-  ["Ngozi", "Uche"],
-  ["Tunde", "Bakare"],
-  ["Efe", "Oghene"],
-  ["Halima", "Musa"],
-  ["Seyi", "Adegoke"],
-  ["Chiamaka", "Eze"],
-  ["Ibrahim", "Sanni"],
-  ["Bola", "Akin"],
-  ["Ruth", "Danjuma"],
-  ["Emeka", "Obi"],
-  ["Fatima", "Yakubu"],
-  ["Kunle", "Adebayo"],
-  ["Precious", "Ikhide"],
-  ["Musa", "Aliyu"],
-  ["Ada", "Nweze"],
-  ["Dapo", "Olurin"],
-  ["Zainab", "Bello"],
-  ["Ola", "Fashola"],
-  ["Grace", "Terna"],
+const STAFF_NAMES: ["male" | "female", string, string][] = [
+  ["male", "Akpan", "Etim"],
+  ["female", "Ngozi", "Uche"],
+  ["male", "Tunde", "Bakare"],
+  ["male", "Edward", "Oghene"],
+  ["female", "Halima", "Musa"],
+  ["male", "Samuel", "Adegoke"],
+  ["female", "Chiamaka", "Eze"],
+  ["male", "Ibrahim", "Sanni"],
+  ["female", "Grace", "Akin"],
+  ["female", "Ruth", "Danjuma"],
+  ["male", "Emeka", "Obi"],
+  ["female", "Fatima", "Yakubu"],
+  ["male", "Kunle", "Adebayo"],
+  ["female", "Precious", "Ikhide"],
+  ["male", "Musa", "Aliyu"],
+  ["female", "Ada", "Nweze"],
+  ["male", "Dapo", "Olurin"],
+  ["female", "Zainab", "Bello"],
+  ["male", "Peter", "Fashola"],
+  ["female", "Grace", "Terna"],
 ];
 
 /** Add one staff member per shop that has no owner. */
@@ -47,7 +47,7 @@ export function ensureShopStaff(): void {
   shops.forEach((shop, index) => {
     const id = `npc-staff-${shop.id.replace(/^biz-/, "")}`;
     if (one("SELECT id FROM npcs WHERE id = ?", id)) return;
-    const [first, last] = STAFF_NAMES[index % STAFF_NAMES.length];
+    const [gender, first, last] = STAFF_NAMES[index % STAFF_NAMES.length];
     const age = 23 + ((index * 7) % 22);
     const birth = new Date(Date.UTC(2026 - age, (index * 3) % 12, 1 + (index % 27))).toISOString();
     run(
@@ -63,7 +63,7 @@ export function ensureShopStaff(): void {
       shop.centreId,
       `${shop.name}, its stock and its customers.`,
       birth,
-      index % 2 === 0 ? "female" : "male",
+      gender,
     );
     run("UPDATE businesses SET owner_npc_id = ?, employee_ids = ? WHERE id = ?", id, JSON.stringify([id]), shop.id);
   });

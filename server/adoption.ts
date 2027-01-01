@@ -92,22 +92,22 @@ export function ageGroupOf(age: number) {
   return AGE_GROUPS.find((g) => age >= g.min && age <= g.max) ?? null;
 }
 
-const ORPHAN_NAMES: [string, string, number][] = [
-  ["Temi", "female", 4],
-  ["Chidi", "male", 6],
-  ["Amara", "female", 2],
-  ["Samuel", "male", 8],
-  ["Blessing", "female", 5],
-  ["Ifeanyi", "male", 3],
-  ["Ada", "female", 1],
-  ["Ngozi", "female", 14],
-  ["Emeka", "male", 15],
+const ORPHAN_NAMES: [string, string, string, number][] = [
+  ["temi", "Mary", "female", 4],
+  ["chidi", "Chidi", "male", 6],
+  ["amara", "Amara", "female", 2],
+  ["samuel", "Samuel", "male", 8],
+  ["blessing", "Blessing", "female", 5],
+  ["ifeanyi", "Ifeanyi", "male", 3],
+  ["ada", "Ada", "female", 1],
+  ["ngozi", "Ngozi", "female", 14],
+  ["emeka", "Emeka", "male", 15],
 ];
 
 /** Put the children in the home. New names are added to older saves too. */
 export function ensureOrphans(): void {
   const used = new Set(many("SELECT name FROM npcs").map((n) => String(n.name)));
-  for (const [first, gender, age] of ORPHAN_NAMES) {
+  for (const [slug, first, gender, age] of ORPHAN_NAMES) {
     const name = `${first} Hope`;
     if (used.has(name)) continue;
     const birth = new Date(Date.now() - age * 365.25 * 86400000).toISOString();
@@ -116,7 +116,7 @@ export function ensureOrphans(): void {
          neighbourhood_id, health_status, extra, birth_date, gender, life_stage, stamina)
        VALUES (?, ?, 'Child at Hope Harbour', NULL, ?, 'Quiet with strangers.', ?, ?,
          'Hope Harbour, its staff and the other children.', 'railway-quarters', 'healthy', 1, ?, ?, ?, 100)`,
-      `npc-orphan-${first.toLowerCase()}`,
+      `npc-orphan-${slug}`,
       name,
       age,
       `${first} lives at Hope Harbour Children's Home. Waiting for a family.`,

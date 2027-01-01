@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { SCHOOLS } from "./world.ts";
+import { genderForNpc, genderForNpcName } from "./npcGender.ts";
 
 type Row = Record<string, unknown>;
 
@@ -162,19 +163,22 @@ export function ensureBisiDistance(): void {
 }
 
 
-/** First names in the seeded cast that belong to women. */
-const FEMALE_FIRST_NAMES = new Set([
-  "adaeze", "zainab", "ifeoma", "ngozi", "bisi", "kemi", "amaka", "tolu", "zara", "bola",
-  "halima", "grace", "amara", "chioma", "funmi", "folake", "chinwe", "rosemary", "aisha",
-  "yewande", "blessing", "fatima", "hauwa", "titilayo", "adanna", "hadiza", "ramatu", "amina",
-  "chiamaka", "patience", "safiya", "lami", "mmena", "tola", "chika", "ebere", "chinasa",
-  "chinelo", "bimpe", "chidera", "tosin", "yetunde",
-]);
-
-/** Gender from the seeded first name. Unknown names default to male. */
+/** Gender from the first name. Known names follow the shared gender table. */
 function genderForName(name: string): "female" | "male" {
-  const first = String(name).trim().split(/\s+/)[0].toLowerCase();
-  return FEMALE_FIRST_NAMES.has(first) ? "female" : "male";
+  return genderForNpc(name);
+}
+
+/** Every NPC must be logged as male or female. Fix old rows and new seeds. */
+export function backfillGenders(): void {
+  const rows = many("SELECT id, name, gender FROM npcs");
+  for (const row of rows) {
+    const known = genderForNpcName(String(row.name));
+    if (known) {
+      if (String(row.gender ?? "") !== known) run("UPDATE npcs SET gender = ? WHERE id = ?", known, row.id);
+    } else if (!row.gender) {
+      run("UPDATE npcs SET gender = ? WHERE id = ?", genderForNpc(String(row.name)), row.id);
+    }
+  }
 }
 
 /** Give every NPC a date of birth that matches their seeded age. */
@@ -728,10 +732,10 @@ export function advanceLifeCycle(now: string): void {
 }
 
 const MIGRANT_NAMES = [
-  ["Ifeanyi", "Okeke"], ["Aisha", "Bello"], ["Olamide", "Ajayi"], ["Chinasa", "Eze"],
-  ["Sani", "Abubakar"], ["Tope", "Adeyemi"], ["Uche", "Nwosu"], ["Fatima", "Sule"],
+  ["Ifeanyi", "Okeke"], ["Aisha", "Bello"], ["Yewande", "Ajayi"], ["Chinasa", "Eze"],
+  ["Sani", "Abubakar"], ["Michael", "Adeyemi"], ["Chidi", "Nwosu"], ["Fatima", "Sule"],
   ["Babatunde", "Ojo"], ["Nneka", "Ilo"], ["Yakubu", "Danjuma"], ["Titilayo", "Bakare"],
-  ["Kelechi", "Umeh"], ["Halima", "Yaro"], ["Seyi", "Afolabi"], ["Ebere", "Onyeka"],
+  ["Daniel", "Umeh"], ["Halima", "Yaro"], ["Richard", "Afolabi"], ["Ebere", "Onyeka"],
 ];
 const MIGRANT_ROLES = [
   "Warehouse loader", "Retail assistant", "Bank teller", "Hotel receptionist", "Teacher",
@@ -751,7 +755,7 @@ function arriveMigrant(now: string): void {
   if (pool.length === 0) return;
   const [first, last] = pool[Math.floor(Math.random() * pool.length)];
   const age = 21 + Math.floor(Math.random() * 18);
-  const gender = ["Aisha", "Chinasa", "Fatima", "Nneka", "Titilayo", "Halima", "Ebere", "Olamide"].includes(first) ? "female" : "male";
+  const gender = genderForNpcName(first) ?? genderForNpc(first);
   const spot = many("SELECT id, capacity, location_id FROM households WHERE kind = 'resident' ORDER BY location_id, id")
     .filter((h) => householdSize(String(h.id)) < Number(h.capacity))
     .sort((a, b) => residentsAt(String(a.location_id)) - residentsAt(String(b.location_id)))[0];
@@ -783,9 +787,9 @@ function arriveMigrant(now: string): void {
 }
 
 const BORN_FIRST_NAMES = [
-  ["Ada", "female"], ["Chika", "female"], ["Tobi", "male"], ["Zara", "female"], ["Emeka", "male"],
-  ["Ngozi", "female"], ["Kunle", "male"], ["Amaka", "female"], ["Bola", "female"], ["Seyi", "male"],
-  ["Halima", "female"], ["Ike", "male"], ["Yemi", "male"], ["Tola", "female"], ["Uche", "male"],
+  ["Ada", "female"], ["Sarah", "female"], ["Thomas", "male"], ["Zara", "female"], ["Emeka", "male"],
+  ["Ngozi", "female"], ["Kunle", "male"], ["Amaka", "female"], ["Beatrice", "female"], ["David", "male"],
+  ["Halima", "female"], ["Ike", "male"], ["Daniel", "male"], ["Grace", "female"], ["Victor", "male"],
 ];
 
 /** A birth creates a real, unique child in the mother's household. */

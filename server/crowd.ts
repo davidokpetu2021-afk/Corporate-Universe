@@ -132,17 +132,16 @@ export function crowdHeadcount(kind: CrowdKind, hour: number, weekend: boolean, 
 }
 
 const FIRST_NAMES = [
-  "Adebayo", "Adaeze", "Adanna", "Aisha", "Akpan", "Amaka", "Amina", "Anita",
-  "Bashir", "Bello", "Blessing", "Bola", "Bukola", "Chiamaka", "Chidi", "Chika",
-  "Chinelo", "Chinedu", "Chioma", "Chisom", "Dapo", "Damilola", "Daniel", "Efe",
-  "Ekene", "Emeka", "Emmanuel", "Esther", "Fatima", "Femi", "Folake", "Funmi",
-  "Grace", "Hadiza", "Halima", "Hauwa", "Henry", "Ibe", "Ibrahim", "Ifeanyi",
-  "Ifeoma", "Ify", "Ikechukwu", "Isah", "Joseph", "Kelechi", "Kemi", "Kunle",
-  "Lami", "Lola", "Mary", "Michael", "Musa", "Ngozi", "Nkechi", "Nnamdi",
-  "Obinna", "Olumide", "Onyeka", "Patience", "Paul", "Precious", "Rachael", "Ramatu",
-  "Ruth", "Safiya", "Samuel", "Segun", "Seyi", "Suleiman", "Taiwo", "Temi",
-  "Titilayo", "Tobi", "Tolu", "Tunde", "Uche", "Victor", "Yemi", "Yetunde",
-  "Yusuf", "Zainab",
+  "Abigail", "Adebayo", "Adaeze", "Adanna", "Aisha", "Akpan", "Amaka", "Amina", "Anita",
+  "Bashir", "Beatrice", "Bello", "Blessing", "Catherine", "Charles", "Chiamaka", "Chidi",
+  "Chinelo", "Chinedu", "Chioma", "Christine", "Daniel", "Dapo", "David", "Doris",
+  "Edward", "Emeka", "Emmanuel", "Eric", "Esther", "Fatima", "Femi", "Folake", "Funmi",
+  "Grace", "Hadiza", "Halima", "Hauwa", "Henry", "Ibe", "Ibrahim", "Ifeanyi", "Ifeoma",
+  "Ify", "Ikechukwu", "Isah", "Joseph", "Kenneth", "Kemi", "Kunle", "Lami", "Lola",
+  "Martha", "Mary", "Michael", "Musa", "Ngozi", "Nkechi", "Nnamdi", "Obinna", "Olumide",
+  "Patience", "Paul", "Precious", "Rachael", "Rachel", "Ramatu", "Ruth", "Safiya", "Samuel",
+  "Segun", "Steven", "Suleiman", "Theresa", "Thomas", "Timothy", "Titilayo", "Tunde",
+  "Victor", "Vincent", "Yetunde", "Yusuf", "Zainab",
 ];
 
 const LAST_NAMES = [

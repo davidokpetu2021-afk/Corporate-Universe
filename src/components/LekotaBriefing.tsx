@@ -177,7 +177,7 @@ export default function LekotaBriefing({ onClose }: { onClose: () => void }) {
                 people and civil servants, and most of them start as strangers.
               </p>
               <p className="small" style={{ margin: 0 }}>
-                <strong>Women you will meet outside the circle.</strong> Tosin Alade, 27, is a hair stylist who
+                <strong>Women you will meet outside the circle.</strong> Joy Alade, 27, is a hair stylist who
                 walks Cedar Green Park after work. She keeps her arrangements to herself and warms up slowly;
                 she will not be rushed by money or a fast line. Ngozi Balogun, 40, places managers across the
                 city from Summit Centre and charges for access; she is in a relationship with Femi Balogun, but

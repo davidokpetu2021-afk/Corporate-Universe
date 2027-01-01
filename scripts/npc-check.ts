@@ -1108,7 +1108,7 @@ async function checkNpc(): Promise<void> {
   db.prepare("UPDATE relationships SET last_npc_message_at = ? WHERE player_id = ?").run("2026-01-13T10:00:00.000Z", playerId);
   state = await getState(playerId);
   const busyRel = state.relationships.find(
-    (r: any) => r.busy && !r.extra && r.online !== false && r.current_location && r.npc_id !== "npc-kemi",
+    (r: any) => r.busy && !r.extra && r.online !== false && r.current_location && r.npc_id !== "npc-kemi" && r.is_contact,
   );
   assert.ok(busyRel, "someone is busy at work on a Tuesday morning");
   nextAi = { dialogue: "Busy now, talk later.", intent: "inform", suggested_action: null };

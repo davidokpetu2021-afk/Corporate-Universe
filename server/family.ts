@@ -990,7 +990,7 @@ export function nameChild(
   let surname = String(rawSurname ?? "").trim() || String(character?.surname ?? "");
   if (delegate) {
     const girls = ["Adaeze", "Chiamaka", "Temilade", "Nneka", "Zainab", "Ifeoma"];
-    const boys = ["Emeka", "Tobi", "Kunle", "Chidi", "Seyi", "Ike"];
+    const boys = ["Emeka", "Thomas", "Kunle", "Chidi", "Daniel", "Ike"];
     const gender = String(one("SELECT gender FROM npcs WHERE id = ?", child.id)?.gender ?? "female");
     const pool = gender === "female" ? girls : boys;
     first = pool[hashText(String(child.id)) % pool.length];

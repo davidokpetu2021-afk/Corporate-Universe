@@ -19,16 +19,34 @@ const {
   portraitForPlayer,
   portraitPreview,
   portraitGeometryFor,
+  workKindFor,
 } = await import("../server/portraits.ts");
+const { NPCS, EXTRA_NPCS } = await import("../server/world.ts");
+const { genderForNpcName, isUnisexName } = await import("../server/npcGender.ts");
 
-function addNpc(id: string, name: string, age: number, gender: string | null) {
+function addNpc(id: string, name: string, age: number, gender: string | null, role = "Resident") {
   db.prepare(
     `INSERT INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, gender, extra)
-     VALUES (?, ?, 'Resident', NULL, ?, 'Calm.', 'Test person.', 'unity-community-park', 'local', ?, 0)`,
-  ).run(id, name, age, gender);
+     VALUES (?, ?, ?, NULL, ?, 'Calm.', 'Test person.', 'unity-community-park', 'local', ?, 0)`,
+  ).run(id, name, role, age, gender);
 }
 
 try {
+  // Every seeded NPC has a clear gender and no first name is shared by both genders.
+  const allSeeds = [...NPCS, ...EXTRA_NPCS];
+  assert.ok(allSeeds.length >= 100, "the city seeds a full cast");
+  const seenFirst = new Set<string>();
+  for (const seed of allSeeds) {
+    const known = genderForNpcName(seed.name);
+    assert.ok(known === "male" || known === "female", `NPC ${seed.id} (${seed.name}) is logged as male or female`);
+    const first = seed.name.trim().split(/\s+/)[0].toLowerCase();
+    assert.equal(isUnisexName(first), false, `NPC ${seed.id} first name is not unisex`);
+    if (known === "female") seenFirst.add(first);
+  }
+  for (const first of seenFirst) {
+    assert.equal(genderForNpcName(first), "female", `female first name ${first} is not also male`);
+  }
+
   // age groups follow the brief
   assert.equal(ageGroupFor(0), "toddler");
   assert.equal(ageGroupFor(3), "toddler");
@@ -91,15 +109,53 @@ try {
   assert.equal(teen.ageGroup, "adolescent");
   assert.equal(teen.facialHair === "full" || teen.facialHair === "goatee", false, "teen has no full beard");
   assert.ok(["tee", "blouse", "dress", "hoodie"].includes(teen.outfitType));
+  assert.notEqual(teen.outfit.pattern, "ankara", "teen does not wear native print");
   const gTeen = portraitGeometryFor(teen);
   assert.ok(gTeen.eyeH / gTeen.rx > gAdult.eyeH / gAdult.rx, "teen eyes are larger than adult eyes");
   assert.ok(gTeen.irisRatio > gAdult.irisRatio, "teen irises are larger than adult irises");
 
-  // 6. Elderly: grey hair and visible age lines
+  // 6. Elderly: grey hair, visible age lines and native print only.
   assert.equal(elder.ageGroup, "elderly");
   assert.equal(elder.hair.grey, true, "elderly hair is grey or white");
+  assert.equal(elder.outfit.pattern, "ankara", "elderly wear native print");
+  assert.equal(elder.outfitType, "kaftan", "elderly man wears native wear");
+  const elderWoman = traitsFor("seed-old-w", "npc-old-w", "Grace Adebayo", 72, "female", "Resident");
+  assert.equal(elderWoman.outfit.pattern, "ankara", "elderly woman wears native print");
+  assert.ok(["kaftan", "dress"].includes(elderWoman.outfitType));
   const elderSvg = renderPortrait(elder);
   assert.match(elderSvg, /data-age-group="elderly"/);
+  assert.match(elderSvg, /data-look="kaftan:ankara:/);
+
+  // 6b. Clothing follows age and work.
+  const youngOfficeMan = traitsFor("seed-office-m", "npc-office-m", "David Bello", 29, "male", "Financial Analyst, Metropolitan Finance House");
+  const youngOfficeWoman = traitsFor("seed-office-w", "npc-office-w", "Rachel Okafor", 29, "female", "HR Officer, Corporate Square");
+  assert.equal(workKindFor("Financial Analyst, Metropolitan Finance House"), "office");
+  assert.equal(workKindFor("Hair stylist"), "other");
+  assert.equal(youngOfficeMan.outfitType, "suit", "young male office worker wears a suit");
+  assert.equal(youngOfficeWoman.outfitType, "suit", "young female office worker wears a suit");
+  assert.notEqual(youngOfficeMan.outfit.pattern, "ankara", "young office worker has no native print");
+  const youngCasualWoman = traitsFor("seed-casual-w", "npc-casual-w", "Joy Alade", 27, "female", "Hair stylist");
+  const youngCasualMan = traitsFor("seed-casual-m", "npc-casual-m", "Emeka Obi", 27, "male", "Barber and lounge regular");
+  for (const casual of [youngCasualWoman, youngCasualMan]) {
+    assert.notEqual(casual.outfitType, "suit", "young non-office worker wears casual clothes");
+    assert.notEqual(casual.outfit.pattern, "ankara", "young casual wear has no native print");
+  }
+  assert.ok(["tee", "blouse", "dress", "hoodie"].includes(youngCasualWoman.outfitType));
+  assert.ok(["tee", "hoodie", "shirt"].includes(youngCasualMan.outfitType));
+  const childWoman = traitsFor("seed-child-w", "npc-child-w", "Ada Bello", 8, "female", "Child");
+  const childMan = traitsFor("seed-child-m", "npc-child-m", "Samuel Bello", 8, "male", "Child");
+  assert.equal(childWoman.outfit.pattern, "plain", "child girl wears plain or pleated clothes");
+  assert.equal(childMan.outfit.pattern, "plain", "child boy wears plain clothes");
+  assert.ok(["dress", "pinafore", "tee"].includes(childWoman.outfitType));
+  assert.ok(["tee", "shirt", "hoodie"].includes(childMan.outfitType));
+  const toddlerDressed = traitsFor("seed-toddler-w", "npc-toddler-w", "Mary Bello", 2, "female", "Child");
+  assert.equal(toddlerDressed.outfit.pattern, "plain", "toddler wears a simple plain outfit");
+  const toddlerSvg = renderPortrait(toddlerDressed);
+  assert.equal(/ankara/.test(toddlerSvg), false, "toddler has no native print");
+  assert.notEqual(middleWomanPattern(), "ankara");
+  function middleWomanPattern() {
+    return traitsFor("seed-mid-w", "npc-mid-w", "Kemi Okonkwo", 45, "female", "Teacher, Unity Community Primary").outfit.pattern;
+  }
   const gElder = portraitGeometryFor(elder);
   assert.ok(gElder.eyeY > 0);
   // Forehead, crow's feet and smile lines add several strokes compared to a young face.
@@ -119,17 +175,19 @@ try {
   // Large sample: 500 portraits are all different.
   const seen = new Set<string>();
   for (let i = 0; i < 500; i++) {
-    const t = traitsFor(`sample-seed-${i}`, `sample-${i}`, `Person ${i}`, 20 + (i % 40), i % 2 ? "female" : "male");
+    const t = traitsFor(`sample-seed-${i}`, `sample-${i}`, `Person ${i}`, 20 + (i % 40), i % 2 ? "female" : "male", i % 3 === 0 ? "Officer" : "Trader");
     const svg = renderPortrait(t);
-    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 240 240"/);
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="35 18 170 170"/);
     assert.match(svg, /<\/svg>$/);
+    if (t.ageGroup !== "elderly") assert.notEqual(t.outfit.pattern, "ankara", "only the elderly wear native print");
+    if (t.ageGroup === "young" && t.workKind === "office") assert.equal(t.outfitType, "suit");
     seen.add(svg);
   }
   assert.equal(seen.size, 500, "500 NPCs produce 500 unique portraits");
 
   // 8. Persistence: seed saved once, stable across calls, updates and age change.
-  addNpc("npc-pa", "Kunlun Adrien", 31, "male");
-  addNpc("npc-pf", "Amara Okafor", 29, "female");
+  addNpc("npc-pa", "Kunlun Adrien", 31, "male", "Head of Human Resources");
+  addNpc("npc-pf", "Amara Okafor", 29, "female", "Teacher");
   addNpc("npc-mt", "Tunde Bello", 2, "male");
   addNpc("npc-ft", "Ada Bello", 1, "female");
   addNpc("npc-teen", "Ngozi Agu", 15, "female");
@@ -139,17 +197,24 @@ try {
   const first = portraitForNpc("npc-pa");
   assert.ok(first, "portrait exists for a stored NPC");
   assert.match(first!.svg, /data-npc="npc-pa"/);
+  assert.match(first!.svg, /data-look="suit:/, "stored office worker wears a suit");
+  assert.match(first!.svg, /data-work="office"/);
   const seedRow = db.prepare("SELECT portrait_seed FROM npcs WHERE id = 'npc-pa'").get() as { portrait_seed: string };
   assert.ok(seedRow.portrait_seed && seedRow.portrait_seed.length > 4, "portrait seed is stored on the NPC row");
   const second = portraitForNpc("npc-pa");
   assert.equal(second!.svg, first!.svg, "same NPC gets the same portrait on every call");
   assert.equal(second!.etag, first!.etag, "same NPC keeps a stable cache tag");
 
-  db.prepare("UPDATE npcs SET name = ?, role = ?, bio = ? WHERE id = 'npc-pa'").run("Kunlun A. Adrien", "Director", "New bio.");
+  db.prepare("UPDATE npcs SET name = ?, role = ?, bio = ? WHERE id = 'npc-pa'").run("Kunlun A. Adrien", "Senior Manager, Platforms", "New bio.");
   const afterEdit = portraitForNpc("npc-pa");
-  assert.equal(afterEdit!.svg, first!.svg, "updating NPC details does not change the portrait");
+  assert.equal(afterEdit!.svg, first!.svg, "updating NPC details inside the same work band does not change the portrait");
   const seedAfterEdit = db.prepare("SELECT portrait_seed FROM npcs WHERE id = 'npc-pa'").get() as { portrait_seed: string };
   assert.equal(seedAfterEdit.portrait_seed, seedRow.portrait_seed, "seed survives NPC updates");
+  db.prepare("UPDATE npcs SET role = 'Hair stylist' WHERE id = 'npc-pa'").run();
+  const afterRole = portraitForNpc("npc-pa");
+  assert.match(afterRole!.svg, /data-work="other"/, "a change to a non-office job changes the work wear");
+  assert.notEqual(afterRole!.svg, first!.svg, "work wear follows the job");
+  db.prepare("UPDATE npcs SET role = 'Head of Human Resources' WHERE id = 'npc-pa'").run();
 
   db.prepare("UPDATE npcs SET age = 70 WHERE id = 'npc-pa'").run();
   const afterAge = portraitForNpc("npc-pa");

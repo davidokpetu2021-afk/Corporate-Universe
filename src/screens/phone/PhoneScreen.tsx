@@ -33,7 +33,7 @@ function LazyApp({ children }: { children: React.ReactNode }) {
 }
 import { clock, isMailNotification, naira, shortDate } from "../../lib/format";
 import { PhoneFrame } from "../../components/PhoneFrame";
-import { Banner } from "../../components/Bits";
+import { Avatar, Banner } from "../../components/Bits";
 import { LineIcon } from "../../components/Icons";
 
 function AppBody({ appId }: { appId: string }) {
@@ -149,7 +149,13 @@ export default function PhoneScreen() {
             <div className="vivo-home">
               <div className="vivo-wallpaper" aria-hidden />
               <div className="vivo-top">
-                <span className="vivo-hi">Hello, {firstName}</span>
+                <div className="vivo-hello">
+                  <Avatar
+                    name={`${state.character.first_name} ${state.character.surname}`}
+                    playerId={state.character.player_id}
+                  />
+                  <span className="vivo-hi">Hello, {firstName}</span>
+                </div>
                 <span className="small muted">{shortDate(state.save.now)}</span>
               </div>
 

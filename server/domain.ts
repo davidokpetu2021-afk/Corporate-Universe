@@ -125,10 +125,12 @@ import {
   tickRomance,
   touchRomance,
 } from "./romance.ts";
+import { genderForNpc } from "./npcGender.ts";
 import {
   advanceLifeCycle,
   assignHouseholds,
   backfillBirthDates,
+  backfillGenders,
   disperseResidents,
   ensureBisiDistance,
   ensureHouseholds,
@@ -2952,8 +2954,8 @@ function seedStaticWorld() {
 
   for (const n of ALL_NPCS) {
     run(
-      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id, extra)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR IGNORE INTO npcs (id, name, role, company_id, age, personality, bio, location_id, knowledge_scope, neighbourhood_id, school_id, education_level, health_facility_id, health_status, religion, religious_institution_id, sport_facility_id, sport_interest, civic_institution_id, corporate_location_id, extra, gender)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       n.id,
       n.name,
       n.role,
@@ -2975,6 +2977,7 @@ function seedStaticWorld() {
       n.civicInstitutionId,
       n.corporateLocationId,
       n.extra ? 1 : 0,
+      genderForNpc(n.name),
     );
     run(`UPDATE npcs SET neighbourhood_id = ?, school_id = ?, education_level = ?, health_facility_id = ?, health_status = ?, religion = ?, religious_institution_id = ?, sport_facility_id = ?, sport_interest = ?, civic_institution_id = ?, corporate_location_id = ?, extra = ? WHERE id = ?`, n.neighbourhoodId, n.schoolId, n.educationLevel, n.healthFacilityId, n.healthStatus ?? "healthy", n.religion, n.religiousInstitutionId, n.sportFacilityId, n.sportInterest, n.civicInstitutionId, n.corporateLocationId, n.extra ? 1 : 0, n.id);
     const existing = one("SELECT id FROM employments WHERE person_id = ?", n.id);
@@ -3009,10 +3012,37 @@ function seedStaticWorld() {
     );
   }
 }
+// Rename NPCs that had a unisex first name. IDs stay stable for old saves.
+const RENAMED_NPCS: [string, string][] = [
+  ["Tolu Adebayo", "Sarah Adebayo"],
+  ["Bola Fashola", "Catherine Fashola"],
+  ["Taiwo Adebayo", "Stephen Adebayo"],
+  ["Chika Okafor", "Rachel Okafor"],
+  ["Yemi Bello", "David Bello"],
+  ["Tola Adebayo", "Helen Adebayo"],
+  ["Chidera Nwosu", "Evelyn Nwosu"],
+  ["Tosin Alade", "Joy Alade"],
+  ["Bola Ogunleye", "Rebecca Ogunleye"],
+  ["Ekene Obi", "Eric Obi"],
+  ["Kelechi Ndukwe", "Kenneth Ndukwe"],
+  ["Onyeka Umeh", "Charles Umeh"],
+  ["Kehinde Balogun", "Matthew Balogun"],
+  ["Bukola Ajayi", "Abigail Ajayi"],
+  ["Temi Hope", "Mary Hope"],
+  ["Efe Oghene", "Edward Oghene"],
+  ["Seyi Adegoke", "Samuel Adegoke"],
+  ["Bola Akin", "Grace Akin"],
+  ["Ola Fashola", "Peter Fashola"],
+];
+for (const [oldName, newName] of RENAMED_NPCS) {
+  run("UPDATE npcs SET name = ? WHERE name = ?", newName, oldName);
+}
+run("UPDATE npcs SET name = 'Patrick Ndukwe' WHERE id = 'npc-venue-arcade-manager' AND name = 'Kelechi Ndukwe'");
 seedStaticWorld();
 // Homes, dates of birth and family links for every resident.
 ensureHouseholds();
 backfillBirthDates();
+backfillGenders();
 // Kemi starts as a 24-year-old. Repair older saves that seeded her at 29.
 run(
   "UPDATE npcs SET age = 24, birth_date = ? WHERE id = 'npc-kemi' AND (age = 29 OR birth_date IS NULL)",

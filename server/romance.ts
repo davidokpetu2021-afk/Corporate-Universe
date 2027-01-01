@@ -386,7 +386,7 @@ export function availabilityFor(playerId: string, npcId: string): AvailabilityIn
   };
 }
 
-const RIVAL_NAMES = ["Tobi Adeyemi", "Chuka Nwosu", "Ibrahim Salami", "Segun Ojo"];
+const RIVAL_NAMES = ["Thomas Adeyemi", "Chuka Nwosu", "Ibrahim Salami", "Segun Ojo"];
 function rivalNameFor(playerId: string): string {
   let hash = 0;
   for (const ch of playerId) hash = (hash * 31 + ch.charCodeAt(0)) % 1000003;

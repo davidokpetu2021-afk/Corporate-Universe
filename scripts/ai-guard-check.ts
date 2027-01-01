@@ -115,11 +115,11 @@ const rivalRomance = romancePrompt({
     proposedByHer: false,
     missedDays: 0,
     tangoBlocked: null,
-    rivalName: "Tobi Adeyemi",
+    rivalName: "Thomas Adeyemi",
     rivalDaysLeft: 12,
   },
 } as never);
-assert.match(rivalRomance, /Tobi Adeyemi has been asking you out/, "the rival suitor reaches Kemi's prompt");
+assert.match(rivalRomance, /Thomas Adeyemi has been asking you out/, "the rival suitor reaches Kemi's prompt");
 
 // Bars must control complaints. Full bars forbid exhaustion talk; low bars report it.
 const fullBars = vitalsPrompt({

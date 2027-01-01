@@ -3,6 +3,10 @@
 // saved identity seed plus their current age and gender. The same NPC always
 // gets the same face, hair and clothing. No external image service is called.
 import { db } from "./db.ts";
+import { genderForNpcName } from "./npcGender.ts";
+
+/** Bump when the illustration style or crop changes so cache tags refresh. */
+const PORTRAIT_STYLE = 2;
 
 export type PortraitAgeGroup = "toddler" | "child" | "adolescent" | "young" | "middle" | "elderly";
 export type PortraitGender = "male" | "female";
@@ -38,21 +42,13 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const FEMALE_FIRST_NAMES = new Set([
-  "adaeze", "zainab", "ifeoma", "ngozi", "bisi", "kemi", "amaka", "tolu", "zara", "bola",
-  "halima", "grace", "amara", "chioma", "funmi", "folake", "chinwe", "rosemary", "aisha",
-  "yewande", "blessing", "fatima", "hauwa", "titilayo", "adanna", "hadiza", "ramatu", "amina",
-  "chiamaka", "patience", "safiya", "lami", "mmena", "tola", "chika", "ebere", "chinasa",
-  "chinelo", "bimpe", "chidera", "tosin", "yetunde", "ada", "chinaza", "olamide", "nneka",
-  "esther", "mary", "juliet", "joy", "ruth", "doris", "cynthia", "gloria", "uche", "ify",
-]);
-
 export function inferGender(name: string, stored?: string | null): PortraitGender {
   const s = String(stored ?? "").trim().toLowerCase();
   if (s === "female" || s === "f") return "female";
   if (s === "male" || s === "m") return "male";
+  const known = genderForNpcName(name);
+  if (known) return known;
   const first = String(name ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
-  if (FEMALE_FIRST_NAMES.has(first)) return "female";
   if (first.endsWith("a") && first.length > 3) return "female";
   return "male";
 }
@@ -96,7 +92,28 @@ const OUTFITS = [
   { label: "cream", primary: "#e6d9c0", secondary: "#c7b592", accent: "#5b4632", pattern: "ankara" },
   { label: "sky", primary: "#4f83a8", secondary: "#376484", accent: "#eef3f5", pattern: "stripes" },
   { label: "rust", primary: "#9c4d2b", secondary: "#74371d", accent: "#f0d2a8", pattern: "dots" },
+  // Native print for the elderly only.
+  { label: "indigo", primary: "#3b3f8f", secondary: "#282c68", accent: "#e8c170", pattern: "ankara" },
+  { label: "emerald", primary: "#1f6f4a", secondary: "#145036", accent: "#f0c9a4", pattern: "ankara" },
+  // Office suits for young office workers.
+  { label: "charcoal", primary: "#3a3d45", secondary: "#26282e", accent: "#d9c08c", pattern: "plain" },
 ];
+
+const NATIVE_OUTFITS = OUTFITS.filter((o) => o.pattern === "ankara");
+const SUIT_OUTFITS = OUTFITS.filter((o) => o.label === "navy" || o.label === "charcoal");
+const SOFT_OUTFITS = OUTFITS.filter((o) => ["coral", "mustard", "sage", "teal"].includes(o.label));
+const CHILD_OUTFITS = OUTFITS.filter((o) => ["teal", "mustard", "forest", "coral", "sage"].includes(o.label));
+const DAY_OUTFITS = OUTFITS.filter((o) => o.pattern !== "ankara" && o.label !== "charcoal");
+
+export type WorkKind = "office" | "other";
+
+/** Office workers wear suits. Other jobs wear casual or smart everyday clothes. */
+export function workKindFor(role?: string | null): WorkKind {
+  const text = String(role ?? "");
+  return /(officer|manager|analyst|banker|consultant|chairman|director|head|human resources|\bhr\b|finance|accountant|compliance|administrator|\badmin\b|lawyer|lecturer|software|developer|engineer|executive|clerk|registrar|secretary|receptionist|supervisor|coordinator|auditor|treasurer)/i.test(text)
+    ? "office"
+    : "other";
+}
 
 const BACKDROPS = [
   ["#e8ddcc", "#c9bba4"],
@@ -134,6 +151,7 @@ export interface PortraitTraits {
   gaze: number;
   outfit: (typeof OUTFITS)[number];
   outfitType: string;
+  workKind: WorkKind;
   glasses: "none" | "round" | "rect";
   facialHair: "none" | "moustache" | "goatee" | "full";
   headwear: "none" | "cap" | "gele";
@@ -162,14 +180,29 @@ const FEMALE_HAIR: Record<PortraitAgeGroup, string[]> = {
   elderly: ["bun", "afro", "shortCurls", "gele"],
 };
 
-function outfitTypeFor(group: PortraitAgeGroup, gender: PortraitGender, roll: number): string {
+function outfitTypeFor(group: PortraitAgeGroup, gender: PortraitGender, workKind: WorkKind, roll: number): string {
   const pick = (list: string[]) => list[roll % list.length];
   if (group === "toddler") return pick(["onesie", "romper"]);
-  if (group === "child") return gender === "female" ? pick(["tee", "dress", "pinafore"]) : pick(["tee", "hoodie", "shirt"]);
+  if (group === "child") return gender === "female" ? pick(["dress", "pinafore", "tee"]) : pick(["tee", "shirt", "hoodie"]);
   if (group === "adolescent") return gender === "female" ? pick(["tee", "blouse", "dress", "hoodie"]) : pick(["tee", "hoodie", "shirt"]);
-  if (group === "young") return gender === "female" ? pick(["blouse", "dress", "kaftan", "tee"]) : pick(["shirt", "tee", "kaftan", "hoodie"]);
-  if (group === "middle") return gender === "female" ? pick(["blouse", "dress", "kaftan"]) : pick(["shirt", "kaftan", "suit", "cardigan"]);
-  return gender === "female" ? pick(["kaftan", "blouse", "dress"]) : pick(["kaftan", "cardigan", "shirt"]);
+  if (group === "young") {
+    if (workKind === "office") return "suit";
+    return gender === "female" ? pick(["tee", "blouse", "dress", "hoodie"]) : pick(["tee", "hoodie", "shirt"]);
+  }
+  if (group === "middle") {
+    if (workKind === "office") return gender === "female" ? pick(["suit", "blouse", "dress"]) : pick(["suit", "shirt"]);
+    return gender === "female" ? pick(["blouse", "dress", "tee"]) : pick(["shirt", "cardigan", "tee"]);
+  }
+  // The elderly wear native print only.
+  return gender === "female" ? pick(["kaftan", "dress"]) : "kaftan";
+}
+
+function outfitFor(group: PortraitAgeGroup, workKind: WorkKind, roll: number) {
+  if (group === "elderly") return NATIVE_OUTFITS[roll % NATIVE_OUTFITS.length];
+  if (group === "young" && workKind === "office") return SUIT_OUTFITS[roll % SUIT_OUTFITS.length];
+  if (group === "toddler") return SOFT_OUTFITS[roll % SOFT_OUTFITS.length];
+  if (group === "child") return CHILD_OUTFITS[roll % CHILD_OUTFITS.length];
+  return DAY_OUTFITS[roll % DAY_OUTFITS.length];
 }
 
 export function traitsFor(
@@ -178,10 +211,12 @@ export function traitsFor(
   name: string,
   rawAge: number,
   rawGender?: string | null,
+  role?: string | null,
 ): PortraitTraits {
   const age = Math.max(0, Math.min(110, Number.isFinite(rawAge) && rawAge >= 0 ? Math.round(rawAge) : 25));
   const ageGroup = ageGroupFor(age);
   const gender = inferGender(name, rawGender);
+  const workKind = workKindFor(role);
   const rng = mulberry32(hashText(seed || id || name));
   const rolls = Array.from({ length: 20 }, () => rng());
   const skinIndex = Math.floor(rolls[0] * SKINS.length);
@@ -224,8 +259,8 @@ export function traitsFor(
   const styles = gender === "female" ? FEMALE_HAIR[ageGroup] : MALE_HAIR[ageGroup];
   const hairStyle = styles[styleRoll % styles.length];
 
-  const outfit = OUTFITS[(outfitRoll + (ageGroup === "toddler" ? 3 : ageGroup === "child" ? 6 : 0)) % OUTFITS.length];
-  const outfitType = outfitTypeFor(ageGroup, gender, outfitRoll);
+  const outfit = outfitFor(ageGroup, workKind, outfitRoll);
+  const outfitType = outfitTypeFor(ageGroup, gender, workKind, outfitRoll);
 
   // Facial hair is an adult trait. Adolescents may have a light moustache.
   let facialHair: PortraitTraits["facialHair"] = "none";
@@ -280,6 +315,7 @@ export function traitsFor(
     gaze,
     outfit,
     outfitType,
+    workKind,
     glasses,
     facialHair,
     headwear,
@@ -744,10 +780,8 @@ function garmentDetails(t: PortraitTraits, g: Geo): string {
   const buttons = [0, 1, 2].map((i) => `<circle cx="${f(cx)}" cy="${f(sy + 24 + i * 13)}" r="1.9" fill="${acc}" stroke="${dark}" stroke-width="1"/>`).join("");
 
   if (type === "onesie" || type === "romper") {
-    return `${scoop}<path d="M ${f(cx - 11)} ${f(sy + 18)} Q ${f(cx)} ${f(sy + 34)} ${f(cx + 11)} ${f(sy + 18)} Q ${f(cx)} ${f(sy + 24)} ${f(cx - 11)} ${f(sy + 18)} Z" fill="${acc}" stroke="${dark}" stroke-width="1.6" opacity="0.9"/>
-      <circle cx="${f(cx - 7)}" cy="${f(sy + 44)}" r="2" fill="${acc}" stroke="${dark}" stroke-width="1"/>
-      <circle cx="${f(cx + 7)}" cy="${f(sy + 44)}" r="2" fill="${acc}" stroke="${dark}" stroke-width="1"/>
-      ${seam(-1)}${seam(1)}`;
+    // Toddler clothing is simple: a plain neckline and one small snap.
+    return `${scoop}<circle cx="${f(cx)}" cy="${f(sy + 16)}" r="2" fill="${acc}" stroke="${dark}" stroke-width="1"/>`;
   }
   if (type === "hoodie") {
     return `<path d="M ${f(cx - neckHalf - 18)} ${f(sy + 16)} Q ${f(cx - neckHalf - 12)} ${f(sy - 2)} ${f(cx - neckHalf - 2)} ${f(sy + 6)} M ${f(cx + neckHalf + 18)} ${f(sy + 16)} Q ${f(cx + neckHalf + 12)} ${f(sy - 2)} ${f(cx + neckHalf + 2)} ${f(sy + 6)}" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round"/>
@@ -764,8 +798,10 @@ function garmentDetails(t: PortraitTraits, g: Geo): string {
     return `${scoop}<path d="M ${f(cx - 12)} ${f(sy + 10)} Q ${f(cx)} ${f(sy + 25)} ${f(cx + 12)} ${f(sy + 10)}" fill="none" stroke="${acc}" stroke-width="2.2" stroke-linecap="round" opacity="0.9"/>${buttons}${seam(-1)}${seam(1)}`;
   }
   if (type === "dress" || type === "pinafore") {
-    return `${scoop}<path d="M ${f(cx - neckHalf - 10)} ${f(sy + 8)} Q ${f(cx)} ${f(sy + 30)} ${f(cx + neckHalf + 10)} ${f(sy + 8)}" fill="none" stroke="${acc}" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
-      <path d="M ${f(cx - s * 0.5)} ${f(sy + 58)} Q ${f(cx)} ${f(sy + 66)} ${f(cx + s * 0.5)} ${f(sy + 58)}" fill="none" stroke="${col}" stroke-width="1.8" stroke-linecap="round" opacity="0.6" stroke-dasharray="4 4"/>${seam(-1)}${seam(1)}`;
+    const pleats = t.ageGroup === "child"
+      ? [-0.34, -0.17, 0, 0.17, 0.34].map((fx) => `<path d="M ${f(cx + fx * s * 0.78)} ${f(sy + 18)} L ${f(cx + fx * s)} ${f(sy + 44)}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linecap="round" opacity="0.6"/>`).join("")
+      : "";
+    return `${scoop}<path d="M ${f(cx - neckHalf - 10)} ${f(sy + 8)} Q ${f(cx)} ${f(sy + 30)} ${f(cx + neckHalf + 10)} ${f(sy + 8)}" fill="none" stroke="${acc}" stroke-width="2" stroke-linecap="round" opacity="0.85"/>${pleats}${seam(-1)}${seam(1)}`;
   }
   if (type === "kaftan") {
     return `<path d="M ${f(cx - neckHalf - 12)} ${f(sy + 8)} Q ${f(cx)} ${f(sy + 30)} ${f(cx + neckHalf + 12)} ${f(sy + 8)}" fill="none" stroke="${acc}" stroke-width="4.2" stroke-linecap="round"/>
@@ -845,7 +881,7 @@ export function renderPortrait(t: PortraitTraits): string {
   const parts: string[] = [];
 
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" data-npc="${esc(t.id)}" data-age-group="${t.ageGroup}" data-gender="${t.gender}" data-seed="${esc(t.seed)}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="35 18 170 170" width="240" height="240" data-npc="${esc(t.id)}" data-age-group="${t.ageGroup}" data-gender="${t.gender}" data-work="${t.workKind}" data-look="${t.outfitType}:${t.outfit.pattern}:${t.outfit.label}" data-seed="${esc(t.seed)}">`,
     `<defs>
       <linearGradient id="${bgId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${t.bg[0]}"/><stop offset="1" stop-color="${t.bg[1]}"/></linearGradient>
       <linearGradient id="${haloId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/></linearGradient>
@@ -1017,7 +1053,7 @@ export function portraitForPlayer(playerId: string): PortraitResult | null {
   const hair = String(row.hair ?? "");
   const attire = String(row.attire ?? "");
   const group = ageGroupFor(age);
-  const key = `${row.character_id}|${seed}|${version}|${group}|${gender}|${face}|${skinTone}|${hair}|${attire}`;
+  const key = `${row.character_id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${face}|${skinTone}|${hair}|${attire}`;
   const hit = cache.get(key);
   if (hit) {
     cache.delete(key);
@@ -1036,7 +1072,7 @@ export function portraitForPlayer(playerId: string): PortraitResult | null {
     attire,
   });
   const svg = renderPortrait(traits);
-  const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}"` };
+  const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}-s${PORTRAIT_STYLE}"` };
   cache.set(key, result);
   if (cache.size > CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
@@ -1070,8 +1106,8 @@ export function portraitPreview(input: {
     attire: input.attire,
   });
   const svg = renderPortrait(traits);
-  const key = JSON.stringify([name, traits.ageGroup, gender, input.face, input.skinTone, input.hair, input.attire]);
-  return { svg, etag: `"${hashText(key).toString(36)}-preview"` };
+  const key = JSON.stringify([PORTRAIT_STYLE, name, traits.ageGroup, gender, input.face, input.skinTone, input.hair, input.attire]);
+  return { svg, etag: `"${hashText(key).toString(36)}-preview-s${PORTRAIT_STYLE}"` };
 }
 
 /** Get or build the cached portrait for one NPC. The seed is saved once. */
@@ -1079,9 +1115,9 @@ export function portraitForNpc(npcId: string): PortraitResult | null {
   const id = String(npcId ?? "").trim();
   if (!id) return null;
   const row = db
-    .prepare("SELECT id, name, age, gender, portrait_seed, portrait_version FROM npcs WHERE id = ?")
+    .prepare("SELECT id, name, role, age, gender, portrait_seed, portrait_version FROM npcs WHERE id = ?")
     .get(id) as
-    | { id: string; name: string; age: number | null; gender: string | null; portrait_seed: string | null; portrait_version: number | null }
+    | { id: string; name: string; role: string | null; age: number | null; gender: string | null; portrait_seed: string | null; portrait_version: number | null }
     | undefined;
   if (!row) return null;
   let seed = row.portrait_seed ? String(row.portrait_seed) : "";
@@ -1096,16 +1132,17 @@ export function portraitForNpc(npcId: string): PortraitResult | null {
   const group = ageGroupFor(age);
   const gender = inferGender(String(row.name), row.gender);
   const version = Number(row.portrait_version ?? 1);
-  const key = `${row.id}|${seed}|${version}|${group}|${gender}`;
+  const workKind = workKindFor(row.role);
+  const key = `${row.id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${workKind}`;
   const hit = cache.get(key);
   if (hit) {
     cache.delete(key);
     cache.set(key, hit);
     return hit;
   }
-  const traits = traitsFor(seed, String(row.id), String(row.name), age, gender);
+  const traits = traitsFor(seed, String(row.id), String(row.name), age, gender, row.role ?? "");
   const svg = renderPortrait(traits);
-  const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}"` };
+  const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}-s${PORTRAIT_STYLE}"` };
   cache.set(key, result);
   if (cache.size > CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
