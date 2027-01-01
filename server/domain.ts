@@ -78,7 +78,7 @@ import { DEFAULT_WORK_TYPE, WORK_TYPES, workTypeById, type WorkTypeDef } from ".
 import { setGameHooks, type NotificationExtra } from "./hooks.ts";
 import { advanceFitness, cancelMembership, gymOverview, gymTrain, joinGym, payMembership } from "./fitness.ts";
 import { advanceHousing, buyHome, ensureListings, ensureStarterTenancy, homeBills, housingOverview, moveInHome, rentHome } from "./housing.ts";
-import { adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, startAdoption, withdrawAdoption } from "./adoption.ts";
+import { adoptConsent, adoptionOverview, advanceAdoption, clearFinishedAdoptions, ensureOrphans, pickAdoptionChild, startAdoption, withdrawAdoption } from "./adoption.ts";
 import { ensureShopStaff, ensureStaffContacts } from "./staff.ts";
 import {
   boughtBusinessesOverview,
@@ -4875,8 +4875,9 @@ export function getState(playerId: string) {
     return {
     ...r,
     rank: npcRank(r.role),
-    phone: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")) ? phoneForNpc(r.npc_id as string) : null,
-    is_contact: Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? "")),
+    // Children under 12 have no phone of their own.
+    phone: (Number(r.age ?? 0) >= 12 || !Number(r.age)) && (Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? ""))) ? phoneForNpc(r.npc_id as string) : null,
+    is_contact: (Number(r.age ?? 0) >= 12 || !Number(r.age)) && (Number(r.phone_shared) === 1 || closeKinds.has(String(r.kind ?? ""))),
     can_talk: npcRank(r.role) <= myRank + 3,
     current_location: npcLocationAt(r, save.now as string),
     current_activity: npcActivityAt(r, save.now as string),
@@ -8734,6 +8735,16 @@ export async function sendMessage(playerId: string, npcId: unknown, rawBody: unk
   const npc = npcForPlayer(rawNpc, playerId);
   const save = one("SELECT * FROM saves WHERE player_id = ?", playerId)!;
   const character = one("SELECT * FROM characters WHERE player_id = ?", playerId)!;
+  // Age rules for children: under 3 cannot speak, under 12 have no phone.
+  // Age 0 or blank means the record has no age yet. Only known young ages count.
+  const npcAge = Number((rawNpc as any).age ?? 0);
+  const knownAge = npcAge > 0;
+  if (knownAge && npcAge < 3) {
+    throw new GameError(`${String(npc.name)} is under 3. A child that young cannot speak yet.`);
+  }
+  if (channelKey === "phone" && knownAge && npcAge < 12) {
+    throw new GameError(`${String(npc.name)} is under 12 and does not have a phone.`);
+  }
   // Phone chat needs the number. In-person chat needs the same room and standing.
   if (channelKey === "phone") {
     const closeKinds = ["friend", "partner", "spouse", "family", "mother", "father", "sibling"];
@@ -11987,9 +11998,21 @@ export function familyRegisterBirth(playerId: string, visitId: unknown) {
   return { ...result, state: getState(playerId) };
 }
 
-export function adoptionStart(playerId: string) {
+export function adoptionStart(playerId: string, ageGroup?: unknown) {
   tickPlayerTime(playerId);
-  const result = startAdoption(playerId);
+  const result = startAdoption(playerId, ageGroup);
+  return { ...result, state: getState(playerId) };
+}
+
+export function adoptionConsent(playerId: string) {
+  tickPlayerTime(playerId);
+  const result = adoptConsent(playerId);
+  return { ...result, state: getState(playerId) };
+}
+
+export function adoptionPickChild(playerId: string, childId: unknown) {
+  tickPlayerTime(playerId);
+  const result = pickAdoptionChild(playerId, childId);
   return { ...result, state: getState(playerId) };
 }
 

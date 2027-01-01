@@ -75,6 +75,23 @@ const STEPS: { id: string; label: string; days: number }[] = [
   { id: "completed", label: "Legal adoption documents issued", days: 0 },
 ];
 
+/** Age groups a parent can ask for on the adoption form. */
+export const AGE_GROUPS = [
+  { id: "baby", label: "Baby (0-1 year)", min: 0, max: 1 },
+  { id: "toddler", label: "Toddler (2-4 years)", min: 2, max: 4 },
+  { id: "child", label: "Child (5-12 years)", min: 5, max: 12 },
+  { id: "teenager", label: "Teenager (13-17 years)", min: 13, max: 17 },
+] as const;
+export type AgeGroupId = (typeof AGE_GROUPS)[number]["id"];
+
+export function ageGroupFor(groupId: unknown) {
+  return AGE_GROUPS.find((g) => g.id === String(groupId ?? "")) ?? AGE_GROUPS[2];
+}
+/** Which group an age falls in. */
+export function ageGroupOf(age: number) {
+  return AGE_GROUPS.find((g) => age >= g.min && age <= g.max) ?? null;
+}
+
 const ORPHAN_NAMES: [string, string, number][] = [
   ["Temi", "female", 4],
   ["Chidi", "male", 6],
@@ -82,14 +99,13 @@ const ORPHAN_NAMES: [string, string, number][] = [
   ["Samuel", "male", 8],
   ["Blessing", "female", 5],
   ["Ifeanyi", "male", 3],
+  ["Ada", "female", 1],
+  ["Ngozi", "female", 14],
+  ["Emeka", "male", 15],
 ];
 
-/** Put a small group of children in the home once. */
+/** Put the children in the home. New names are added to older saves too. */
 export function ensureOrphans(): void {
-  const existing = Number(
-    one("SELECT COUNT(*) AS n FROM npcs WHERE location_id = ? AND role = 'Child at Hope Harbour'", HOME)?.n ?? 0,
-  );
-  if (existing > 0) return;
   const used = new Set(many("SELECT name FROM npcs").map((n) => String(n.name)));
   for (const [first, gender, age] of ORPHAN_NAMES) {
     const name = `${first} Hope`;
@@ -141,31 +157,61 @@ export function adoptionOverview(playerId: string) {
       done: record ? STEPS.findIndex((s) => s.id === String(record.stage)) > index : false,
       current: record ? record.stage === step.id : false,
     })),
-    adoption: record
-      ? {
-          id: record.id,
-          stage: record.stage,
-          stageLabel: STEPS.find((s) => s.id === record.stage)?.label ?? String(record.stage),
-          childName: record.child_name,
-          childAge: record.child_age,
-          stageAt: record.stage_at,
-          waitUntil: record.wait_until,
-          courtAt: record.court_at,
-          approved: record.approved === null ? null : Number(record.approved) === 1,
-          note: record.note,
-        }
-      : null,
+    ageGroups: AGE_GROUPS,
+    adoption: record ? adoptionCard(playerId, record) : null,
     past,
     capacity: Number(one("SELECT COUNT(*) AS n FROM npcs WHERE location_id = ? AND role LIKE 'Child%'", HOME)?.n ?? 0),
   };
 }
 
-/** Start the process at the orphanage. All checks are paid up front. */
-export function startAdoption(playerId: string) {
+/** One open case, with consent and the list of children that match the form. */
+function adoptionCard(playerId: string, record: Row) {
+  const spouseId = spouseNpcId(playerId);
+  const spouseNpc = spouseId ? one("SELECT name FROM npcs WHERE id = ?", spouseId) : undefined;
+  const group = ageGroupFor(record.preferred_age_group);
+  const stage = String(record.stage);
+  const canPick = ["matching", "waiting"].includes(stage) && !record.child_id && Boolean(group);
+  const availableChildren = canPick
+    ? many(
+        "SELECT id, name, age, gender FROM npcs WHERE location_id = ? AND role LIKE 'Child%' AND death_date IS NULL AND age >= ? AND age <= ? ORDER BY age ASC, name ASC",
+        HOME,
+        group.min,
+        group.max,
+      )
+        .filter((c) => !one("SELECT id FROM adoptions WHERE child_id = ? AND stage NOT IN ('completed','rejected','withdrawn')", c.id))
+        .map((c) => ({ id: String(c.id), name: String(c.name), age: Number(c.age), gender: String(c.gender) }))
+    : [];
+  const consent = spouseId ? String(record.spouse_consent ?? "pending") : "not-required";
+  return {
+    id: record.id,
+    stage: record.stage,
+    stageLabel: STEPS.find((s) => s.id === record.stage)?.label ?? String(record.stage),
+    childName: record.child_name,
+    childAge: record.child_age,
+    stageAt: record.stage_at,
+    waitUntil: record.wait_until,
+    courtAt: record.court_at,
+    nextCourtAt: record.court_at ?? record.wait_until,
+    approved: record.approved === null ? null : Number(record.approved) === 1,
+    note: record.note,
+    preferredAgeGroup: group.id,
+    preferredAgeLabel: group.label,
+    spouseRequired: Boolean(spouseId),
+    spouseConsent: consent,
+    spouseName: spouseNpc ? String(spouseNpc.name) : null,
+    availableChildren,
+  };
+}
+
+/** Start the process at the orphanage with the age group the parent wants. */
+export function startAdoption(playerId: string, rawAgeGroup?: unknown) {
   ensureOrphans();
   const location = String(one("SELECT location_id FROM characters WHERE player_id = ?", playerId)?.location_id ?? "");
   if (location !== HOME) throw new RuleError("Ask in person at Hope Harbour Children's Home in Railway Quarters.");
   if (current(playerId)) throw new RuleError("Your adoption case is already open.");
+  const raw = String(rawAgeGroup ?? "");
+  const group = raw ? AGE_GROUPS.find((g) => g.id === raw) : AGEGROUPS_DEFAULT();
+  if (!group) throw new RuleError("Choose the age group you want: baby, toddler, child or teenager.");
   const now = gameHooks().getNow(playerId);
   const total = Object.values(ADOPTION_FEES).reduce((sum, value) => sum + value, 0);
   if (!gameHooks().charge(playerId, total, "adoption", "Adoption checks and legal costs", now)) {
@@ -174,24 +220,160 @@ export function startAdoption(playerId: string) {
   const seed = hashText(playerId);
   const months = 6 + (seed % 13); // 6 to 18 months
   const waitUntil = new Date(Date.parse(now) + months * 30 * 86400000).toISOString();
+  const spouseId = spouseNpcId(playerId);
+  const consent = spouseId ? "pending" : "not-required";
   run(
-    `INSERT INTO adoptions (id, player_id, stage, started_at, stage_at, wait_until, approved, note)
-     VALUES (?, ?, 'inquiry', ?, ?, ?, NULL, ?)`,
+    `INSERT INTO adoptions (id, player_id, stage, started_at, stage_at, wait_until, approved, note, preferred_age_group, spouse_consent, spouse_npc_id)
+     VALUES (?, ?, 'inquiry', ?, ?, ?, NULL, ?, ?, ?, ?)`,
     randomUUID(),
     playerId,
     now,
     now,
     waitUntil,
-    `Inquiry opened. Expected wait: ${months} months. Approval is not guaranteed.`,
+    `Inquiry opened. The form asks for a ${group.label.toLowerCase()}. Expected wait: ${months} months. Approval is not guaranteed.`,
+    group.id,
+    consent,
+    spouseId,
   );
-  gameHooks().recordEvent(playerId, "adoption.started", { total, waitUntil }, "player_action");
+  gameHooks().recordEvent(playerId, "adoption.started", { total, waitUntil, ageGroup: group.id, spouseConsent: consent }, "player_action");
+  if (spouseId) {
+    const wife = one("SELECT name FROM npcs WHERE id = ?", spouseId);
+    const wifeName = String(wife?.name ?? "Your wife");
+    const first = wifeName.trim().split(/\s+/)[0] || "She";
+    run(
+      `INSERT INTO memories (id, player_id, npc_id, event_id, memory_type, summary, importance, created_at)
+       VALUES (?, ?, ?, NULL, 'romance', ?, 8, ?)`,
+      randomUUID(),
+      playerId,
+      spouseId,
+      `The player filled an adoption form and wants to adopt a ${group.label.toLowerCase()}. A copy was sent to you. You must consent before the case can move.`,
+      now,
+    );
+    gameHooks().notify(
+      playerId,
+      "mail",
+      "Adoption case opened",
+      `Hope Harbour accepted your inquiry and ₦${total.toLocaleString("en-NG")} in checks. The form asks for a ${group.label.toLowerCase()}. A copy went to ${wifeName}. She must consent before the case can move forward.`,
+      null,
+      { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
+    );
+    return {
+      message: `Your adoption case is open. A copy of the form went to ${first}. She must consent before the case can move forward.`,
+    };
+  }
   gameHooks().notify(
     playerId,
     "mail",
     "Adoption case opened",
-    `Hope Harbour accepted your inquiry and ₦${total.toLocaleString("en-NG")} in checks. The social worker will visit. The wait is about ${months} months, and the court may still refuse.`,
+    `Hope Harbour accepted your inquiry and ₦${total.toLocaleString("en-NG")} in checks. The form asks for a ${group.label.toLowerCase()}. The social worker will visit. The wait is about ${months} months, and the court may still refuse.`,
+    null,
+    { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
   );
   return { message: `Your adoption case is open. The wait is about ${months} months.` };
+}
+
+function AGEGROUPS_DEFAULT() {
+  return AGE_GROUPS.find((g) => g.id === "child") ?? AGE_GROUPS[0];
+}
+
+/** The wife signs the adoption consent. No consent, no progress while married. */
+export function adoptConsent(playerId: string) {
+  const record = current(playerId);
+  if (!record) throw new RuleError("You have no open adoption case.");
+  const spouseId = spouseNpcId(playerId);
+  const now = gameHooks().getNow(playerId);
+  if (!spouseId) {
+    run("UPDATE adoptions SET spouse_consent = 'not-required' WHERE id = ?", record.id);
+    return { message: "You are a bachelor. You do not need a wife's consent." };
+  }
+  if (String(record.spouse_consent) === "given") return { message: "The consent is already signed." };
+  const wife = one("SELECT name FROM npcs WHERE id = ?", spouseId);
+  const wifeName = String(wife?.name ?? "Your wife");
+  const first = wifeName.trim().split(/\s+/)[0] || "She";
+  const rel = one("SELECT trust, affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, spouseId);
+  const trust = Number(rel?.trust ?? 0);
+  const affection = Number(rel?.affection ?? 0);
+  if (trust < 55 || affection < 55) {
+    run("UPDATE adoptions SET spouse_consent = 'refused', spouse_npc_id = ?, consent_at = ? WHERE id = ?", spouseId, now, record.id);
+    gameHooks().notify(
+      playerId,
+      "messages",
+      `${first} did not sign the adoption consent`,
+      `${first} read the adoption form but did not sign it yet. She needs trust 55 and affection 55. You have trust ${trust} and affection ${affection}. The adoption cannot move forward without her consent.`,
+      null,
+      { sender: wifeName, action: "/life?focus=adoption", priority: "high" },
+    );
+    return {
+      message: `${first} did not sign the consent. She needs trust 55 and affection 55. You have trust ${trust} and affection ${affection}. The case waits until she consents.`,
+    };
+  }
+  run("UPDATE adoptions SET spouse_consent = 'given', spouse_npc_id = ?, consent_at = ? WHERE id = ?", spouseId, now, record.id);
+  run(
+    `INSERT INTO memories (id, player_id, npc_id, event_id, memory_type, summary, importance, created_at)
+     VALUES (?, ?, ?, NULL, 'romance', ?, 8, ?)`,
+    randomUUID(),
+    playerId,
+    spouseId,
+    `You signed the adoption consent for the player. The case can move forward.`,
+    now,
+  );
+  gameHooks().notify(
+    playerId,
+    "mail",
+    `${first} signed the adoption consent`,
+    `${wifeName} signed her consent. The adoption case can move forward.`,
+    null,
+    { sender: wifeName, action: "/life?focus=adoption", priority: "high" },
+  );
+  gameHooks().recordEvent(playerId, "adoption.consent", { adoptionId: record.id, npcId: spouseId }, "player_action");
+  return { message: `${wifeName} signed the adoption consent. The case can move forward.` };
+}
+
+/** The parent picks one child from the matching list. */
+export function pickAdoptionChild(playerId: string, rawChildId: unknown) {
+  const record = current(playerId);
+  if (!record) throw new RuleError("You have no open adoption case.");
+  const spouseId = spouseNpcId(playerId);
+  if (spouseId && String(record.spouse_consent) !== "given") {
+    throw new RuleError("Your wife must sign the adoption consent before you can choose a child.");
+  }
+  const stage = String(record.stage);
+  if (!["matching", "waiting"].includes(stage)) throw new RuleError("The case is not at the matching stage yet.");
+  if (record.child_id) throw new RuleError("A child is already matched to this case.");
+  const childId = String(rawChildId ?? "");
+  if (!childId) throw new RuleError("Choose a child from the list.");
+  const child = one("SELECT id, name, age, gender, death_date, location_id FROM npcs WHERE id = ?", childId);
+  if (!child || child.death_date || String(child.location_id) !== HOME) throw new RuleError("That child is not at Hope Harbour.");
+  const group = ageGroupFor(record.preferred_age_group);
+  const age = Number(child.age ?? 0);
+  if (age < group.min || age > group.max) {
+    throw new RuleError(`Your form asks for a ${group.label.toLowerCase()}. ${String(child.name)} is ${age} year${age === 1 ? "" : "s"} old. Choose a child who fits the form.`);
+  }
+  const taken = one("SELECT id FROM adoptions WHERE child_id = ? AND stage NOT IN ('completed','rejected','withdrawn')", childId);
+  if (taken) throw new RuleError(`${String(child.name)} is already matched to another family.`);
+  const now = gameHooks().getNow(playerId);
+  const waitUntil = record.wait_until ? String(record.wait_until) : addDays(now, 180);
+  run(
+    "UPDATE adoptions SET child_id = ?, child_name = ?, child_age = ?, child_gender = ?, stage = 'waiting', stage_at = ?, wait_until = ?, note = ? WHERE id = ?",
+    childId,
+    String(child.name),
+    age,
+    String(child.gender ?? ""),
+    now,
+    waitUntil,
+    `${String(child.name)} was chosen from the matching list. Earliest court date: ${waitUntil.slice(0, 10)}. The court may still refuse.`,
+    record.id,
+  );
+  gameHooks().recordEvent(playerId, "adoption.child_chosen", { adoptionId: record.id, childId, age }, "player_action");
+  gameHooks().notify(
+    playerId,
+    "mail",
+    `${String(child.name)} is proposed for your family`,
+    `You chose ${String(child.name)}, age ${age}, from the matching list. The waiting period runs to ${waitUntil.slice(0, 10)}, then the court sets a date. Approval is not guaranteed.`,
+    null,
+    { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
+  );
+  return { message: `You chose ${String(child.name)}. The case moves to the waiting period.` };
 }
 
 /** Stop an open adoption case. A heavy fine is charged. A placed child goes back. */
@@ -253,6 +435,8 @@ export function advanceAdoption(playerId: string, now: string): void {
   const record = current(playerId);
   if (!record) return;
   const hook = gameHooks();
+  // While legally married the wife must consent. No consent, no progress.
+  if (spouseNpcId(playerId) && String(record.spouse_consent ?? "") !== "given") return;
   const stage = String(record.stage);
   const stageAt = String(record.stage_at);
   const due = (days: number) => now >= addDays(stageAt, days);
@@ -277,34 +461,39 @@ export function advanceAdoption(playerId: string, now: string): void {
     return;
   }
   if (stage === "home_inspection" && due(7)) {
-    const matched = many(
-      "SELECT id, name, age, gender FROM npcs WHERE location_id = ? AND role LIKE 'Child%' AND death_date IS NULL ORDER BY age ASC",
-      HOME,
-    ).find((child) => !one("SELECT id FROM adoptions WHERE child_id = ?", child.id));
-    if (!matched) {
-      run("UPDATE adoptions SET stage = 'waiting', stage_at = ?, note = ? WHERE id = ?", now, "Home approved. No child matches yet; the case waits.", record.id);
-      return;
-    }
+    const group = ageGroupFor(record.preferred_age_group);
     run(
-      "UPDATE adoptions SET stage = 'waiting', stage_at = ?, child_id = ?, child_name = ?, child_age = ?, child_gender = ?, note = ? WHERE id = ?",
+      "UPDATE adoptions SET stage = 'matching', stage_at = ?, note = ? WHERE id = ?",
       now,
-      matched.id,
-      matched.name,
-      Number(matched.age),
-      matched.gender,
-      "Home approved. A child is matched. Court date waits for the legal period.",
+      `Home approved. Choose a child from the list for your form: ${group.label.toLowerCase()}.`,
       record.id,
     );
-    hook.notify(playerId, "mail", "A child is matched", `${String(matched.name)} is proposed for your family. The court will decide after the waiting period.`, null, { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" });
+    hook.notify(
+      playerId,
+      "mail",
+      "Choose a child",
+      `Your home is approved. Open Life and pick a child from the list that matches your form: ${group.label.toLowerCase()}.`,
+      null,
+      { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
+    );
     return;
   }
-  if (stage === "waiting" && record.wait_until && now >= String(record.wait_until)) {
+  if (stage === "waiting" && record.child_id && record.wait_until && now >= String(record.wait_until)) {
+    const courtAt = addDays(now, 21);
     run(
       "UPDATE adoptions SET stage = 'court', stage_at = ?, court_at = ?, note = ? WHERE id = ?",
       now,
-      addDays(now, 21),
-      "Waiting period over. The case is listed in court.",
+      courtAt,
+      `Waiting period over. The case is listed in court. Next court date: ${courtAt.slice(0, 10)}.`,
       record.id,
+    );
+    hook.notify(
+      playerId,
+      "mail",
+      "Adoption case listed in court",
+      `The waiting period is over. The court will hear the adoption of ${String(record.child_name ?? "your child")} on ${courtAt.slice(0, 10)}.`,
+      null,
+      { sender: "Adoption registry", action: "/life?focus=adoption", priority: "high" },
     );
     return;
   }
@@ -334,12 +523,15 @@ export function advanceAdoption(playerId: string, now: string): void {
       spouseId,
       childId,
     );
+    // Children under 12 have no phone of their own.
+    const phoneShared = Number(record.child_age ?? 0) >= 12 ? 1 : 0;
     run(
-      "INSERT OR IGNORE INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared) VALUES (?, ?, ?, 60, 10, 80, 90, 0, 0, 5, 'Your adopted child.', ?, 'family', 'close', 1)",
+      "INSERT OR IGNORE INTO relationships (id, player_id, npc_id, trust, respect, loyalty, affection, fear, rivalry, influence, summary, updated_at, kind, stage, phone_shared) VALUES (?, ?, ?, 60, 10, 80, 90, 0, 0, 5, 'Your adopted child.', ?, 'family', 'close', ?)",
       randomUUID(),
       playerId,
       childId,
       now,
+      phoneShared,
     );
     run("UPDATE adoptions SET stage = 'placement', stage_at = ?, note = ? WHERE id = ?", now, "Child placed in the household.", record.id);
     hook.recordEvent(playerId, "adoption.placed", { adoptionId: record.id, childId }, "player_action");

@@ -17,12 +17,12 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
-type LifeTab = "family" | "romance" | "stories" | "adoption";
+type LifeTab = "family" | "romance" | "stories";
 const LIFE_FOCUS: Record<string, LifeTab> = {
   family: "family",
   romance: "romance",
   stories: "stories",
-  adoption: "adoption",
+  adoption: "family",
 };
 
 const ROMANCE_STAGE_LABEL: Record<string, string> = {
@@ -55,6 +55,8 @@ export default function LifeScreen() {
     error,
     nameChild,
     startAdoption,
+    adoptionConsent,
+    adoptionPickChild,
     clearAdoption,
     withdrawAdoption,
     askOut,
@@ -78,9 +80,10 @@ export default function LifeScreen() {
   const [toastDraft, setToastDraft] = useState<string | null>(null);
   const [weddingDays, setWeddingDays] = useState(7);
   const [honeymoonId, setHoneymoonId] = useState("");
-  const [datePlaceId, setDatePlaceId] = useState("");
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
+  const [hangoutFor, setHangoutFor] = useState<{ npcId: string; name: string } | null>(null);
+  const [ageGroup, setAgeGroup] = useState("child");
 
   const family = state.family;
   const romance = state.romance;
@@ -93,7 +96,6 @@ export default function LifeScreen() {
   const vowStyles = romance?.vowStyles ?? [];
   const honeymoons = romance?.honeymoons ?? [];
   const datePlaces = romance?.datePlaces ?? [];
-  const selectedDatePlace = datePlaces.find((p) => p.id === datePlaceId) ?? datePlaces[0];
   const plan = romance?.wedding;
   const savedGuestIds = plan?.guests.map((g) => g.npc_id) ?? [];
   const guestIds = guestDraft ?? savedGuestIds;
@@ -164,7 +166,6 @@ export default function LifeScreen() {
           { id: "family", label: "Family" },
           { id: "romance", label: "Romance" },
           { id: "stories", label: "Stories & divorce" },
-          { id: "adoption", label: "Adoption" },
         ]}
       />
 
@@ -293,6 +294,202 @@ export default function LifeScreen() {
             </div>
           )}
         </Card>
+
+        {adoption ? (
+          <Card className="accent">
+            <span className="section-label">Adoption</span>
+            <div className="row between">
+              <span style={{ fontWeight: 650 }}>{adoption.orphanageName}</span>
+              <span className="pill">{adoption.capacity} children in care</span>
+            </div>
+            {adoption.adoption ? (
+              <div className="col" style={{ gap: 6 }}>
+                <div className="row between">
+                  <span style={{ fontWeight: 600 }}>{adoption.adoption.stageLabel}</span>
+                  <span className="pill">{adoption.adoption.approved === false ? "Refused" : "Open case"}</span>
+                </div>
+                <span className="small muted">Form: wants a {adoption.adoption.preferredAgeLabel.toLowerCase()}</span>
+                {adoption.adoption.spouseRequired ? (
+                  adoption.adoption.spouseConsent === "given" ? (
+                    <span className="small muted">{adoption.adoption.spouseName} signed the adoption consent.</span>
+                  ) : (
+                    <div className="col" style={{ gap: 4 }}>
+                      <span className="small" style={{ color: "var(--accent)" }}>
+                        {adoption.adoption.spouseConsent === "refused"
+                          ? `${adoption.adoption.spouseName} did not sign the consent yet.`
+                          : `A copy of the form went to ${adoption.adoption.spouseName}. She must consent before the case moves.`}
+                      </span>
+                      <button
+                        className="btn btn-sm btn-accent"
+                        disabled={busy !== null}
+                        onClick={() => void adoptionConsent().then(say)}
+                      >
+                        Ask {spouseFirst} to sign the consent
+                      </button>
+                    </div>
+                  )
+                ) : (
+                  <span className="small muted">You are a bachelor. No wife's consent is needed.</span>
+                )}
+                {adoption.adoption.childName ? (
+                  <span className="small muted">
+                    Child: {adoption.adoption.childName}
+                    {adoption.adoption.childAge !== null ? ` · age ${adoption.adoption.childAge}` : ""}
+                  </span>
+                ) : null}
+                {adoption.adoption.courtAt ? (
+                  <span className="small">Next court date: {shortDate(adoption.adoption.courtAt)}</span>
+                ) : adoption.adoption.waitUntil ? (
+                  <span className="small">
+                    Earliest court date: {shortDate(adoption.adoption.waitUntil)}. The court date is set after the waiting period.
+                  </span>
+                ) : null}
+                {adoption.adoption.note ? <span className="small muted">{adoption.adoption.note}</span> : null}
+                {!adoption.adoption.childName && adoption.adoption.availableChildren.length > 0 ? (
+                  <>
+                    <span className="section-label">Choose a child ({adoption.adoption.preferredAgeLabel})</span>
+                    <div className="list">
+                      {adoption.adoption.availableChildren.map((child) => (
+                        <div key={child.id} className="list-item">
+                          <span className="small grow">
+                            {child.name} · {child.gender} · age {child.age}
+                          </span>
+                          <button
+                            className="btn btn-sm btn-accent"
+                            disabled={busy !== null}
+                            onClick={() => void adoptionPickChild(child.id).then(say)}
+                          >
+                            Pick
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+                {!adoption.adoption.childName &&
+                adoption.adoption.availableChildren.length === 0 &&
+                ["matching", "waiting"].includes(adoption.adoption.stage) ? (
+                  <span className="small muted">No child matches your form right now. The home adds children over time.</span>
+                ) : null}
+                <Link className="btn btn-sm" to="/world/hope-harbour-orphanage">
+                  Open Hope Harbour on the map
+                </Link>
+                {confirmWithdraw ? (
+                  <div className="col" style={{ gap: 6 }}>
+                    <span className="small" style={{ color: "var(--bad)" }}>
+                      Stop this adoption? You pay a heavy fine of {naira(adoption.withdrawFine)}. The fees you paid are not
+                      refunded. If a child was placed with you, the child returns to Hope Harbour.
+                    </span>
+                    <div className="row" style={{ gap: 8 }}>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        disabled={busy !== null}
+                        onClick={() => setConfirmWithdraw(false)}
+                      >
+                        Keep the case
+                      </button>
+                      <button
+                        className="btn btn-sm btn-danger"
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setConfirmWithdraw(false);
+                          void withdrawAdoption().then(say);
+                        }}
+                      >
+                        Stop adoption · pay {naira(adoption.withdrawFine)}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    disabled={busy !== null}
+                    onClick={() => setConfirmWithdraw(true)}
+                  >
+                    Discontinue adoption
+                  </button>
+                )}
+                <div className="col" style={{ gap: 2 }}>
+                  {adoption.steps.map((step) => (
+                    <div key={step.id} className="row between small" style={{ alignItems: "flex-start" }}>
+                      <span
+                        className={step.current ? "" : "muted"}
+                        style={{ fontWeight: step.current ? 600 : undefined, minWidth: 0, overflowWrap: "anywhere" }}
+                      >
+                        {step.done ? "✓ " : step.current ? "→ " : "· "}
+                        {step.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <>
+                <span className="small muted">
+                  The home takes a slow, legal route: checks, a social worker, a home visit, a wait of 6 to 18 months and a
+                  court decision. Approval is not guaranteed.
+                </span>
+                <span className="section-label">Adoption form</span>
+                <label className="small muted" htmlFor="adoption-age-group">
+                  Which age group do you want?
+                </label>
+                <select
+                  id="adoption-age-group"
+                  className="input"
+                  value={ageGroup}
+                  onChange={(e) => setAgeGroup(e.target.value)}
+                >
+                  {(adoption.ageGroups ?? []).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.label}
+                    </option>
+                  ))}
+                </select>
+                {family.spouse ? (
+                  <span className="small muted">
+                    A copy of the form goes to {family.spouse.name}. She must consent before the case moves.
+                  </span>
+                ) : (
+                  <span className="small muted">As a bachelor you do not need a wife's consent.</span>
+                )}
+                <div className="row between small">
+                  <span className="muted">Checks and legal costs</span>
+                  <span className="mono">{naira(adoption.totalFees)}</span>
+                </div>
+                {adoption.past.map((past) => (
+                  <span key={past.started_at} className="small muted">
+                    Last case: {past.child_name ?? "no match"} ·
+                    {past.stage === "completed" ? "approved" : past.stage === "withdrawn" ? "stopped" : "refused"} ·{" "}
+                    {shortDate(past.started_at)}
+                  </span>
+                ))}
+                {adoption.atOrphanage ? (
+                  <button
+                    className="btn btn-sm btn-accent"
+                    disabled={busy !== null}
+                    onClick={() => void startAdoption(ageGroup).then(say)}
+                  >
+                    Start an adoption · {naira(adoption.totalFees)}
+                  </button>
+                ) : (
+                  <>
+                    <Link className="btn btn-sm btn-accent" to="/world/hope-harbour-orphanage">
+                      Go to Hope Harbour
+                    </Link>
+                    <span className="small muted">
+                      Hope Harbour is in Railway Quarters, Cullenia district. On the World map, search "Adoption home".
+                    </span>
+                  </>
+                )}
+                {adoption.past.length > 0 ? (
+                  <button className="btn btn-sm" disabled={busy !== null} onClick={() => void clearAdoption().then(say)}>
+                    Clear finished case
+                  </button>
+                ) : null}
+              </>
+            )}
+          </Card>
+        ) : null}
         </>
       ) : null}
 
@@ -318,16 +515,6 @@ export default function LifeScreen() {
             >
               {rings.map((r) => (
                 <option key={r.id} value={r.id}>{r.name} · {naira(r.cost)}</option>
-              ))}
-            </select>
-            <select
-              className="input grow"
-              aria-label="Date night place"
-              value={selectedDatePlace?.id ?? ""}
-              onChange={(e) => setDatePlaceId(e.target.value)}
-            >
-              {datePlaces.map((p) => (
-                <option key={p.id} value={p.id}>{p.name} · {naira(p.cost)}</option>
               ))}
             </select>
           </div>
@@ -434,19 +621,6 @@ export default function LifeScreen() {
               ) : null}
             </div>
           ) : null}
-          {plan?.ceremony ? (
-            <Collapse title={`Wedding story · ${shortDate(plan.ceremony.at)}`} defaultOpen={false}>
-              <span className="small muted">
-                {plan.ceremony.venueName} · {plan.ceremony.outfit} · {plan.ceremony.ring}
-              </span>
-              {plan.ceremony.lines.map((line, i) => (
-                <span key={i} className="small">{line}</span>
-              ))}
-              {plan.ceremony.reactions.map((line, i) => (
-                <span key={`reaction-${i}`} className="small muted">{line}</span>
-              ))}
-            </Collapse>
-          ) : null}
           {romance.spouse ? (
             <div className="col" style={{ gap: 6, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
               <span className="section-label">Marriage</span>
@@ -526,15 +700,27 @@ export default function LifeScreen() {
               <div className="row between">
                 <span style={{ fontWeight: 650 }}>{c.name}</span>
                 <span className={`pill ${c.stage === "married" || c.stage === "engaged" ? "good" : ""}`}>
-                  {ROMANCE_STAGE_LABEL[c.stage] ?? c.stage}
+                  {c.exWife && c.exDaysLeft > 0 ? "Ex-wife" : (ROMANCE_STAGE_LABEL[c.stage] ?? c.stage)}
                 </span>
               </div>
               <span className="small muted">
-                {c.role} · trust {c.trust} · affection {c.affection}
+                {c.role} · age {c.age} · trust {c.trust} · affection {c.affection}
                 {c.isKemi ? " · wants marriage most" : ""}
                 {c.stage === "dating" ? ` · dating ${c.datingDays} days` : ""}
                 {c.missedDays > 0 ? ` · misses you (${c.missedDays} days)` : ""}
               </span>
+              {c.exWife && c.exDaysLeft > 0 ? (
+                <span className="small muted">
+                  You divorced {c.name.split(" ")[0]}. You cannot date her for {c.exDaysLeft} more game day
+                  {c.exDaysLeft === 1 ? "" : "s"}. Her affection stays capped at 60 during the cool-off.
+                </span>
+              ) : null}
+              {c.rivalName && c.exWife && c.rivalDaysLeft > 0 ? (
+                <span className="small muted">
+                  {c.name.split(" ")[0]} is careful about age and status. {c.rivalName} is asking about her. She will move on in {c.rivalDaysLeft} game day
+                  {c.rivalDaysLeft === 1 ? "" : "s"} if you do not win her back.
+                </span>
+              ) : null}
               {c.availability === "attached-closed" ? (
                 <span className="small muted">
                   {c.name.split(" ")[0]} is {c.partnerStatus === "engaged" ? "engaged" : "married"} to {c.partnerName}. She will not date anyone else.
@@ -592,9 +778,9 @@ export default function LifeScreen() {
                   <button
                     className="btn btn-sm"
                     disabled={busy !== null}
-                    onClick={() => void planDateNight(c.npc_id, selectedDatePlace?.id).then(say)}
+                    onClick={() => setHangoutFor({ npcId: c.npc_id, name: c.name })}
                   >
-                    Date night · {naira(selectedDatePlace?.cost ?? 0)}
+                    Hangout
                   </button>
                 ) : null}
               </div>
@@ -683,127 +869,57 @@ export default function LifeScreen() {
         </>
       ) : null}
 
-      {tab === "adoption" && adoption ? (
-        <Card>
-          <span className="section-label">Adoption</span>
-          <div className="row between">
-            <span style={{ fontWeight: 650 }}>{adoption.orphanageName}</span>
-            <span className="pill">{adoption.capacity} children in care</span>
-          </div>
-          {adoption.adoption ? (
-            <div className="col" style={{ gap: 4 }}>
-              <div className="row between">
-                <span style={{ fontWeight: 600 }}>{adoption.adoption.stageLabel}</span>
-                <span className="pill">{adoption.adoption.approved === false ? "Refused" : "Open case"}</span>
-              </div>
-              {adoption.adoption.childName ? (
-                <span className="small muted">
-                  Child: {adoption.adoption.childName}
-                  {adoption.adoption.childAge !== null ? ` · age ${adoption.adoption.childAge}` : ""}
-                </span>
-              ) : null}
-              {adoption.adoption.waitUntil ? (
-                <span className="small muted">Earliest court date: {shortDate(adoption.adoption.waitUntil)}</span>
-              ) : null}
-              {adoption.adoption.courtAt ? (
-                <span className="small muted">Court: {shortDate(adoption.adoption.courtAt)}</span>
-              ) : null}
-              {adoption.adoption.note ? <span className="small muted">{adoption.adoption.note}</span> : null}
-              <Link className="btn btn-sm" to="/world/hope-harbour-orphanage">
-                Open Hope Harbour on the map
-              </Link>
-              {confirmWithdraw ? (
-                <div className="col" style={{ gap: 6 }}>
-                  <span className="small" style={{ color: "var(--bad)" }}>
-                    Stop this adoption? You pay a heavy fine of {naira(adoption.withdrawFine)}. The fees you paid are not
-                    refunded. If a child was placed with you, the child returns to Hope Harbour.
-                  </span>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button
-                      className="btn btn-sm btn-ghost"
-                      disabled={busy !== null}
-                      onClick={() => setConfirmWithdraw(false)}
-                    >
-                      Keep the case
-                    </button>
-                    <button
-                      className="btn btn-sm btn-danger"
-                      disabled={busy !== null}
-                      onClick={() => {
-                        setConfirmWithdraw(false);
-                        void withdrawAdoption().then(say);
-                      }}
-                    >
-                      Stop adoption · pay {naira(adoption.withdrawFine)}
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <button
-                  className="btn btn-sm btn-ghost"
-                  disabled={busy !== null}
-                  onClick={() => setConfirmWithdraw(true)}
-                >
-                  Discontinue adoption
-                </button>
-              )}
-              <div className="col" style={{ gap: 2 }}>
-                {adoption.steps.map((step) => (
-                  <div key={step.id} className="row between small" style={{ alignItems: "flex-start" }}>
-                    <span
-                      className={step.current ? "" : "muted"}
-                      style={{ fontWeight: step.current ? 600 : undefined, minWidth: 0, overflowWrap: "anywhere" }}
-                    >
-                      {step.done ? "✓ " : step.current ? "→ " : "· "}
-                      {step.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
+      {hangoutFor ? (
+        <div
+          className="modal-backdrop"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0, 0, 0, 0.55)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 50,
+            padding: 16,
+          }}
+          onClick={() => setHangoutFor(null)}
+        >
+          <div
+            className="card"
+            style={{ maxWidth: 420, width: "100%", maxHeight: "80vh", overflowY: "auto" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="row between">
+              <span className="section-label">Hangout with {hangoutFor.name.split(" ")[0]}</span>
+              <button className="btn btn-sm btn-ghost" onClick={() => setHangoutFor(null)}>
+                Close
+              </button>
             </div>
-          ) : (
-            <>
-              <span className="small muted">
-                The home takes a slow, legal route: checks, a social worker, a home visit, a wait of 6 to 18 months and a
-                court decision. Approval is not guaranteed.
-              </span>
-              <div className="row between small">
-                <span className="muted">Checks and legal costs</span>
-                <span className="mono">{naira(adoption.totalFees)}</span>
-              </div>
-              {adoption.past.map((past) => (
-                <span key={past.started_at} className="small muted">
-                  Last case: {past.child_name ?? "no match"} ·
-                  {past.stage === "completed" ? "approved" : past.stage === "withdrawn" ? "stopped" : "refused"} ·{" "}
-                  {shortDate(past.started_at)}
-                </span>
+            <div className="list">
+              {datePlaces.map((p) => (
+                <div key={p.id} className="list-item" style={{ gap: 8 }}>
+                  <div className="col grow" style={{ gap: 2 }}>
+                    <span className="small" style={{ fontWeight: 600 }}>
+                      {p.name}
+                    </span>
+                    <span className="small muted">{p.detail}</span>
+                  </div>
+                  <button
+                    className="btn btn-sm btn-accent"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      const target = hangoutFor;
+                      setHangoutFor(null);
+                      void planDateNight(target.npcId, p.id).then(say);
+                    }}
+                  >
+                    Pick · {naira(p.cost)}
+                  </button>
+                </div>
               ))}
-              {adoption.atOrphanage ? (
-                <button
-                  className="btn btn-sm btn-accent"
-                  disabled={busy !== null}
-                  onClick={() => void startAdoption().then(say)}
-                >
-                  Start an adoption · {naira(adoption.totalFees)}
-                </button>
-              ) : (
-                <>
-                  <Link className="btn btn-sm btn-accent" to="/world/hope-harbour-orphanage">
-                    Go to Hope Harbour
-                  </Link>
-                  <span className="small muted">
-                    Hope Harbour is in Railway Quarters, Cullenia district. On the World map, search "Adoption home".
-                  </span>
-                </>
-              )}
-              {adoption.past.length > 0 ? (
-                <button className="btn btn-sm" disabled={busy !== null} onClick={() => void clearAdoption().then(say)}>
-                  Clear finished case
-                </button>
-              ) : null}
-            </>
-          )}
-        </Card>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

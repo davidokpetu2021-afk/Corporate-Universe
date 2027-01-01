@@ -21,6 +21,19 @@ function run(sql: string, ...params: unknown[]) {
 function addDays(iso: string, days: number): string {
   return new Date(Date.parse(iso) + days * 86400000).toISOString();
 }
+function addMonths(iso: string, months: number): string {
+  const date = new Date(iso);
+  date.setUTCMonth(date.getUTCMonth() + months);
+  return date.toISOString();
+}
+function playerAgeFor(playerId: string, now: string): number {
+  const character = one("SELECT * FROM characters WHERE player_id = ?", playerId);
+  const base = Number(character?.age) || 30;
+  const startYear = Number(String(START_TIME).slice(0, 4)) || 2026;
+  const birth = character?.birth_year ? Number(character.birth_year) : startYear - base;
+  const year = new Date(now).getUTCFullYear();
+  return Number.isFinite(year) ? year - birth : base;
+}
 function daysBetween(fromIso: string, toIso: string): number {
   const a = Date.parse(fromIso);
   const b = Date.parse(toIso);
@@ -82,11 +95,18 @@ export const HONEYMOONS = [
   { id: "paris", name: "Paris dream trip", cost: 900_000, days: 7, line: "a week in Paris" },
 ];
 
-/** Date night ideas. Small costs, real affection. */
+/** Hangout ideas: date nights and fun outings. Small costs, real affection. */
 export const DATE_PLACES = [
   { id: "dinner", name: "Quiet dinner", cost: 20_000, affection: 4, line: "a quiet dinner at a small restaurant", detail: "A table for two at a quiet restaurant." },
   { id: "cinema", name: "Cinema night", cost: 10_000, affection: 3, line: "a cinema night", detail: "Two tickets, popcorn and a late film." },
   { id: "picnic", name: "Park picnic", cost: 5_000, affection: 3, line: "a picnic in the park", detail: "A blanket, fruit and an afternoon in the open air." },
+  { id: "safari", name: "Safari trip", cost: 45_000, affection: 6, line: "a trip to the safari park", detail: "A guided drive out to see the animals up close." },
+  { id: "theme-park", name: "Theme park visit", cost: 35_000, affection: 6, line: "a day at the theme park", detail: "Rides, games and sweet treats from morning to dusk." },
+  { id: "beach", name: "Beach day", cost: 15_000, affection: 4, line: "a day at the beach", detail: "Sand, shallow water and cold drinks under an umbrella." },
+  { id: "live-music", name: "Live music night", cost: 25_000, affection: 5, line: "a night of live music", detail: "A small band, good seats and a late finish." },
+  { id: "museum", name: "Museum date", cost: 8_000, affection: 3, line: "an afternoon at the museum", detail: "Old art, quiet halls and a slow walk through the city story." },
+  { id: "boat", name: "Boat ride", cost: 18_000, affection: 5, line: "a boat ride on the lagoon", detail: "A slow cruise with the wind and the city lights." },
+  { id: "cooking", name: "Cooking class", cost: 22_000, affection: 5, line: "a cooking class for two", detail: "One pot, two aprons and a meal you cook together." },
 ];
 
 /** Rival suitor rules for Kemi when the player stalls after the gate. */
@@ -190,6 +210,16 @@ export const DIVORCE_PERSIST_DAYS = 14;
 export const DIVORCE_RETRY_DAYS = 30;
 /** A divorced player waits this long before marrying again. */
 export const REMARRIAGE_COOLDOWN_DAYS = 14;
+/** After a divorce the ex-wife cannot be asked out again for this many days. */
+export const EX_DATING_COOLDOWN_DAYS = 35;
+/** During that cool-off her affection stays capped here. */
+export const EX_WIFE_AFFECTION_CAP = 60;
+/** A suitor comes for the ex-wife only after this many calendar months at least. */
+export const SUITOR_MIN_MONTHS = 3;
+/** The suitor month is worked out from her nature, never fixed to one date. */
+export function suitorMonthsFor(npcId: string): number {
+  return SUITOR_MIN_MONTHS + (profileFor(npcId).wish % 3);
+}
 
 const PRIVATE_NPCS = new Set(["npc-tosin-park"]);
 
@@ -202,10 +232,24 @@ export function likesPrivacy(npcId: string): boolean {
   return /\b(reserved|guarded|keeps? (?:her|his|their) (?:arrangements )?to (?:her|him|them)sel(?:f|ves)|keeps? (?:her|his) distance|private (?:person|woman|man|by nature|about))\b/i.test(text);
 }
 
+/** Days left in the ex-wife dating cool-off. Zero when she is not an ex-wife. */
+export function exWifeCooldownLeft(playerId: string, npcId: string, now: string): number {
+  const row = one(
+    "SELECT divorced_at FROM courtships WHERE player_id = ? AND npc_id = ? AND divorced_at IS NOT NULL",
+    playerId,
+    npcId,
+  );
+  if (!row?.divorced_at) return 0;
+  const since = daysBetween(String(row.divorced_at), now);
+  return since >= EX_DATING_COOLDOWN_DAYS ? 0 : EX_DATING_COOLDOWN_DAYS - since;
+}
+
 /** Highest affection this woman can reach with the player right now. */
 export function affectionCapFor(playerId: string, npcId: string): number {
   if (isSexWorker(npcId)) return 5;
   if (spouseNpcId(playerId) === npcId) return AFFECTION_CAP_WIFE;
+  const now = String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
+  if (exWifeCooldownLeft(playerId, npcId, now) > 0) return EX_WIFE_AFFECTION_CAP;
   if (isOldFriend(npcId)) return AFFECTION_CAP_FRIEND;
   return AFFECTION_CAP_OTHER;
 }
@@ -790,6 +834,11 @@ function askBlock(playerId: string, npcId: string, now: string): string | null {
   if (["family", "mother", "father", "sibling", "daughter", "son"].includes(String(rel.kind ?? ""))) {
     return "That is family. You cannot ask her out.";
   }
+  // An ex-wife cannot be dated at once. She needs the full cool-off first.
+  const coolLeft = exWifeCooldownLeft(playerId, npcId, now);
+  if (coolLeft > 0) {
+    return `You divorced ${firstName(npc.name)}. The cool-off is ${EX_DATING_COOLDOWN_DAYS} days. You can ask her out again in ${coolLeft} game day${coolLeft === 1 ? "" : "s"}.`;
+  }
   if (spouseNpcId(playerId)) return "You are married.";
   if (fianceOf(playerId)) return "You are engaged. Settle the wedding first.";
   const avail = availabilityFor(playerId, npcId);
@@ -809,10 +858,16 @@ function askBlock(playerId: string, npcId: string, now: string): string | null {
     }
   }
   const privatePerson = likesPrivacy(npcId);
-  const needTrust = p.askTrust + (privatePerson ? 5 : 0);
-  const needAffection = p.askAffection + (privatePerson ? 10 : 0);
+  const herAge = Number(npc.age ?? 0);
+  const myAge = playerAgeFor(playerId, now);
+  const olderBy = herAge > myAge ? herAge - myAge : 0;
+  // In Lekota men are usually older. An older woman takes longer to agree.
+  const ageTrust = Math.min(10, olderBy * 2);
+  const ageAffection = Math.min(12, olderBy * 3);
+  const needTrust = p.askTrust + (privatePerson ? 5 : 0) + ageTrust;
+  const needAffection = p.askAffection + (privatePerson ? 10 : 0) + ageAffection;
   if (b.trust < needTrust || b.respect < p.askRespect || b.affection < needAffection) {
-    return `${firstName(npc.name)} is not ready to date you yet. She needs more trust (${needTrust}) and affection (${needAffection}).${privatePerson ? " She likes her privacy and warms up slowly." : ""}`;
+    return `${firstName(npc.name)} is not ready to date you yet. She needs more trust (${needTrust}) and affection (${needAffection}).${privatePerson ? " She likes her privacy and warms up slowly." : ""}${olderBy > 0 ? ` She is ${olderBy} year${olderBy === 1 ? "" : "s"} older than you, and she is careful about age.` : ""}`;
   }
   return null;
 }
@@ -1682,6 +1737,61 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       kemi.stage = "friend";
     }
   }
+  // 3b. A suitor comes for an ex-wife only after the minimum months.
+  for (const row of rows) {
+    const npcId = String(row.npc_id);
+    if (!row.divorced_at || row.death_date || row.rival_accepted_at) continue;
+    if (["dating", "engaged", "married"].includes(String(row.stage))) continue;
+    const exName = String(row.name ?? "She");
+    const exFirst = firstName(exName);
+    if (row.rival_at) {
+      if (now >= addDays(String(row.rival_at), RIVAL_WAIT_DAYS)) {
+        const rival = String(row.rival_name ?? "another man");
+        run(
+          "UPDATE courtships SET rival_accepted_at = ?, updated_at = ? WHERE id = ?",
+          now,
+          now,
+          row.id,
+        );
+        run(
+          "UPDATE relationships SET affection = MAX(15, MIN(affection, 40)), summary = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
+          `She is engaged to ${rival} now.`,
+          now,
+          playerId,
+          npcId,
+        );
+        hook.notify(
+          playerId,
+          "messages",
+          `${exFirst} is engaged to someone else`,
+          `${exName} accepted ${rival}'s proposal. She will not date you now.`,
+          null,
+          { sender: exName, action: "/life?focus=romance", priority: "high" },
+        );
+        hook.recordEvent(playerId, "romance.ex_suitor_accepted", { npcId, rival }, "simulation");
+      }
+      continue;
+    }
+    const suitorAt = addMonths(String(row.divorced_at), suitorMonthsFor(npcId));
+    if (now < suitorAt) continue;
+    const rival = rivalNameFor(playerId);
+    run(
+      "UPDATE courtships SET rival_at = ?, rival_name = ?, updated_at = ? WHERE id = ?",
+      now,
+      rival,
+      now,
+      row.id,
+    );
+    hook.notify(
+      playerId,
+      "messages",
+      `A suitor is asking about ${exFirst}`,
+      `${rival} has been asking ${exName} out. She has not said yes yet, but she will not wait forever.`,
+      null,
+      { sender: exName, action: "/life?focus=romance", priority: "high" },
+    );
+    hook.recordEvent(playerId, "romance.ex_suitor", { npcId, rival }, "simulation");
+  }
   if (kemi && !kemi.death_date && !taken && !kemi.rival_accepted_at) {
     const stage = String(kemi.stage);
     const push = kemi.pushed_at ? String(kemi.pushed_at) : null;
@@ -2287,9 +2397,10 @@ function finalizeDivorce(
     courtship.id,
   );
   run(
-    `UPDATE relationships SET kind = 'friend', phone_shared = 1, summary = ?, trust = MAX(10, trust - ?), affection = MAX(15, affection - 10),
+    `UPDATE relationships SET kind = 'friend', phone_shared = 1, summary = ?, trust = MAX(10, trust - ?),
+       affection = MIN(${EX_WIFE_AFFECTION_CAP}, MAX(15, affection - 10)),
        affection_day = NULL, affection_today = 0, affection_streak = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
-    `You divorced ${wifeName}. She took half of your shared assets and property under the 50:50 prenup.`,
+    `You divorced ${wifeName}. She took half of your shared assets and property under the 50:50 prenup. You need time before you can date again.`,
     10 + extraTrustDrop,
     now,
     playerId,
@@ -2600,6 +2711,8 @@ export interface RomanceCandidate {
   rivalDaysLeft: number;
   leftPartner: boolean;
   recentlyRejected: boolean;
+  exWife: boolean;
+  exDaysLeft: number;
 }
 
 export function romanceOverview(playerId: string) {
@@ -2610,18 +2723,20 @@ export function romanceOverview(playerId: string) {
   const fiance = fianceOf(playerId);
   const rows = many(
     `SELECT r.npc_id AS npc_id, c.stage, c.started_at, c.proposed_at, c.proposed_by, c.wedding_at, c.wedding_venue, c.last_interaction_at,
-            c.rival_at, c.rival_name, c.rival_accepted_at, c.partner_left_at, c.rejected_at,
+            c.rival_at, c.rival_name, c.rival_accepted_at, c.partner_left_at, c.rejected_at, c.divorced_at,
             n.name, n.role, n.age, n.gender, n.death_date, r.trust, r.respect, r.affection, r.kind
      FROM relationships r
      JOIN npcs n ON n.id = r.npc_id
      LEFT JOIN courtships c ON c.player_id = r.player_id AND c.npc_id = r.npc_id
      WHERE r.player_id = ? AND n.gender = 'female' AND n.death_date IS NULL AND n.age >= 21 AND COALESCE(n.extra, 0) = 0
        AND r.kind NOT IN ('family','mother','father','sibling','daughter','son')
-       AND (r.affection >= 65 OR COALESCE(c.stage, 'friend') IN ('engaged','married'))
+       AND (r.affection >= 65 OR COALESCE(c.stage, 'friend') IN ('engaged','married')
+            OR (c.divorced_at IS NOT NULL AND c.divorced_at >= ?))
      ORDER BY CASE COALESCE(c.stage, 'friend')
        WHEN 'engaged' THEN 0 WHEN 'married' THEN 1 WHEN 'dating' THEN 2 ELSE 3 END,
        COALESCE(c.last_interaction_at, r.updated_at) DESC, r.affection DESC`,
     playerId,
+    new Date(Date.parse(now) - EX_DATING_COOLDOWN_DAYS * 86400000).toISOString(),
   );
   const candidates: RomanceCandidate[] = rows.map((row) => {
     const npcId = String(row.npc_id);
@@ -2642,6 +2757,7 @@ export function romanceOverview(playerId: string) {
     const rivalDaysLeft =
       rivalAt && avail.availability !== "taken" ? Math.max(0, RIVAL_WAIT_DAYS - daysBetween(rivalAt, now)) : 0;
     const recentlyRejected = cRow.rejected_at ? daysBetween(String(cRow.rejected_at), now) < REJECTION_COOLDOWN_DAYS : false;
+    const exDaysLeft = cRow.divorced_at ? Math.max(0, EX_DATING_COOLDOWN_DAYS - daysBetween(String(cRow.divorced_at), now)) : 0;
     return {
       npc_id: npcId,
       name: String(row.name),
@@ -2673,6 +2789,8 @@ export function romanceOverview(playerId: string) {
       rivalDaysLeft,
       leftPartner: Boolean(row.partner_left_at),
       recentlyRejected,
+      exWife: Boolean(cRow.divorced_at),
+      exDaysLeft,
     };
   });
   const spouseCandidate = candidates.find((c) => c.stage === "married") ?? null;
@@ -2742,8 +2860,9 @@ export function romanceOverview(playerId: string) {
       ],
     });
   }
+  // The wedding and honeymoon stories stay forever. Hangout stories flush after 3 months.
   const ceremonyRaw = parseJson<Record<string, unknown> | null>(plan?.ceremony, null);
-  if (ceremonyRaw && inWindow(String(ceremonyRaw.at ?? ""))) {
+  if (ceremonyRaw) {
     stories.push({
       id: "wedding",
       kind: "wedding",
@@ -2756,7 +2875,7 @@ export function romanceOverview(playerId: string) {
       reactions: (ceremonyRaw.reactions as string[]) ?? [],
     });
   }
-  if (honeymoonStory && inWindow(String(honeymoonStory.at ?? ""))) {
+  if (honeymoonStory) {
     stories.push({
       id: "honeymoon",
       kind: "honeymoon",
@@ -2905,11 +3024,25 @@ export function romanceContextFor(playerId: string, npcId: string, now: string) 
   const rivalAt = courtship?.rival_at ? String(courtship.rival_at) : null;
   const rivalDaysLeft = rivalAt && !courtship?.rival_accepted_at ? Math.max(0, RIVAL_WAIT_DAYS - daysBetween(rivalAt, now)) : 0;
   const recentlyRejected = Boolean(courtship?.rejected_at) && daysBetween(String(courtship?.rejected_at), now) < REJECTION_COOLDOWN_DAYS;
+  const myAge = playerAgeFor(playerId, now);
+  const herAge = Number(one("SELECT age FROM npcs WHERE id = ?", npcId)?.age ?? 0);
+  const ageGap = herAge - myAge;
+  const ageNote =
+    ageGap > 0
+      ? `She is ${ageGap} year${ageGap === 1 ? "" : "s"} older than the player. In Lekota men are usually older, so she is careful and takes longer to agree.`
+      : ageGap < 0
+        ? `The player is ${-ageGap} year${ageGap === -1 ? "" : "s"} older than her.`
+        : "They are the same age.";
   return {
     stage,
     gateOpen: romanceGateOpen(now),
     gateAt: ROMANCE_GATE_AT,
     wish: profile.wish,
+    playerAge: myAge,
+    herAge,
+    ageGap,
+    ageNote,
+    exWifeCoolOffDaysLeft: exWifeCooldownLeft(playerId, npcId, now),
     isFriend: isOldFriend(npcId),
     isKemi: npcId === "npc-kemi",
     likesPrivacy: likesPrivacy(npcId),

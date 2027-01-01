@@ -683,8 +683,12 @@ CREATE TABLE IF NOT EXISTS kemi_accounts (
 );
 `);
 
-// The adoptions table must exist before older saves get the new column.
+// The adoptions table must exist before older saves get the new columns.
 ensureColumn("adoptions", "dismissed", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("adoptions", "preferred_age_group", "TEXT");
+ensureColumn("adoptions", "spouse_consent", "TEXT");
+ensureColumn("adoptions", "spouse_npc_id", "TEXT");
+ensureColumn("adoptions", "consent_at", "TEXT");
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS households (

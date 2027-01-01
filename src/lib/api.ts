@@ -510,7 +510,12 @@ export const api = {
     request<{ message: string; state: GameState }>("/api/romance/buyout", { playerKey: getPlayerKey(), assetId }),
   romanceClosure: (npcId?: string) =>
     request<{ message: string; state: GameState }>("/api/romance/closure", { playerKey: getPlayerKey(), npcId }),
-  adoptionStart: () => request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey() }),
+  adoptionStart: (ageGroup?: string) =>
+    request<{ message: string; state: GameState }>("/api/adoption/start", { playerKey: getPlayerKey(), ageGroup }),
+  adoptionConsent: () =>
+    request<{ message: string; state: GameState }>("/api/adoption/consent", { playerKey: getPlayerKey() }),
+  adoptionPickChild: (childId: string) =>
+    request<{ message: string; state: GameState }>("/api/adoption/pick-child", { playerKey: getPlayerKey(), childId }),
   adoptionClear: () => request<{ message: string; state: GameState }>("/api/adoption/clear", { playerKey: getPlayerKey() }),
   adoptionWithdraw: () => request<{ message: string; state: GameState }>("/api/adoption/withdraw", { playerKey: getPlayerKey() }),
   familyRegisterBirth: (visitId: string) =>

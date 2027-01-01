@@ -6,6 +6,8 @@ import {
   GameError,
   addContactByNumber,
   adoptionClear,
+  adoptionConsent,
+  adoptionPickChild,
   adoptionStart,
   adoptionWithdraw,
   advanceTime,
@@ -808,9 +810,31 @@ app.post("/api/romance/reset", (req, res, next) => {
   }
 });
 
-app.post("/api/adoption/start", (req, res) => {
-  const player = requirePlayer(req.body?.playerKey);
-  res.json(adoptionStart(player.id as string));
+app.post("/api/adoption/start", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(adoptionStart(player.id as string, req.body?.ageGroup));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/adoption/consent", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(adoptionConsent(player.id as string));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/adoption/pick-child", (req, res, next) => {
+  try {
+    const player = requirePlayer(req.body?.playerKey);
+    res.json(adoptionPickChild(player.id as string, req.body?.childId));
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.post("/api/adoption/clear", (req, res) => {

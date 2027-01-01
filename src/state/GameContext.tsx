@@ -125,7 +125,9 @@ interface GameContextValue {
   finalCare: (choice: "loved-ones" | "affairs" | "rest") => Promise<string | null>;
   nameChild: (pregnancyId: string, firstName: string, surname: string, delegate: boolean) => Promise<string | null>;
   registerBirth: (visitId: string) => Promise<string | null>;
-  startAdoption: () => Promise<string | null>;
+  startAdoption: (ageGroup?: string) => Promise<string | null>;
+  adoptionConsent: () => Promise<string | null>;
+  adoptionPickChild: (childId: string) => Promise<string | null>;
   clearAdoption: () => Promise<string | null>;
   withdrawAdoption: () => Promise<string | null>;
   askOut: (npcId: string) => Promise<string | null>;
@@ -1174,7 +1176,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
     [act],
   );
   const registerBirth = useCallback((visitId: string) => act("family", () => api.familyRegisterBirth(visitId)), [act]);
-  const startAdoption = useCallback(() => act("adoption", () => api.adoptionStart()), [act]);
+  const startAdoption = useCallback((ageGroup?: string) => act("adoption", () => api.adoptionStart(ageGroup)), [act]);
+  const adoptionConsent = useCallback(() => act("adoption", () => api.adoptionConsent()), [act]);
+  const adoptionPickChild = useCallback((childId: string) => act("adoption", () => api.adoptionPickChild(childId)), [act]);
   const clearAdoption = useCallback(() => act("adoption", () => api.adoptionClear()), [act]);
   const withdrawAdoption = useCallback(() => act("adoption", () => api.adoptionWithdraw()), [act]);
   const askOut = useCallback((npcId: string) => act("romance", () => api.romanceAsk(npcId)), [act]);
@@ -1382,6 +1386,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       nameChild,
       registerBirth,
       startAdoption,
+      adoptionConsent,
+      adoptionPickChild,
       clearAdoption,
       withdrawAdoption,
       askOut,
@@ -1480,6 +1486,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
       nameChild,
       registerBirth,
       startAdoption,
+      adoptionConsent,
+      adoptionPickChild,
       clearAdoption,
       withdrawAdoption,
       askOut,

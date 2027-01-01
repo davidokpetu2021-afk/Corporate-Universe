@@ -1175,6 +1175,8 @@ export interface RomanceCandidateInfo {
   rivalDaysLeft: number;
   leftPartner: boolean;
   recentlyRejected: boolean;
+  exWife: boolean;
+  exDaysLeft: number;
 }
 
 export interface CeremonyInfo {
@@ -1343,6 +1345,7 @@ export interface AdoptionInfo {
   totalFees: number;
   withdrawFine: number;
   capacity: number;
+  ageGroups: { id: string; label: string; min: number; max: number }[];
   steps: { id: string; label: string; done: boolean; current: boolean }[];
   adoption: {
     id: string;
@@ -1353,8 +1356,15 @@ export interface AdoptionInfo {
     stageAt: string;
     waitUntil: string | null;
     courtAt: string | null;
+    nextCourtAt: string | null;
     approved: boolean | null;
     note: string | null;
+    preferredAgeGroup: string;
+    preferredAgeLabel: string;
+    spouseRequired: boolean;
+    spouseConsent: string;
+    spouseName: string | null;
+    availableChildren: { id: string; name: string; age: number; gender: string }[];
   } | null;
   past: { stage: string; child_name: string | null; approved: number | null; started_at: string; note: string | null }[];
 }
