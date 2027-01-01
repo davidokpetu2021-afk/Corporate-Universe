@@ -442,7 +442,7 @@ export default function LocationScreen() {
                   disabled={locked || asleep}
                   onClick={() => navigate(`/people/talk/${p.npc_id}`)}
                 >
-                  <Avatar name={p.name} npcId={p.npc_id} />
+                  <Avatar name={p.name} npcId={p.npc_id} role={p.role} age={p.age} />
                   <div className="grow col">
                     <span style={{ fontWeight: 600, fontSize: 13.5 }}>
                       {p.name}

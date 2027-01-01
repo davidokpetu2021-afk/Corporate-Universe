@@ -17,6 +17,17 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
+/** Whole years between a birth date and the game clock. */
+function ageFromBirth(birth: string, nowIso: string): number | null {
+  const b = new Date(birth);
+  const n = new Date(nowIso);
+  if (Number.isNaN(b.getTime()) || Number.isNaN(n.getTime())) return null;
+  let years = n.getUTCFullYear() - b.getUTCFullYear();
+  const month = n.getUTCMonth() - b.getUTCMonth();
+  if (month < 0 || (month === 0 && n.getUTCDate() < b.getUTCDate())) years -= 1;
+  return Math.max(0, years);
+}
+
 type LifeTab = "family" | "romance" | "stories";
 const LIFE_FOCUS: Record<string, LifeTab> = {
   family: "family",
@@ -177,7 +188,7 @@ export default function LifeScreen() {
             <>
               <div className="row between">
                 <div className="row" style={{ gap: 10 }}>
-                  <Avatar name={family.spouse.name} npcId={family.spouse.id} />
+                  <Avatar name={family.spouse.name} npcId={family.spouse.id} role={family.spouse.role} />
                   <span style={{ fontWeight: 650 }}>{family.spouse.name}</span>
                 </div>
                 <span className="pill good">Married</span>
@@ -288,7 +299,13 @@ export default function LifeScreen() {
             <div className="list">
               {family.children.map((child) => (
                 <div key={child.id} className="list-item">
-                  <Avatar name={child.name} npcId={child.id} size="sm" />
+                  <Avatar
+                    name={child.name}
+                    npcId={child.id}
+                    size="sm"
+                    role="Child"
+                    age={ageFromBirth(child.birth_date, state.save.now)}
+                  />
                   <span className="grow">
                     {child.name} · {child.gender}
                   </span>
@@ -355,7 +372,7 @@ export default function LifeScreen() {
                     <div className="list">
                       {adoption.adoption.availableChildren.map((child) => (
                         <div key={child.id} className="list-item">
-                          <Avatar name={child.name} npcId={child.id} size="sm" />
+                          <Avatar name={child.name} npcId={child.id} size="sm" role="Child" age={child.age} />
                           <span className="small grow">
                             {child.name} · {child.gender} · age {child.age}
                           </span>

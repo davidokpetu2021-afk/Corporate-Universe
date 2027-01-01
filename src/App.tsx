@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import Layout from "./components/Layout";
 import LekotaBriefing from "./components/LekotaBriefing";
+import { PortraitViewerHost } from "./components/PortraitViewer";
 
 import { GameProvider, useGame } from "./state/GameContext";
 
@@ -114,6 +115,7 @@ function Root() {
       </Routes>
     </Suspense>
     {briefing ? <LekotaBriefing onClose={() => setBriefing(false)} /> : null}
+    <PortraitViewerHost />
     </>
   );
 }

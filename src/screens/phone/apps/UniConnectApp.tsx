@@ -53,7 +53,7 @@ export function UniConnectApp() {
       {state.posts.map((post) => (
         <Card key={post.id} className={post.kind === "player" ? "accent" : ""}>
           <div className="row" style={{ gap: 10 }}>
-            <Avatar name={post.author_name} npcId={post.author_npc_id ?? undefined} size="sm" />
+            <Avatar name={post.author_name} npcId={post.author_npc_id ?? undefined} size="sm" role={post.author_role} />
             <div className="grow col">
               <span style={{ fontWeight: 650, fontSize: 13 }}>
                 {post.author_name}

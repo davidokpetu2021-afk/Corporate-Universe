@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "re
 import { Link, useLocation } from "react-router-dom";
 import { LineIcon } from "./Icons";
 import { useGame } from "../state/GameContext";
+import { openPortrait } from "./PortraitViewer";
 
 /** Plain text inside a bar, so text built from several parts still logs. */
 function plainText(node: ReactNode): string {
@@ -132,6 +133,8 @@ export function Avatar({
   portraitSrc,
   size = "",
   version,
+  role,
+  age,
 }: {
   name: string;
   npcId?: string;
@@ -140,6 +143,10 @@ export function Avatar({
   size?: "" | "sm" | "lg";
   /** Bump to bypass the browser cache after a look change. */
   version?: string | number | null;
+  /** Job shown in the full-size portrait viewer. */
+  role?: string;
+  /** Age shown in the full-size portrait viewer. */
+  age?: number | string | null;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const initials = name
@@ -159,8 +166,36 @@ export function Avatar({
     ? `${baseSrc}${baseSrc.includes("?") ? "&" : "?"}v=${encodeURIComponent(String(version))}`
     : baseSrc;
   const showImage = Boolean(src) && failedSrc !== src;
+  // Tap a real portrait to open the full-size viewer. Initials stay static.
+  const canOpen = showImage && Boolean(npcId || playerId);
+  const open = () => openPortrait({ name, npcId, playerId, src: src ?? "", role, age });
   return (
-    <div className={`avatar ${size}`}>
+    <div
+      className={`avatar ${size}${canOpen ? " avatar-tap" : ""}`.trim()}
+      role={canOpen ? "button" : undefined}
+      tabIndex={canOpen ? 0 : undefined}
+      aria-label={canOpen ? `View portrait of ${name}` : undefined}
+      onClick={
+        canOpen
+          ? (event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              open();
+            }
+          : undefined
+      }
+      onKeyDown={
+        canOpen
+          ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.stopPropagation();
+                open();
+              }
+            }
+          : undefined
+      }
+    >
       {showImage ? (
         <img
           className="avatar-portrait"

@@ -31,7 +31,6 @@ export default function ProfileScreen() {
   const [lookHair, setLookHair] = useState(state.character.hair);
   const [lookAttire, setLookAttire] = useState(state.character.attire);
   const [lookMessage, setLookMessage] = useState<string | null>(null);
-  const [shareMessage, setShareMessage] = useState<string | null>(null);
   const saveLook = async () => {
     setLookMessage(null);
     const problem = await updateLook({
@@ -189,44 +188,6 @@ export default function ProfileScreen() {
         <div className="row between small">
           <span className="muted">Attire</span>
           <span>{c.attire}</span>
-        </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <a
-            className="btn btn-sm btn-ghost"
-            href={`/api/portrait/player/${encodeURIComponent(c.player_id)}.svg`}
-            download={`${c.first_name}-${c.surname}-portrait.svg`.replace(/\s+/g, "-")}
-          >
-            Download portrait
-          </a>
-          <button
-            type="button"
-            className="btn btn-sm btn-ghost"
-            onClick={async () => {
-              setShareMessage(null);
-              const url = `${window.location.origin}/api/portrait/player/${encodeURIComponent(c.player_id)}.svg`;
-              try {
-                const res = await fetch(url);
-                const blob = await res.blob();
-                const file = new File([blob], `${c.first_name}-${c.surname}-portrait.svg`, { type: "image/svg+xml" });
-                if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
-                  await navigator.share({ files: [file], title: `${c.first_name} ${c.surname}` });
-                  setShareMessage("Portrait shared.");
-                  return;
-                }
-                if (typeof navigator.share === "function") {
-                  await navigator.share({ title: `${c.first_name} ${c.surname}`, url });
-                  return;
-                }
-                await navigator.clipboard.writeText(url);
-                setShareMessage("Portrait link copied.");
-              } catch {
-                setShareMessage("Sharing is not available here. Use Download portrait.");
-              }
-            }}
-          >
-            Share portrait
-          </button>
-          {shareMessage ? <span className="small muted">{shareMessage}</span> : null}
         </div>
         <div className="row between small">
           <span className="muted">Home</span>
