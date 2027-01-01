@@ -140,6 +140,27 @@ export default function LifeScreen() {
         <PageHead title={selectedStory.title} sub={shortDate(selectedStory.at)} />
         <Card>
           <div className="col" style={{ gap: 8 }}>
+            {selectedStory.images && selectedStory.images.length > 0 ? (
+              <div
+                className="row"
+                style={{ gap: 8, flexWrap: "wrap", justifyContent: "center" }}
+              >
+                {selectedStory.images.map((src, i) => (
+                  <img
+                    key={`img-${i}`}
+                    src={src}
+                    alt=""
+                    style={{
+                      width: "100%",
+                      maxWidth: 320,
+                      borderRadius: 8,
+                      objectFit: "cover",
+                      aspectRatio: "16 / 9",
+                    }}
+                  />
+                ))}
+              </div>
+            ) : null}
             {selectedStory.lines.map((line, i) => (
               <span key={`line-${i}`} className="small">
                 {line}

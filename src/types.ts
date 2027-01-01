@@ -1232,6 +1232,7 @@ export interface RomanceStoryInfo {
   at: string;
   lines: string[];
   reactions?: string[];
+  images?: string[];
 }
 
 export interface PropertyBuyoutInfo {

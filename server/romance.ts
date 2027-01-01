@@ -2848,6 +2848,7 @@ export function romanceOverview(playerId: string) {
     const t = Date.parse(String(iso));
     return Number.isFinite(t) && t >= cutoffMs;
   };
+  const playerPortraitUrl = `/api/portrait/player/${encodeURIComponent(playerId)}.svg`;
   if (inWindow(START_TIME) && daysBetween(START_TIME, now) <= 90) {
     stories.push({
       id: "day1",
@@ -2858,11 +2859,15 @@ export function romanceOverview(playerId: string) {
         "You arrived in Lekota with a small savings and a LinkedWork profile.",
         "The city is loud, the rent is due, and the first job interview matters.",
       ],
+      images: ["/story-scenes/day1.jpg", playerPortraitUrl],
     });
   }
   // The wedding and honeymoon stories stay forever. Hangout stories flush after 3 months.
   const ceremonyRaw = parseJson<Record<string, unknown> | null>(plan?.ceremony, null);
   if (ceremonyRaw) {
+    const spouseId = spouseNpcId(playerId);
+    const weddingImages = ["/story-scenes/wedding.jpg", playerPortraitUrl];
+    if (spouseId) weddingImages.push(`/api/portrait/${encodeURIComponent(spouseId)}.svg`);
     stories.push({
       id: "wedding",
       kind: "wedding",
@@ -2873,9 +2878,13 @@ export function romanceOverview(playerId: string) {
         ...((ceremonyRaw.lines as string[]) ?? []),
       ],
       reactions: (ceremonyRaw.reactions as string[]) ?? [],
+      images: weddingImages,
     });
   }
   if (honeymoonStory) {
+    const spouseId = spouseNpcId(playerId);
+    const honeymoonImages = ["/story-scenes/honeymoon.jpg", playerPortraitUrl];
+    if (spouseId) honeymoonImages.push(`/api/portrait/${encodeURIComponent(spouseId)}.svg`);
     stories.push({
       id: "honeymoon",
       kind: "honeymoon",
@@ -2883,26 +2892,47 @@ export function romanceOverview(playerId: string) {
       at: String(honeymoonStory.at),
       lines: (honeymoonStory.lines as string[]) ?? [],
       reactions: (honeymoonStory.reactions as string[]) ?? [],
+      images: honeymoonImages,
     });
   }
   if (divorceTalk && inWindow(String(divorceTalk.at ?? ""))) {
+    const divorceImages = ["/story-scenes/divorce-talk.jpg", playerPortraitUrl];
+    const divorceNpcId = talkRow?.npc_id ? String(talkRow.npc_id) : null;
+    if (divorceNpcId) divorceImages.push(`/api/portrait/${encodeURIComponent(divorceNpcId)}.svg`);
     stories.push({
       id: "divorce-talk",
       kind: "divorce",
       title: `Divorce talk · ${shortDate(String(divorceTalk.at))}${divorceTalk.npcName ? ` · ${divorceTalk.npcName}` : ""}`,
       at: String(divorceTalk.at),
       lines: divorceTalk.lines,
+      images: divorceImages,
     });
   }
   if (closureTalk && inWindow(String(closureTalk.at ?? ""))) {
+    const closureImages = ["/story-scenes/divorce-talk.jpg", playerPortraitUrl];
+    const closureNpcId = closureRow?.npc_id ? String(closureRow.npc_id) : null;
+    if (closureNpcId) closureImages.push(`/api/portrait/${encodeURIComponent(closureNpcId)}.svg`);
     stories.push({
       id: "closure-talk",
       kind: "closure",
       title: `Closure talk · ${shortDate(String(closureTalk.at))}${closureTalk.npcName ? ` · ${closureTalk.npcName}` : ""}`,
       at: String(closureTalk.at),
       lines: closureTalk.lines,
+      images: closureImages,
     });
   }
+  const DATE_SCENE: Record<string, string> = {
+    dinner: "/story-scenes/date-dinner.jpg",
+    cinema: "/story-scenes/date-cinema.jpg",
+    picnic: "/story-scenes/date-picnic.jpg",
+    safari: "/story-scenes/date-picnic.jpg",
+    "theme-park": "/story-scenes/date-picnic.jpg",
+    beach: "/story-scenes/date-picnic.jpg",
+    "live-music": "/story-scenes/date-dinner.jpg",
+    museum: "/story-scenes/date-cinema.jpg",
+    boat: "/story-scenes/date-dinner.jpg",
+    cooking: "/story-scenes/date-dinner.jpg",
+  };
   // Date night stories from done schedule rows.
   const doneDates = many(
     "SELECT * FROM romance_schedule WHERE player_id = ? AND kind = 'date_night' AND status = 'done' ORDER BY updated_at DESC",
@@ -2914,6 +2944,9 @@ export function romanceOverview(playerId: string) {
     const npc = one("SELECT name FROM npcs WHERE id = ?", String(row.npc_id));
     const first = firstName(npc?.name);
     const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? "")) ?? DATE_PLACES[0];
+    const dateImages = [DATE_SCENE[place.id] ?? "/story-scenes/date-dinner.jpg", playerPortraitUrl];
+    const dateNpcId = String(row.npc_id ?? "");
+    if (dateNpcId) dateImages.push(`/api/portrait/${encodeURIComponent(dateNpcId)}.svg`);
     stories.push({
       id: `date-${String(row.id)}`,
       kind: "date",
@@ -2924,6 +2957,7 @@ export function romanceOverview(playerId: string) {
         `You and ${first} had ${place.line}. It went well.`,
         `${first} texted afterwards about how she felt and how the evening went.`,
       ],
+      images: dateImages,
     });
   }
   // Interview stories from applications.
@@ -2946,6 +2980,7 @@ export function romanceOverview(playerId: string) {
           : `You interviewed for ${String(a.vacancy_title)} at ${String(a.company_name)}. Not selected.`,
         String(a.note ?? ""),
       ].filter(Boolean),
+      images: ["/story-scenes/interview.jpg", playerPortraitUrl],
     });
   }
   stories.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
