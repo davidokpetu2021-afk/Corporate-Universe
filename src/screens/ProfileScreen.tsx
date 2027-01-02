@@ -180,6 +180,10 @@ export default function ProfileScreen() {
         </div>
         <hr className="hr" />
         <div className="row between small">
+          <span className="muted">Gender</span>
+          <span>{c.gender === "female" ? "Woman" : "Man"}</span>
+        </div>
+        <div className="row between small">
           <span className="muted">Appearance</span>
           <span>
             {c.face} face · {c.hair.toLowerCase()} hair · {c.skin_tone} tone

@@ -1255,7 +1255,7 @@ export interface RomanceInfo {
   outfits: { id: string; name: string; line: string }[];
   vowStyles: { id: string; name: string }[];
   honeymoons: { id: string; name: string; cost: number; days: number; line: string }[];
-  datePlaces: { id: string; name: string; cost: number; affection: number; line: string; detail: string }[];
+  datePlaces: { id: string; name: string; cost: number; affection: number; line: string; detail: string; kind?: "date" | "hangout" }[];
   married: boolean;
   engaged: boolean;
   spouse: {

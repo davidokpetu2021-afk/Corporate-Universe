@@ -193,6 +193,17 @@ export function backfillGenders(): void {
   }
 }
 
+/** Old player saves may have no saved gender. Fill it once from the name. */
+export function backfillPlayerGenders(): void {
+  const rows = many("SELECT player_id, first_name, surname, gender FROM characters");
+  for (const row of rows) {
+    const stored = String(row.gender ?? "").trim().toLowerCase();
+    if (stored === "male" || stored === "female") continue;
+    const gender = genderForNpc(`${String(row.first_name ?? "")} ${String(row.surname ?? "")}`);
+    run("UPDATE characters SET gender = ? WHERE player_id = ?", gender, row.player_id);
+  }
+}
+
 /** Give every NPC a date of birth that matches their seeded age. */
 export function backfillBirthDates(): void {
   const rows = many("SELECT id, age, name FROM npcs WHERE birth_date IS NULL");

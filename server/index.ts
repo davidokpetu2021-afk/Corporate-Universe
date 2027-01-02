@@ -101,6 +101,7 @@ import { finalCareChoice } from "./family.ts";
 import { hashText, portraitForNpc, portraitForPlayer, portraitPreview } from "./portraits.ts";
 import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, closureTalk, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
+import { sceneFileFor, scenePathFor, sceneVersion } from "./storyScenes.ts";
 import { RuleError } from "./hooks.ts";
 import { one } from "./domain.ts";
 import {
@@ -1094,42 +1095,21 @@ app.get("/api/portrait/:id", (req, res) => {
 // One picture per story: the scene with both people cut into it. The player
 // stands on the left and the partner on the right. The image is one SVG so
 // the story screen shows a single picture.
-const STORY_SCENE_FILES: Record<string, string> = {
-  day1: "day1.svg",
-  "wedding-gracefield-community-church": "wedding-gracefield-community-church.svg",
-  "wedding-civic-square": "wedding-civic-square.svg",
-  "wedding-unity-community-park": "wedding-unity-community-park.svg",
-  "honeymoon-nairobi": "honeymoon-nairobi.svg",
-  "honeymoon-cape-town": "honeymoon-cape-town.svg",
-  "honeymoon-paris": "honeymoon-paris.svg",
-  "divorce-talk": "divorce-talk.svg",
-  "closure-talk": "closure-talk.svg",
-  interview: "interview.svg",
-  "date-dinner": "date-dinner.svg",
-  "date-cinema": "date-cinema.svg",
-  "date-picnic": "date-picnic.svg",
-  "date-safari": "date-safari.svg",
-  "date-theme-park": "date-theme-park.svg",
-  "date-beach": "date-beach.svg",
-  "date-live-music": "date-live-music.svg",
-  "date-museum": "date-museum.svg",
-  "date-boat": "date-boat.svg",
-  "date-cooking": "date-cooking.svg",
-};
 const storySceneCache = new Map<string, { body: string; etag: string }>();
 app.get("/api/story-scene", (req, res) => {
   const scene = typeof req.query.scene === "string" ? req.query.scene : "";
   const playerId = typeof req.query.player === "string" ? req.query.player : "";
   const npcId = typeof req.query.npc === "string" ? req.query.npc : "";
-  const file = STORY_SCENE_FILES[scene];
+  const file = sceneFileFor(scene);
   if (!file || !playerId) {
     res.status(404).json({ error: "Scene not found." });
     return;
   }
-  const key = `${scene}|${playerId}|${npcId}`;
+  const version = sceneVersion(scene);
+  const key = `${scene}|${playerId}|${npcId}|v${version}`;
   let hit = storySceneCache.get(key);
   if (!hit) {
-    const scenePath = [resolve("dist/story-scenes", file), resolve("public/story-scenes", file)].find((p) => existsSync(p));
+    const scenePath = scenePathFor(scene);
     if (!scenePath) {
       res.status(404).json({ error: "Scene image not found." });
       return;

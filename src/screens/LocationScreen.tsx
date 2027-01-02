@@ -450,7 +450,7 @@ export default function LocationScreen() {
                       {p.is_contact ? <span className="pill accent" style={{ marginLeft: 6 }}>Contact</span> : null}
                     </span>
                     <span className="small muted">
-                      {p.role}
+                      {p.gender_label ?? (p.gender === "female" ? "Woman" : "Man")} · {p.role}
                       {p.company_name ? ` · ${p.company_name}` : ""} · level {p.rank}
                     </span>
                   </div>

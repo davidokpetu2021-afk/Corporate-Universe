@@ -941,12 +941,16 @@ export default function LifeScreen() {
                 Close
               </button>
             </div>
+            <span className="small muted">A date night is a type of hangout. Pick an idea.</span>
             <div className="list">
               {datePlaces.map((p) => (
                 <div key={p.id} className="list-item" style={{ gap: 8 }}>
                   <div className="col grow" style={{ gap: 2 }}>
                     <span className="small" style={{ fontWeight: 600 }}>
-                      {p.name}
+                      {p.name}{" "}
+                      <span className="pill" style={{ marginLeft: 4 }}>
+                        {p.kind === "hangout" ? "Hangout" : "Date night"}
+                      </span>
                     </span>
                     <span className="small muted">{p.detail}</span>
                   </div>

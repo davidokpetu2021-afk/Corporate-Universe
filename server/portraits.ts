@@ -491,8 +491,9 @@ export function playerTraitsFor(look: PlayerLook): PortraitTraits {
   t.outfit = OUTFITS.find((o) => o.label === attire.outfit) ?? t.outfit;
   t.outfitType = female ? attire.female : attire.male;
   // The player avatar shows only the chosen look. No random extras.
+  // Facial hair still follows the gender rule: men 20 and above keep the
+  // beard that traitsFor picked, and women and younger men have none.
   t.headwear = "none";
-  t.facialHair = "none";
   t.glasses = "none";
   t.earrings = false;
   t.necklace = false;

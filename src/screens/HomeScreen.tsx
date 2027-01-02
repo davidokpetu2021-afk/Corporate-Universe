@@ -246,8 +246,8 @@ export default function HomeScreen() {
             <div className="grow col" style={{ gap: 6 }}>
               <div className="row between">
                 <span style={{ fontWeight: 600, fontSize: 13.5 }}>{p.name}</span>
-                <span className="small muted truncate" style={{ maxWidth: 130 }}>
-                  {p.role}
+                <span className="small muted truncate" style={{ maxWidth: 160 }}>
+                  {p.role} · {p.gender_label ?? (p.gender === "female" ? "Woman" : "Man")}
                 </span>
               </div>
               <Meter label="Trust" value={p.trust} />

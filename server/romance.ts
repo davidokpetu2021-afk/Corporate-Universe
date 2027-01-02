@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { gameHooks, RuleError } from "./hooks.ts";
 import { START_TIME } from "./world.ts";
+import { sceneVersion } from "./storyScenes.ts";
 
 type Row = Record<string, unknown>;
 
@@ -104,22 +105,37 @@ export const HONEYMOONS = [
   { id: "paris", name: "Paris dream trip", cost: 900_000, days: 7, line: "a week in Paris" },
 ];
 
-/** Hangout ideas: date nights and fun outings. Small costs, real affection. */
-export const DATE_PLACES = [
-  { id: "dinner", name: "Quiet dinner", cost: 20_000, affection: 4, line: "a quiet dinner at a small restaurant", detail: "A table for two at a quiet restaurant." },
-  { id: "cinema", name: "Cinema night", cost: 10_000, affection: 3, line: "a cinema night", detail: "Two tickets, popcorn and a late film." },
-  { id: "picnic", name: "Park picnic", cost: 5_000, affection: 3, line: "a picnic in the park", detail: "A blanket, fruit and an afternoon in the open air." },
-  { id: "safari", name: "Safari trip", cost: 45_000, affection: 6, line: "a trip to the safari park", detail: "A guided drive out to see the animals up close." },
-  { id: "theme-park", name: "Theme park visit", cost: 35_000, affection: 6, line: "a day at the theme park", detail: "Rides, games and sweet treats from morning to dusk." },
-  { id: "beach", name: "Beach day", cost: 15_000, affection: 4, line: "a day at the beach", detail: "Sand, shallow water and cold drinks under an umbrella." },
-  { id: "live-music", name: "Live music night", cost: 25_000, affection: 5, line: "a night of live music", detail: "A small band, good seats and a late finish." },
-  { id: "museum", name: "Museum date", cost: 8_000, affection: 3, line: "an afternoon at the museum", detail: "Old art, quiet halls and a slow walk through the city story." },
-  { id: "boat", name: "Boat ride", cost: 18_000, affection: 5, line: "a boat ride on the lagoon", detail: "A slow cruise with the wind and the city lights." },
-  { id: "cooking", name: "Cooking class", cost: 22_000, affection: 5, line: "a cooking class for two", detail: "One pot, two aprons and a meal you cook together." },
+/** Hangout ideas. A date night is one type of hangout. Small costs, real affection. */
+export type DatePlace = {
+  id: string;
+  name: string;
+  cost: number;
+  affection: number;
+  line: string;
+  detail: string;
+  kind: "date" | "hangout";
+};
+
+export const DATE_PLACES: DatePlace[] = [
+  { id: "dinner", name: "Quiet dinner", cost: 20_000, affection: 4, line: "a quiet dinner at a small restaurant", detail: "A table for two at a quiet restaurant.", kind: "date" },
+  { id: "cinema", name: "Cinema night", cost: 10_000, affection: 3, line: "a cinema night", detail: "Two tickets, popcorn and a late film.", kind: "date" },
+  { id: "picnic", name: "Park picnic", cost: 5_000, affection: 3, line: "a picnic in the park", detail: "A blanket, fruit and an afternoon in the open air.", kind: "date" },
+  { id: "safari", name: "Safari trip", cost: 45_000, affection: 6, line: "a trip to the safari park", detail: "A guided drive out to see the animals up close.", kind: "date" },
+  { id: "theme-park", name: "Theme park visit", cost: 35_000, affection: 6, line: "a day at the theme park", detail: "Rides, games and sweet treats from morning to dusk.", kind: "date" },
+  { id: "beach", name: "Beach day", cost: 15_000, affection: 4, line: "a day at the beach", detail: "Sand, shallow water and cold drinks under an umbrella.", kind: "date" },
+  { id: "live-music", name: "Live music night", cost: 25_000, affection: 5, line: "a night of live music", detail: "A small band, good seats and a late finish.", kind: "date" },
+  { id: "museum", name: "Museum date", cost: 8_000, affection: 3, line: "an afternoon at the museum", detail: "Old art, quiet halls and a slow walk through the city story.", kind: "date" },
+  { id: "boat", name: "Boat ride", cost: 18_000, affection: 5, line: "a boat ride on the lagoon", detail: "A slow cruise with the wind and the city lights.", kind: "hangout" },
+  { id: "cooking", name: "Cooking class", cost: 22_000, affection: 5, line: "a cooking class for two", detail: "One pot, two aprons and a meal you cook together.", kind: "date" },
 ];
 
-/** One distinct scene image for each date place. */
-export const DATE_SCENE: Record<string, string> = {
+/** Label for one hangout idea: a date night or a plain hangout. */
+export function datePlaceLabel(place: { kind?: string }): string {
+  return place.kind === "hangout" ? "Hangout" : "Date night";
+}
+
+/** One distinct scene URL for each hangout place. The URL carries the art version. */
+const DATE_SCENE_BASE: Record<string, string> = {
   dinner: "/story-scenes/date-dinner.svg",
   cinema: "/story-scenes/date-cinema.svg",
   picnic: "/story-scenes/date-picnic.svg",
@@ -131,10 +147,13 @@ export const DATE_SCENE: Record<string, string> = {
   boat: "/story-scenes/date-boat.svg",
   cooking: "/story-scenes/date-cooking.svg",
 };
+export const DATE_SCENE: Record<string, string> = Object.fromEntries(
+  Object.entries(DATE_SCENE_BASE).map(([id, path]) => [id, `${path}?v=${sceneVersion(`date-${id}`)}`]),
+);
 
 /** One picture per story: the scene with both people cut into it. */
 export function storySceneUrl(scene: string, playerId: string, npcId?: string | null): string {
-  const base = `/api/story-scene?scene=${encodeURIComponent(scene)}&player=${encodeURIComponent(playerId)}`;
+  const base = `/api/story-scene?scene=${encodeURIComponent(scene)}&player=${encodeURIComponent(playerId)}&v=${encodeURIComponent(sceneVersion(scene))}`;
   return npcId ? `${base}&npc=${encodeURIComponent(npcId)}` : base;
 }
 
@@ -1567,14 +1586,15 @@ export function planDateNight(playerId: string, rawNpcId: unknown, rawPlaceId?: 
   const spouseId = spouseNpcId(playerId);
   if (spouseId && spouseId !== npcId) throw new RuleError("You are married. Take your spouse on a date.");
   const place = DATE_PLACES.find((p) => p.id === String(rawPlaceId ?? "")) ?? DATE_PLACES[0];
+  const label = datePlaceLabel(place);
   const daysRaw = Number(rawDays ?? 2);
   const days = Number.isFinite(daysRaw) ? Math.max(1, Math.min(14, Math.round(daysRaw))) : 2;
-  if (!gameHooks().charge(playerId, place.cost, "romance", `Date night - ${npc.name}`, now)) {
-    throw new RuleError(`This date night costs ${money(place.cost)}. Your wallet is short.`);
+  if (!gameHooks().charge(playerId, place.cost, "romance", `${label} - ${npc.name}`, now)) {
+    throw new RuleError(`This ${label.toLowerCase()} costs ${money(place.cost)}. Your wallet is short.`);
   }
   const at = addDays(now, days);
   const first = firstName(npc.name);
-  putCalendar(playerId, `romance-date-${playerId}-${npcId}`, `Date night with ${first}`, `${place.name}: ${place.detail}`, at, null);
+  putCalendar(playerId, `romance-date-${playerId}-${npcId}`, `${label} with ${first}`, `${place.name}: ${place.detail}`, at, null);
   run(
     "UPDATE romance_schedule SET status = 'cancelled', updated_at = ? WHERE player_id = ? AND kind = 'date_night' AND npc_id = ? AND status = 'scheduled'",
     now,
@@ -1587,7 +1607,7 @@ export function planDateNight(playerId: string, rawNpcId: unknown, rawPlaceId?: 
     randomUUID(),
     playerId,
     npcId,
-    `Date night with ${first}`,
+    `${label} with ${first}`,
     place.detail,
     place.id,
     at,
@@ -2242,6 +2262,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     }
     if (String(row.at) > now) continue;
     const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? "")) ?? DATE_PLACES[0];
+    const dateLabel = datePlaceLabel(place);
     const dateNpc = one("SELECT name, gender, personality, death_date FROM npcs WHERE id = ?", dateNpcId);
     if (!dateNpc || dateNpc.death_date) continue;
     const dateBars = barsFor(playerId, dateNpcId);
@@ -2268,7 +2289,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     hook.notify(
       playerId,
       "messages",
-      `Date night with ${dateFirst}`,
+      `${dateLabel} with ${dateFirst}`,
       `${dateFirst} texted: "I really enjoyed ${place.line}. ${dateBars.affection >= 70 ? "I felt close to you" : "I felt happy with you"} and I am glad we went. Affection rose."`,
       null,
       { sender: String(dateNpc.name), action: "/life?focus=family" },
@@ -3189,7 +3210,7 @@ export function romanceOverview(playerId: string) {
     stories.push({
       id: `date-${String(row.id)}`,
       kind: "date",
-      title: `Date night · ${datePlace.name} with ${first}`,
+      title: `${datePlaceLabel(datePlace)} · ${datePlace.name} with ${first}`,
       at,
       lines: dateStory.lines,
       reactions: dateStory.reactions,

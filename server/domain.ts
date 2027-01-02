@@ -132,6 +132,7 @@ import {
   auditGendersAtStartup,
   backfillBirthDates,
   backfillGenders,
+  backfillPlayerGenders,
   disperseResidents,
   ensureBisiDistance,
   ensureHouseholds,
@@ -3046,6 +3047,7 @@ backfillBirthDates();
 // Log bad stored genders before the backfill fixes them.
 auditGendersAtStartup();
 backfillGenders();
+backfillPlayerGenders();
 // Kemi starts as a 24-year-old. Repair older saves that seeded her at 29.
 run(
   "UPDATE npcs SET age = 24, birth_date = ? WHERE id = 'npc-kemi' AND (age = 29 OR birth_date IS NULL)",
@@ -5282,7 +5284,8 @@ export function getState(playerId: string) {
       birth_date: person.birth_date ?? null,
       life_stage: person.life_stage ?? null,
       life_stage_label: person.life_stage ? lifeStageFor(Number(person.age ?? 30)).label : null,
-      gender: person.gender ?? null,
+      gender: genderForNpc(String(person.name ?? "")),
+      gender_label: genderForNpc(String(person.name ?? "")) === "female" ? "Woman" : "Man",
       stamina: Number(person.stamina ?? 100),
       household_label: person.household_label ?? null,
       deceased: false,

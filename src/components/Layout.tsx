@@ -29,7 +29,7 @@ const HELP_ROWS: { action: string; keys: string[] }[] = [
 ];
 
 export default function Layout() {
-  const { state, liveNow, error, offline, clearError, markRead, refresh } = useGame();
+  const { state, liveNow, error, offline, clearError, markRead } = useGame();
   const [bellOpen, setBellOpen] = useState(false);
   const [sheet, setSheet] = useState<"help" | "palette" | null>(null);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -217,9 +217,9 @@ export default function Layout() {
         </div>
         <button
           className="btn btn-sm btn-ghost"
-          onClick={() => void refresh()}
-          aria-label="Refresh the game"
-          title="Refresh (reload current state)"
+          onClick={() => window.location.reload()}
+          aria-label="Reload the game"
+          title="Reload the page"
           style={{ paddingInline: 6 }}
         >
           <LineIcon name="refresh" size={19} />

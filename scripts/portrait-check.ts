@@ -24,7 +24,7 @@ const {
 } = await import("../server/portraits.ts");
 const { NPCS, EXTRA_NPCS } = await import("../server/world.ts");
 const { genderForNpcName, isUnisexName } = await import("../server/npcGender.ts");
-const { DATE_PLACES, DATE_SCENE, WEDDING_VENUES, HONEYMOONS } = await import("../server/romance.ts");
+const { DATE_PLACES, DATE_SCENE, WEDDING_VENUES, HONEYMOONS, datePlaceLabel, storySceneUrl } = await import("../server/romance.ts");
 const { inferGender } = await import("../server/portraits.ts");
 const { inheritedChildSeed } = await import("../server/portraits.ts");
 const { updateCharacterLook } = await import("../server/domain.ts");
@@ -246,7 +246,7 @@ try {
     seenScenes.add(scene);
     for (const dir of ["public/story-scenes", "dist/story-scenes"]) {
       if (dir === "dist/story-scenes" && !existsSync(resolve(dir))) continue;
-      const file = resolve(dir, scene.replace(/^\/story-scenes\//, ""));
+      const file = resolve(dir, scene.replace(/^\/story-scenes\//, "").replace(/\?.*$/, ""));
       assert.ok(existsSync(file), `${scene} exists in ${dir}`);
       const text = readFileSync(file, "utf8");
       const body = text.split("</defs>").pop() ?? "";
@@ -256,6 +256,20 @@ try {
   }
   assert.equal(DATE_PLACES.length, 10, "all ten date places are listed");
   assert.equal(seenScenes.size, DATE_PLACES.length, "each date place has a different scene file");
+  // Date nights are a type of hangout. Boat ride is a hangout, not a date night.
+  for (const place of DATE_PLACES) {
+    assert.ok(place.kind === "date" || place.kind === "hangout", `place ${place.id} has a kind`);
+    assert.match(DATE_SCENE[place.id], /\?v=[0-9a-f]{10}$/, `place ${place.id} scene URL has a content version`);
+  }
+  const boat = DATE_PLACES.find((p) => p.id === "boat");
+  assert.ok(boat, "the boat ride is listed");
+  assert.equal(boat!.kind, "hangout", "the boat ride is a hangout");
+  assert.equal(datePlaceLabel(boat!), "Hangout", "the boat ride is labeled Hangout");
+  for (const place of DATE_PLACES.filter((p) => p.id !== "boat")) {
+    assert.equal(place.kind, "date", `place ${place.id} is a date night`);
+    assert.equal(datePlaceLabel(place), "Date night", `place ${place.id} is labeled Date night`);
+  }
+  assert.match(storySceneUrl("date-boat", "player-x", "npc-kemi"), /&v=[0-9a-f]{10}&npc=npc-kemi$/, "story scene URL carries the art version");
 
   // 6f. Each wedding venue, honeymoon trip, divorce and closure has its own image.
   const sceneDirs = ["public/story-scenes", "dist/story-scenes"].filter((d) => d === "public/story-scenes" || existsSync(resolve(d)));
@@ -375,7 +389,17 @@ try {
   assert.equal(lookTraits.outfitType, "kaftan", "attire pick sets the clothing");
   assert.equal(lookTraits.outfit.label, "ochre", "attire pick sets the outfit colours");
   assert.equal(lookTraits.headwear, "none", "player avatar has no random headwear");
-  assert.equal(lookTraits.facialHair, "none", "player avatar has no random facial hair");
+  assert.ok(["moustache", "goatee", "full"].includes(lookTraits.facialHair), "a male player aged 20 or more has facial hair");
+  for (let age = 0; age < 20; age++) {
+    const young = playerTraitsFor({ face: "Angular", skinTone: "light", hair: "Fade", attire: "Creative", gender: "male", name: "Tunde Bello", age, seed: "look-young", id: "char-young" });
+    assert.equal(young.facialHair, "none", `a male player aged ${age} has no facial hair`);
+  }
+  for (let age = 20; age <= 90; age += 5) {
+    const grown = playerTraitsFor({ face: "Angular", skinTone: "light", hair: "Fade", attire: "Creative", gender: "male", name: "Tunde Bello", age, seed: "look-grown", id: "char-grown" });
+    assert.ok(["moustache", "goatee", "full"].includes(grown.facialHair), `a male player aged ${age} has facial hair`);
+  }
+  const womanPlayer = playerTraitsFor({ face: "Soft", skinTone: "deep", hair: "Braids", attire: "Smart casual", gender: "female", name: "Tola Bello", age: 29, seed: "look-woman", id: "char-woman" });
+  assert.equal(womanPlayer.facialHair, "none", "a female player never has facial hair");
 
   const playerFirst = portraitForPlayer("player-p1");
   assert.ok(playerFirst, "portrait exists for a stored player");

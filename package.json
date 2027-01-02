@@ -8,7 +8,7 @@
     "server": "tsx watch server/index.ts",
     "build": "vite build",
     "build:run": "npm run check && npm start",
-    "check": "npm run typecheck && npm run check:ai && npm run check:npc && npm run check:logic && npm run check:unit && npm run check:market && npm run check:money && npm run check:phone-scale && npm run check:weekend && npm run check:db && npm run build && npm run check:bundle && npm run check:layout",
+    "check": "npm run typecheck && npm run check:ai && npm run check:npc && npm run check:logic && npm run check:unit && npm run check:market && npm run check:money && npm run check:phone-scale && npm run check:weekend && npm run check:db && npm run check:scenes && npm run build && npm run check:bundle && npm run check:layout",
     "check:ai": "tsx scripts/ai-guard-check.ts && tsx scripts/ai-fallback-check.ts",
     "check:ai-live": "tsx scripts/ai-live-check.ts",
     "check:npc": "tsx scripts/npc-check.ts",
@@ -22,6 +22,7 @@
     "check:weekend": "tsx scripts/weekend-check.ts",
     "check:db": "tsx scripts/db-check.ts",
     "check:portrait": "tsx scripts/portrait-check.ts",
+    "check:scenes": "tsx scripts/story-scene-check.ts",
     "deploy": "npm run check && fly deploy",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "start": "tsx server/index.ts"

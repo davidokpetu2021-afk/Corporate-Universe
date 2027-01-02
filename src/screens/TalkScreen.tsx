@@ -90,6 +90,7 @@ export default function TalkScreen() {
   const together = rel.current_location === state.character.location_id;
   const theirPlace = placeName(rel.current_location);
   const myPlace = placeName(state.character.location_id);
+  const genderText = rel.gender_label ?? (rel.gender === "female" ? "Woman" : "Man");
 
   const send = async () => {
     const text = draft.trim();
@@ -143,7 +144,7 @@ export default function TalkScreen() {
           <div className="grow col">
             <span style={{ fontWeight: 650 }}>{rel.name}</span>
             <span className="small muted">
-              {rel.role}
+              {genderText} · {rel.role}
               {rel.company_name ? ` · ${rel.company_name}` : ""} · In person at {myPlace}
             </span>
           </div>
@@ -176,7 +177,7 @@ export default function TalkScreen() {
           <div className="col about-panel" style={{ gap: 8 }}>
             <span className="small muted rel-text">{relationshipText(rel)}</span>
             <span className="small muted">
-              Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
+              {genderText} · Level {rel.rank} · {rel.can_talk ? "will speak with you" : "too senior to speak with you"}
             </span>
             <div className="row" style={{ gap: 8 }}>
               <Meter label="Trust" value={rel.trust} />
