@@ -6,7 +6,7 @@ export type NpcGender = "male" | "female";
 
 const FEMALE = new Set([
   "abigail", "ada", "adaeze", "adanna", "aisha", "amaka", "amara", "amina", "amber", "bola", "rita",
-  "beatrice", "bimpe", "bisi", "blessing", "catherine", "chiamaka", "chinasa", "chinelo",
+  "beatrice", "bimpe", "bisi", "blessing", "catherine", "chiamaka", "chika", "chinasa", "chinelo",
   "chinwe", "chioma", "crystal", "cynthia", "doris", "ebere", "esther", "evelyn", "fatima",
   "folake", "funmi", "gloria", "grace", "hadiza", "halima", "hauwa", "helen", "ifeoma",
   "ify", "joy", "juliet", "kemi", "lami", "mary", "mmena", "nkechi", "nneka", "ngozi",
@@ -20,7 +20,7 @@ const MALE = new Set([
   "eric", "femi", "godwin", "henry", "ibe", "ibrahim", "ifeanyi", "ike", "isah", "izu", "joseph",
   "kenneth", "kola", "kunle", "matthew", "michael", "musa", "nnamdi", "obinna", "olumide",
   "patrick", "paul", "peter", "richard", "samuel", "sani", "segun", "stephen", "suleiman",
-  "thomas", "tobias", "tunde", "victor", "yakubu", "yusuf",
+  "thomas", "tobias", "tunde", "victor", "yakubu", "yemi", "yusuf",
 ]);
 
 const TITLES = new Set(["chief", "dr", "mr", "mrs", "ms", "miss", "pastor", "imam", "prof", "sir", "alhaji", "hajia", "engr", "pa"]);
