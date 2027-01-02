@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db.ts";
 import { SIM } from "./sim.ts";
 import { SCHOOLS } from "./world.ts";
-import { genderForNpc, genderForNpcName } from "./npcGender.ts";
+import { genderForNpc, genderForNpcName, genderForNpcRecord } from "./npcGender.ts";
 import { inheritedChildSeed } from "./portraits.ts";
 
 type Row = Record<string, unknown>;
@@ -174,7 +174,7 @@ export function auditGendersAtStartup(): number {
   const rows = many("SELECT id, name, gender FROM npcs");
   let mismatches = 0;
   for (const row of rows) {
-    const expected = genderForNpc(String(row.name));
+    const expected = genderForNpcRecord(String(row.name), row.gender);
     if (String(row.gender ?? "") !== expected) {
       mismatches += 1;
       console.warn(`[gender audit] ${String(row.id)} "${String(row.name)}": stored=${String(row.gender ?? "none")} expected=${expected}`);
@@ -188,7 +188,7 @@ export function auditGendersAtStartup(): number {
 export function backfillGenders(): void {
   const rows = many("SELECT id, name, gender FROM npcs");
   for (const row of rows) {
-    const gender = genderForNpc(String(row.name));
+    const gender = genderForNpcRecord(String(row.name), row.gender);
     if (String(row.gender ?? "") !== gender) run("UPDATE npcs SET gender = ? WHERE id = ?", gender, row.id);
   }
 }

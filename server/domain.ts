@@ -125,7 +125,7 @@ import {
   tickRomance,
   touchRomance,
 } from "./romance.ts";
-import { genderForNpc } from "./npcGender.ts";
+import { genderForNpc, genderForNpcRecord } from "./npcGender.ts";
 import {
   advanceLifeCycle,
   assignHouseholds,
@@ -4945,6 +4945,7 @@ export function getState(playerId: string) {
     playerId,
   ).map((raw: any) => {
     const r = npcForPlayer(raw, playerId);
+    const gender = genderForNpcRecord(String(r.name ?? ""), r.gender);
     return {
     ...r,
     rank: npcRank(r.role),
@@ -4973,8 +4974,8 @@ export function getState(playerId: string) {
     birth_date: (r.birth_date as string) ?? null,
     life_stage: (r.life_stage as string) ?? lifeStageFor(Number(r.age ?? 30)).id,
     life_stage_label: lifeStageFor(Number(r.age ?? 30)).label,
-    gender: genderForNpc(String(r.name ?? "")),
-    gender_label: genderForNpc(String(r.name ?? "")) === "female" ? "Woman" : "Man",
+    gender,
+    gender_label: gender === "female" ? "Woman" : "Man",
     stamina: Number(r.stamina ?? 100),
     household_label: (r.household_label as string) ?? null,
     deceased: Boolean(r.death_date),
@@ -5284,8 +5285,8 @@ export function getState(playerId: string) {
       birth_date: person.birth_date ?? null,
       life_stage: person.life_stage ?? null,
       life_stage_label: person.life_stage ? lifeStageFor(Number(person.age ?? 30)).label : null,
-      gender: genderForNpc(String(person.name ?? "")),
-      gender_label: genderForNpc(String(person.name ?? "")) === "female" ? "Woman" : "Man",
+      gender: genderForNpcRecord(String(person.name ?? ""), person.gender),
+      gender_label: genderForNpcRecord(String(person.name ?? ""), person.gender) === "female" ? "Woman" : "Man",
       stamina: Number(person.stamina ?? 100),
       household_label: person.household_label ?? null,
       deceased: false,
@@ -8036,7 +8037,7 @@ export function dialogueContext(
   // Every NPC gets their own current status, about text and present state.
   // The model must read these before it answers questions about them.
   const bio = String(npc.bio ?? "");
-  const npcGender = genderForNpc(String(npc.name ?? ""));
+  const npcGender = genderForNpcRecord(String(npc.name ?? ""), npc.gender);
   const lifeStage = npc.life_stage
     ? String(npc.life_stage).replace(/_/g, " ")
     : lifeStageFor(Number(npc.age ?? 30)).label;

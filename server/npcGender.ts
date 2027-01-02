@@ -48,6 +48,17 @@ export function genderForNpc(name: string): NpcGender {
   return "male";
 }
 
+/** Gender for an NPC record. A known first name wins, then a valid stored
+ *  gender, then the simple name-end fallback. The portrait uses the same rule. */
+export function genderForNpcRecord(name: string, stored?: unknown): NpcGender {
+  const known = genderForNpcName(name);
+  if (known) return known;
+  const s = String(stored ?? "").trim().toLowerCase();
+  if (s === "female" || s === "f") return "female";
+  if (s === "male" || s === "m") return "male";
+  return genderForNpc(name);
+}
+
 /** List of every gendered first name and its gender. */
 export function npcNameGenderTable(): Record<string, NpcGender> {
   const table: Record<string, NpcGender> = {};

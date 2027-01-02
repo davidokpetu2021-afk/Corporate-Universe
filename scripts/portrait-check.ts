@@ -23,7 +23,7 @@ const {
   workKindFor,
 } = await import("../server/portraits.ts");
 const { NPCS, EXTRA_NPCS } = await import("../server/world.ts");
-const { genderForNpcName, isUnisexName } = await import("../server/npcGender.ts");
+const { genderForNpcName, genderForNpcRecord, isUnisexName } = await import("../server/npcGender.ts");
 const { DATE_PLACES, DATE_SCENE, WEDDING_VENUES, HONEYMOONS, datePlaceLabel, storySceneUrl } = await import("../server/romance.ts");
 const { inferGender } = await import("../server/portraits.ts");
 const { inheritedChildSeed } = await import("../server/portraits.ts");
@@ -202,6 +202,12 @@ try {
   // hair. Head ties stay on women and caps stay on men.
   assert.equal(inferGender("Chief Emeka Obi", "female"), "male", "a known male name beats a stale stored gender");
   assert.equal(inferGender("Kemi Okonkwo", "male"), "female", "a known female name beats a stale stored gender");
+  // Labels use the same rule as the portrait. An unnamed baby keeps the gender
+  // saved at birth, so the label and the avatar always agree.
+  assert.equal(genderForNpcRecord("Baby Bello", "female"), "female", "an unnamed baby girl keeps her stored gender");
+  assert.equal(genderForNpcRecord("Baby Bello", "male"), "male", "an unnamed baby boy keeps his stored gender");
+  assert.equal(genderForNpcRecord("Baby Bello", null), "male", "an unknown name without a stored gender falls back");
+  assert.equal(genderForNpcRecord("Emeka Obi", "female"), "male", "a known male name beats a bad stored gender");
   for (let age = 0; age < 50; age++) {
     for (let i = 0; i < 6; i++) {
       const t = traitsFor(`grey-check-${age}-${i}`, `grey-${age}-${i}`, i % 2 ? "Amara Okafor" : "David Bello", age, i % 2 ? "female" : "male");
@@ -365,6 +371,7 @@ try {
   // Newborn NPCs get toddler portraits.
   const baby = portraitForNpc("npc-baby");
   assert.match(baby!.svg, /data-age-group="toddler"/, "newborn NPC gets a toddler portrait");
+  assert.match(baby!.svg, /data-gender="female"/, "an unnamed baby girl gets a girl portrait");
   assert.equal(portraitForNpc("npc-does-not-exist"), null, "unknown NPC has no portrait");
 
   // 9. Player avatar follows the features picked at character creation.

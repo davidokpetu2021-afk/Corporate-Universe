@@ -17,6 +17,11 @@ const STAGE_LABEL: Record<string, string> = {
   complete: "Complete",
 };
 
+/** Plain gender label used across the game. */
+function genderLabel(gender: unknown): string {
+  return String(gender ?? "").trim().toLowerCase() === "female" ? "Woman" : "Man";
+}
+
 /** Whole years between a birth date and the game clock. */
 function ageFromBirth(birth: string, nowIso: string): number | null {
   const b = new Date(birth);
@@ -331,7 +336,7 @@ export default function LifeScreen() {
                     age={ageFromBirth(child.birth_date, state.save.now)}
                   />
                   <span className="grow">
-                    {child.name} · {child.gender}
+                    {child.name} · {genderLabel(child.gender)}
                   </span>
                   <span className="muted">{shortDate(child.birth_date)}</span>
                 </div>
@@ -398,7 +403,7 @@ export default function LifeScreen() {
                         <div key={child.id} className="list-item">
                           <Avatar name={child.name} npcId={child.id} size="sm" role="Child" age={child.age} />
                           <span className="small grow">
-                            {child.name} · {child.gender} · age {child.age}
+                            {child.name} · {genderLabel(child.gender)} · age {child.age}
                           </span>
                           <button
                             className="btn btn-sm btn-accent"
