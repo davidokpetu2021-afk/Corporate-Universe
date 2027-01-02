@@ -22,14 +22,19 @@ const LOOK_GENDERS = [
   { id: "female", label: "Female" },
 ];
 
+const validPick = (value: string | null | undefined, options: string[], fallback: string) => {
+  const key = String(value ?? "").trim().toLowerCase();
+  return options.find((item) => item.toLowerCase() === key) ?? fallback;
+};
+
 export default function ProfileScreen() {
   const state = useGameState();
   const { startNewGame, restoreSave, rotateRecoveryCode, setSavePassword, updateLook, config, busy } = useGame();
-  const [lookGender, setLookGender] = useState(String(state.character.gender ?? "male").toLowerCase());
-  const [lookFace, setLookFace] = useState(state.character.face);
-  const [lookSkin, setLookSkin] = useState(String(state.character.skin_tone ?? "brown").toLowerCase());
-  const [lookHair, setLookHair] = useState(state.character.hair);
-  const [lookAttire, setLookAttire] = useState(state.character.attire);
+  const [lookGender, setLookGender] = useState(String(state.character.gender ?? "male").toLowerCase() === "female" ? "female" : "male");
+  const [lookFace, setLookFace] = useState(validPick(state.character.face, LOOK_FACES, "Round"));
+  const [lookSkin, setLookSkin] = useState(validPick(String(state.character.skin_tone ?? ""), LOOK_SKIN.map((t) => t.id), "brown"));
+  const [lookHair, setLookHair] = useState(validPick(state.character.hair, LOOK_HAIR, "Short"));
+  const [lookAttire, setLookAttire] = useState(validPick(state.character.attire, LOOK_ATTIRE, "Smart casual"));
   const [lookMessage, setLookMessage] = useState<string | null>(null);
   const saveLook = async () => {
     setLookMessage(null);

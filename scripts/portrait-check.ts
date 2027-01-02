@@ -428,6 +428,10 @@ try {
   const beforeVersion = Number((db.prepare("SELECT portrait_version FROM characters WHERE id = 'char-p1'").get() as { portrait_version: number }).portrait_version);
   const beforeEdit = portraitForPlayer("player-p1")!.svg;
   updateCharacterLook("player-p1", { face: "Soft", skinTone: "deep", hair: "Braids", attire: "Smart casual", gender: "female" });
+  const savedLook = db.prepare("SELECT skin_tone, hair, gender FROM characters WHERE player_id = 'player-p1'").get() as { skin_tone: string; hair: string; gender: string };
+  assert.equal(savedLook.skin_tone, "deep", "look edit stores the skin tone in the skin tone column");
+  assert.equal(savedLook.hair, "Braids", "look edit stores the hair in the hair column");
+  assert.equal(savedLook.gender, "female", "look edit stores the selected gender");
   const afterEdit2 = portraitForPlayer("player-p1")!;
   assert.notEqual(afterEdit2.svg, beforeEdit, "saved appearance edit updates the portrait");
   assert.match(afterEdit2.svg, /data-gender="female"/);

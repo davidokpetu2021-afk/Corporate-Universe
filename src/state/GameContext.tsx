@@ -272,8 +272,21 @@ export function GameProvider({ children }: { children: ReactNode }) {
   );
 
   const updateLook = useCallback(
-    (input: { face: string; skinTone: string; hair: string; attire: string; gender: string }) =>
-      act("look", () => api.updateLook(input)),
+    async (input: { face: string; skinTone: string; hair: string; attire: string; gender: string }) => {
+      setBusy("look");
+      setError(null);
+      try {
+        const result = await api.updateLook(input);
+        setState(result.state);
+        return null;
+      } catch (e) {
+        const message = e instanceof ApiError ? e.message : "That action did not complete.";
+        setError(message);
+        return message;
+      } finally {
+        setBusy(null);
+      }
+    },
     [],
   );
 

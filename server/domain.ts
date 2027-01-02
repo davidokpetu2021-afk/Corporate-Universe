@@ -3193,8 +3193,8 @@ export function updateCharacterLook(
   run(
     "UPDATE characters SET face = ?, skin_tone = ?, hair = ?, attire = ?, gender = ?, portrait_version = COALESCE(portrait_version, 1) + 1 WHERE player_id = ?",
     face,
-    hair,
     skinTone,
+    hair,
     attire,
     gender,
     playerId,
