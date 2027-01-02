@@ -169,6 +169,21 @@ function genderForName(name: string): "female" | "male" {
   return genderForNpc(name);
 }
 
+/** Log any NPC whose stored gender does not match the name table at start-up. */
+export function auditGendersAtStartup(): number {
+  const rows = many("SELECT id, name, gender FROM npcs");
+  let mismatches = 0;
+  for (const row of rows) {
+    const expected = genderForNpc(String(row.name));
+    if (String(row.gender ?? "") !== expected) {
+      mismatches += 1;
+      console.warn(`[gender audit] ${String(row.id)} "${String(row.name)}": stored=${String(row.gender ?? "none")} expected=${expected}`);
+    }
+  }
+  if (mismatches > 0) console.warn(`[gender audit] ${mismatches} NPC gender mismatch(es) found at start-up.`);
+  return mismatches;
+}
+
 /** Every NPC must be logged as male or female. Fix old rows and new seeds. */
 export function backfillGenders(): void {
   const rows = many("SELECT id, name, gender FROM npcs");

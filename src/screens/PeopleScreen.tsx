@@ -69,6 +69,10 @@ export default function PeopleScreen() {
                         {p.life_stage_label ? ` · ${p.life_stage_label}` : ""}
                       </span>
                     </div>
+                    <div className="row between small">
+                      <span className="muted">Gender</span>
+                      <span>{p.gender_label ?? (p.gender === "female" ? "Woman" : "Man")}</span>
+                    </div>
                     {p.household_label ? (
                       <div className="row between small">
                         <span className="muted">Home</span>

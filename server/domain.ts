@@ -129,6 +129,7 @@ import { genderForNpc } from "./npcGender.ts";
 import {
   advanceLifeCycle,
   assignHouseholds,
+  auditGendersAtStartup,
   backfillBirthDates,
   backfillGenders,
   disperseResidents,
@@ -3042,6 +3043,8 @@ seedStaticWorld();
 // Homes, dates of birth and family links for every resident.
 ensureHouseholds();
 backfillBirthDates();
+// Log bad stored genders before the backfill fixes them.
+auditGendersAtStartup();
 backfillGenders();
 // Kemi starts as a 24-year-old. Repair older saves that seeded her at 29.
 run(
@@ -4968,7 +4971,8 @@ export function getState(playerId: string) {
     birth_date: (r.birth_date as string) ?? null,
     life_stage: (r.life_stage as string) ?? lifeStageFor(Number(r.age ?? 30)).id,
     life_stage_label: lifeStageFor(Number(r.age ?? 30)).label,
-    gender: (r.gender as string) ?? null,
+    gender: genderForNpc(String(r.name ?? "")),
+    gender_label: genderForNpc(String(r.name ?? "")) === "female" ? "Woman" : "Man",
     stamina: Number(r.stamina ?? 100),
     household_label: (r.household_label as string) ?? null,
     deceased: Boolean(r.death_date),
@@ -8029,6 +8033,7 @@ export function dialogueContext(
   // Every NPC gets their own current status, about text and present state.
   // The model must read these before it answers questions about them.
   const bio = String(npc.bio ?? "");
+  const npcGender = genderForNpc(String(npc.name ?? ""));
   const lifeStage = npc.life_stage
     ? String(npc.life_stage).replace(/_/g, " ")
     : lifeStageFor(Number(npc.age ?? 30)).label;
@@ -8067,7 +8072,7 @@ export function dialogueContext(
   const statusParts: string[] = [];
   if (npc.death_date) statusParts.push(`deceased (died ${String(npc.death_date).slice(0, 10)})`);
   statusParts.push(`health: ${health}`);
-  statusParts.push(`age ${String(npc.age ?? "-")}, ${lifeStage}${npc.gender ? `, ${String(npc.gender)}` : ""}`);
+  statusParts.push(`age ${String(npc.age ?? "-")}, ${lifeStage}, gender: ${npcGender === "female" ? "woman (female)" : "man (male)"}`);
   if (household?.label) statusParts.push(`home: ${String(household.label)}`);
   {
     const children = many(
@@ -8489,7 +8494,7 @@ export function dialogueContext(
       status: statusParts.join("; "),
       state: stateParts.join("; "),
       knowledge: npc.knowledge_scope as string,
-      gender: (npc.gender as string) ?? null,
+      gender: npcGender,
       // Kemi keeps her own voice flag. Any spouse gets the spouse rules.
       isKemi: npcKey(npc) === "npc-kemi",
     },

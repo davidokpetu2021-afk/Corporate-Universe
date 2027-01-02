@@ -1021,6 +1021,7 @@ CREATE TABLE IF NOT EXISTS romance_schedule (
   updated_at TEXT NOT NULL
 );
 `);
+ensureColumn("romance_schedule", "story", "TEXT");
 
 // ---------------------------------------------------------------------------
 // Personal business ownership (section 12) and BOARDROOM (section 13).

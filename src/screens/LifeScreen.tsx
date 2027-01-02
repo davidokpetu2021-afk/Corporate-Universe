@@ -149,10 +149,13 @@ export default function LifeScreen() {
                   <img
                     key={`img-${i}`}
                     src={src}
-                    alt=""
+                    width={960}
+                    height={540}
+                    alt={`${selectedStory.title} scene`}
                     style={{
                       width: "100%",
                       maxWidth: 320,
+                      height: "auto",
                       borderRadius: 8,
                       objectFit: "cover",
                       aspectRatio: "16 / 9",

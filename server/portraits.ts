@@ -6,7 +6,7 @@ import { db } from "./db.ts";
 import { genderForNpcName } from "./npcGender.ts";
 
 /** Bump when the illustration style or crop changes so cache tags refresh. */
-const PORTRAIT_STYLE = 5;
+const PORTRAIT_STYLE = 6;
 
 export type PortraitAgeGroup = "toddler" | "child" | "adolescent" | "young" | "middle" | "elderly";
 export type PortraitGender = "male" | "female";
@@ -42,12 +42,16 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-export function inferGender(name: string, stored?: string | null): PortraitGender {
+export function inferGender(name: string, stored?: string | null, preferStored = false): PortraitGender {
   const s = String(stored ?? "").trim().toLowerCase();
-  if (s === "female" || s === "f") return "female";
-  if (s === "male" || s === "m") return "male";
+  const storedGender = s === "female" || s === "f" ? "female" : s === "male" || s === "m" ? "male" : null;
+  // A player's own gender pick always wins. For an NPC, the explicit name
+  // table wins over a stale stored value: a man named Emeka stays a man and a
+  // woman never turns into a man through old data.
+  if (preferStored && storedGender) return storedGender;
   const known = genderForNpcName(name);
   if (known) return known;
+  if (storedGender) return storedGender;
   const first = String(name ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
   if (first.endsWith("a") && first.length > 3) return "female";
   return "male";
@@ -196,8 +200,6 @@ const MALE_HAIR: Record<PortraitAgeGroup, string[]> = {
   elderly: ["bald", "lowCut", "afro", "sidePart", "shortCurls"],
 };
 
-const BRAID_LIKE_HAIR = new Set(["braids", "dreads", "puffs"]);
-
 const FEMALE_HAIR: Record<PortraitAgeGroup, string[]> = {
   toddler: ["puffs", "braids"],
   child: ["puffs", "braids", "dreads"],
@@ -249,10 +251,11 @@ export function traitsFor(
   rawAge: number,
   rawGender?: string | null,
   role?: string | null,
+  preferStoredGender = false,
 ): PortraitTraits {
   const age = Math.max(0, Math.min(110, Number.isFinite(rawAge) && rawAge >= 0 ? Math.round(rawAge) : 25));
   const ageGroup = ageGroupFor(age);
-  const gender = inferGender(name, rawGender);
+  const gender = inferGender(name, rawGender, preferStoredGender);
   const workKind = workKindFor(role);
   const rng = mulberry32(hashText(seed || id || name));
   const rolls = Array.from({ length: 20 }, () => rng());
@@ -275,11 +278,9 @@ export function traitsFor(
   const eyeColour = EYE_COLORS[Math.floor(rolls[16] * EYE_COLORS.length)];
   const wrapColour = HEADWRAP_COLORS[Math.floor(rolls[17] * HEADWRAP_COLORS.length)];
 
-  // Hair. Elderly NPCs always show grey or white hair. Some middle-aged NPCs
-  // show a little grey. The colour family stays tied to the seed.
+  // Hair. Grey hair only from age 50 and above. Never below 50.
   let grey = false;
   let hair = HAIR_DARK[colourRoll];
-  // Grey hair only from age 50 and above. Never below 50.
   if (age >= 50) {
     grey = true;
     if (ageGroup === "elderly") {
@@ -287,8 +288,6 @@ export function traitsFor(
     } else {
       hair = HAIR_GREY[(hairRoll + 1) % HAIR_GREY.length];
     }
-  } else if (age >= 80) {
-    hair = HAIR_GREY[2];
   }
 
   const styles = gender === "female" ? FEMALE_HAIR[ageGroup] : MALE_HAIR[ageGroup];
@@ -311,35 +310,28 @@ export function traitsFor(
   const outfit = outfitFor(ageGroup, workKind, outfitRoll);
   const outfitType = outfitTypeFor(ageGroup, gender, workKind, outfitRoll);
 
-  // Facial hair is an adult trait for men 20 and above: goatee, moustache or full beard.
+  // Facial hair: every man from age 20 has at least a moustache, goatee or
+  // full beard. No man under 20 and no woman ever has facial hair.
   let facialHair: PortraitTraits["facialHair"] = "none";
   if (gender === "male" && age >= 20) {
-    const p = ageGroup === "elderly" ? 0.55 : ageGroup === "middle" ? 0.46 : 0.36;
-    if (beardRoll < p) {
-      const order: PortraitTraits["facialHair"][] = ["full", "goatee", "moustache"];
-      facialHair = order[Math.floor((beardRoll / p) * order.length) % order.length];
-    }
-  }
-
-  // Male NPCs who wear braids, locs or puffs always show facial hair when of age (20+).
-  const ofAge = age >= 20;
-  if (gender === "male" && BRAID_LIKE_HAIR.has(hairStyle) && ofAge) {
-    if (facialHair === "none") facialHair = "full";
+    const order: PortraitTraits["facialHair"][] = ["full", "goatee", "moustache"];
+    facialHair = order[Math.floor(beardRoll * order.length) % order.length];
   }
 
   let glasses: PortraitTraits["glasses"] = "none";
   const glassesChance = ageGroup === "elderly" ? 0.5 : ageGroup === "child" ? 0.14 : ageGroup === "toddler" ? 0 : 0.24;
   if (glassesRoll < glassesChance) glasses = glassesRoll < glassesChance * 0.55 ? "round" : "rect";
 
-  // Headwear: gele for women, cap for men. Some portraits stay bare-headed.
+  // Headwear: a gele (head tie) for women only, and a traditional cap for men
+  // only. Some portraits stay bare-headed. The two never cross over.
   let headwear: PortraitTraits["headwear"] = "none";
-  for (const key of ["gele", "cap"] as const) {
-    const wearer = key === "gele" ? gender === "female" : gender === "male";
-    if (!wearer || ageGroup === "toddler" || ageGroup === "child") continue;
-    if (key === "gele" && hairStyle === "gele") headwear = "gele";
-    if (key === "cap" && extraRoll < (ageGroup === "elderly" ? 0.32 : 0.16)) headwear = "cap";
+  if (ageGroup !== "toddler" && ageGroup !== "child") {
+    if (gender === "female") {
+      if (extraRoll < (ageGroup === "elderly" ? 0.4 : 0.22)) headwear = "gele";
+    } else if (extraRoll < (ageGroup === "elderly" ? 0.45 : 0.22)) {
+      headwear = "cap";
+    }
   }
-  if (headwear === "none" && hairStyle === "gele") headwear = "gele";
 
   let mark: PortraitTraits["mark"] = "none";
   if (markRoll < 0.2) mark = "mole";
@@ -477,7 +469,7 @@ export interface PlayerLook {
 
 /** Build player traits from the features picked at character creation. */
 export function playerTraitsFor(look: PlayerLook): PortraitTraits {
-  const t: PortraitTraits = { ...traitsFor(look.seed, look.id, look.name, look.age, look.gender) };
+  const t: PortraitTraits = { ...traitsFor(look.seed, look.id, look.name, look.age, look.gender, undefined, true) };
   const female = t.gender === "female";
   const tone = SKIN_BY_TONE[String(look.skinTone ?? "").trim().toLowerCase()];
   if (tone !== undefined) {
@@ -702,6 +694,21 @@ function hairBack(t: PortraitTraits, g: Geo): string {
   return "";
 }
 
+/** A gele (head tie) worn on the head. Women only. */
+function geleSvg(t: PortraitTraits, g: Geo): string {
+  const { cx, cy, rx, ry } = g;
+  const c = t.headwrapColor;
+  return `<path d="M ${f(cx - rx * 1.14)} ${f(cy - ry * 0.22)}
+    C ${f(cx - rx * 1.24)} ${f(cy - ry * 0.95)}, ${f(cx - rx * 0.62)} ${f(cy - ry * 1.44)}, ${f(cx + rx * 0.05)} ${f(cy - ry * 1.4)}
+    C ${f(cx + rx * 0.72)} ${f(cy - ry * 1.36)}, ${f(cx + rx * 1.26)} ${f(cy - ry * 0.95)}, ${f(cx + rx * 1.14)} ${f(cy - ry * 0.22)}
+    C ${f(cx + rx * 0.8)} ${f(cy - ry * 0.58)}, ${f(cx + rx * 0.25)} ${f(cy - ry * 0.66)}, ${f(cx - rx * 0.2)} ${f(cy - ry * 0.58)}
+    C ${f(cx - rx * 0.62)} ${f(cy - ry * 0.52)}, ${f(cx - rx * 0.98)} ${f(cy - ry * 0.4)}, ${f(cx - rx * 1.14)} ${f(cy - ry * 0.22)} Z"
+    fill="${c}" stroke="${OUT}" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M ${f(cx - rx * 0.62)} ${f(cy - ry * 1.02)} Q ${f(cx)} ${f(cy - ry * 1.32)} ${f(cx + rx * 0.62)} ${f(cy - ry * 1.0)}" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.35"/>
+    <path d="M ${f(cx - rx * 0.88)} ${f(cy - ry * 0.62)} Q ${f(cx - rx * 0.15)} ${f(cy - ry * 0.86)} ${f(cx + rx * 0.62)} ${f(cy - ry * 0.62)}" fill="none" stroke="${OUT}" stroke-width="1.5" stroke-linecap="round" opacity="0.35"/>
+    <path d="M ${f(cx + rx * 0.86)} ${f(cy - ry * 1.05)} Q ${f(cx + rx * 1.32)} ${f(cy - ry * 1.36)} ${f(cx + rx * 1.5)} ${f(cy - ry * 1.12)} Q ${f(cx + rx * 1.26)} ${f(cy - ry * 1.04)} ${f(cx + rx * 1.06)} ${f(cy - ry * 0.86)} Z" fill="${c}" stroke="${OUT}" stroke-width="2.1"/>`;
+}
+
 function hairFront(t: PortraitTraits, g: Geo): string {
   const { cx, cy, rx, ry } = g;
   const hc = t.hair.color;
@@ -717,16 +724,7 @@ function hairFront(t: PortraitTraits, g: Geo): string {
     return `${sidePatch}<ellipse cx="${f(cx - rx * 0.25)}" cy="${f(cy - ry * 0.78)}" rx="${f(rx * 0.42)}" ry="${f(ry * 0.18)}" fill="${t.skin.light}" opacity="0.35"/>`;
   }
   if (style === "gele") {
-    const c = t.headwrapColor;
-    return `<path d="M ${f(cx - rx * 1.14)} ${f(cy - ry * 0.22)}
-      C ${f(cx - rx * 1.24)} ${f(cy - ry * 0.95)}, ${f(cx - rx * 0.62)} ${f(cy - ry * 1.44)}, ${f(cx + rx * 0.05)} ${f(cy - ry * 1.4)}
-      C ${f(cx + rx * 0.72)} ${f(cy - ry * 1.36)}, ${f(cx + rx * 1.26)} ${f(cy - ry * 0.95)}, ${f(cx + rx * 1.14)} ${f(cy - ry * 0.22)}
-      C ${f(cx + rx * 0.8)} ${f(cy - ry * 0.58)}, ${f(cx + rx * 0.25)} ${f(cy - ry * 0.66)}, ${f(cx - rx * 0.2)} ${f(cy - ry * 0.58)}
-      C ${f(cx - rx * 0.62)} ${f(cy - ry * 0.52)}, ${f(cx - rx * 0.98)} ${f(cy - ry * 0.4)}, ${f(cx - rx * 1.14)} ${f(cy - ry * 0.22)} Z"
-      fill="${c}" stroke="${OUT}" stroke-width="2.3" stroke-linejoin="round"/>
-      <path d="M ${f(cx - rx * 0.62)} ${f(cy - ry * 1.02)} Q ${f(cx)} ${f(cy - ry * 1.32)} ${f(cx + rx * 0.62)} ${f(cy - ry * 1.0)}" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.35"/>
-      <path d="M ${f(cx - rx * 0.88)} ${f(cy - ry * 0.62)} Q ${f(cx - rx * 0.15)} ${f(cy - ry * 0.86)} ${f(cx + rx * 0.62)} ${f(cy - ry * 0.62)}" fill="none" stroke="${OUT}" stroke-width="1.5" stroke-linecap="round" opacity="0.35"/>
-      <path d="M ${f(cx + rx * 0.86)} ${f(cy - ry * 1.05)} Q ${f(cx + rx * 1.32)} ${f(cy - ry * 1.36)} ${f(cx + rx * 1.5)} ${f(cy - ry * 1.12)} Q ${f(cx + rx * 1.26)} ${f(cy - ry * 1.04)} ${f(cx + rx * 1.06)} ${f(cy - ry * 0.86)} Z" fill="${c}" stroke="${OUT}" stroke-width="2.1"/>`;
+    return geleSvg(t, g);
   }
   if (style === "tufts") {
     return `<path d="${capPath(g, 0.12)}" fill="${hc}" stroke="${OUT}" stroke-width="2" stroke-linejoin="round"/>
@@ -1028,7 +1026,8 @@ function markSvg(t: PortraitTraits, g: Geo): string {
   return dots.join("");
 }
 
-export function renderPortrait(t: PortraitTraits): string {
+export function renderPortrait(t: PortraitTraits, options?: { bare?: boolean }): string {
+  const bare = Boolean(options?.bare);
   const g = portraitGeometryFor(t);
   const { cx, cy, rx, ry, eyeY, eyeSep, browY, torsoTop } = g;
   const skin = t.skin;
@@ -1049,16 +1048,19 @@ export function renderPortrait(t: PortraitTraits): string {
     </defs>`,
   );
 
-  // Backdrop.
-  parts.push(`<rect width="240" height="240" fill="url(#${bgId})"/>`);
-  parts.push(`<circle cx="${f(cx)}" cy="${f(cy + 8)}" r="98" fill="url(#${haloId})"/>`);
-  parts.push(`<circle cx="${f(cx)}" cy="${f(cy + 8)}" r="88" fill="#ffffff" opacity="0.2"/>`);
-  if (t.bgRoll % 3 === 0) {
-    parts.push(`<circle cx="34" cy="206" r="26" fill="${t.outfit.primary}" opacity="0.16"/><circle cx="212" cy="40" r="20" fill="${t.outfit.secondary}" opacity="0.14"/>`);
-  } else if (t.bgRoll % 3 === 1) {
-    parts.push(`<path d="M0 188 Q60 168 120 186 T240 182 L240 240 L0 240 Z" fill="${t.outfit.primary}" opacity="0.12"/>`);
-  } else {
-    parts.push(`<path d="M24 24 h26 M24 32 h16" stroke="${t.outfit.secondary}" stroke-width="3" stroke-linecap="round" opacity="0.15"/><circle cx="210" cy="206" r="22" fill="none" stroke="${t.outfit.primary}" stroke-width="5" opacity="0.14"/>`);
+  // Backdrop. A bare cut-out has a transparent background so it can sit
+  // inside a story scene.
+  if (!bare) {
+    parts.push(`<rect width="240" height="240" fill="url(#${bgId})"/>`);
+    parts.push(`<circle cx="${f(cx)}" cy="${f(cy + 8)}" r="98" fill="url(#${haloId})"/>`);
+    parts.push(`<circle cx="${f(cx)}" cy="${f(cy + 8)}" r="88" fill="#ffffff" opacity="0.2"/>`);
+    if (t.bgRoll % 3 === 0) {
+      parts.push(`<circle cx="34" cy="206" r="26" fill="${t.outfit.primary}" opacity="0.16"/><circle cx="212" cy="40" r="20" fill="${t.outfit.secondary}" opacity="0.14"/>`);
+    } else if (t.bgRoll % 3 === 1) {
+      parts.push(`<path d="M0 188 Q60 168 120 186 T240 182 L240 240 L0 240 Z" fill="${t.outfit.primary}" opacity="0.12"/>`);
+    } else {
+      parts.push(`<path d="M24 24 h26 M24 32 h16" stroke="${t.outfit.secondary}" stroke-width="3" stroke-linecap="round" opacity="0.15"/><circle cx="210" cy="206" r="22" fill="none" stroke="${t.outfit.primary}" stroke-width="5" opacity="0.14"/>`);
+    }
   }
 
   // Clothing base, pattern and shading.
@@ -1135,12 +1137,19 @@ export function renderPortrait(t: PortraitTraits): string {
 
   // Front hair and headwear.
   parts.push(hairFront(t, g));
-  if (t.headwear === "cap" && t.hairStyle !== "gele") {
+  if (t.headwear === "gele" && t.gender === "female") {
+    parts.push(geleSvg(t, g));
+  }
+  if (t.headwear === "cap" && t.gender === "male" && t.hairStyle !== "gele") {
     const capColor = t.outfit.secondary;
     const bandColor = t.outfit.accent;
-    parts.push(`<path d="M ${f(cx - rx * 1.02)} ${f(cy - ry * 0.62)} C ${f(cx - rx * 0.96)} ${f(cy - ry * 1.34)}, ${f(cx + rx * 0.96)} ${f(cy - ry * 1.34)}, ${f(cx + rx * 1.02)} ${f(cy - ry * 0.62)} Q ${f(cx)} ${f(cy - ry * 0.78)} ${f(cx - rx * 1.02)} ${f(cy - ry * 0.62)} Z" fill="${capColor}" stroke="${OUT}" stroke-width="2.3" stroke-linejoin="round"/>
-      <path d="M ${f(cx - rx * 1.08)} ${f(cy - ry * 0.62)} Q ${f(cx)} ${f(cy - ry * 0.94)} ${f(cx + rx * 1.08)} ${f(cy - ry * 0.62)} L ${f(cx + rx * 1.14)} ${f(cy - ry * 0.5)} Q ${f(cx)} ${f(cy - ry * 0.8)} ${f(cx - rx * 1.14)} ${f(cy - ry * 0.5)} Z" fill="${bandColor}" stroke="${OUT}" stroke-width="2"/>
-      <circle cx="${f(cx)}" cy="${f(cy - ry * 1.1)}" r="3" fill="${bandColor}" stroke="${OUT}" stroke-width="1.4"/>`);
+    // A flat-topped traditional cap with a band and small tassel. It sits on
+    // the crown so it reads as a cap, not a head tie.
+    parts.push(`<path d="M ${f(cx - rx * 0.82)} ${f(cy - ry * 0.66)} L ${f(cx - rx * 0.68)} ${f(cy - ry * 1.24)} Q ${f(cx)} ${f(cy - ry * 1.38)} ${f(cx + rx * 0.68)} ${f(cy - ry * 1.24)} L ${f(cx + rx * 0.82)} ${f(cy - ry * 0.66)} Q ${f(cx)} ${f(cy - ry * 0.52)} ${f(cx - rx * 0.82)} ${f(cy - ry * 0.66)} Z" fill="${capColor}" stroke="${OUT}" stroke-width="2.3" stroke-linejoin="round"/>
+      <path d="M ${f(cx - rx * 0.86)} ${f(cy - ry * 0.66)} Q ${f(cx)} ${f(cy - ry * 0.5)} ${f(cx + rx * 0.86)} ${f(cy - ry * 0.66)} L ${f(cx + rx * 0.9)} ${f(cy - ry * 0.54)} Q ${f(cx)} ${f(cy - ry * 0.38)} ${f(cx - rx * 0.9)} ${f(cy - ry * 0.54)} Z" fill="${bandColor}" stroke="${OUT}" stroke-width="2"/>
+      <path d="M ${f(cx - rx * 0.5)} ${f(cy - ry * 1.24)} Q ${f(cx)} ${f(cy - ry * 1.36)} ${f(cx + rx * 0.5)} ${f(cy - ry * 1.24)}" fill="none" stroke="${bandColor}" stroke-width="3"/>
+      <path d="M ${f(cx)} ${f(cy - ry * 1.32)} q ${f(rx * 0.06)} ${f(-ry * 0.1)} ${f(rx * 0.12)} ${f(-ry * 0.16)}" fill="none" stroke="${OUT}" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="${f(cx + rx * 0.13)}" cy="${f(cy - ry * 1.5)}" r="3.2" fill="${bandColor}" stroke="${OUT}" stroke-width="1.4"/>`);
   }
 
   // Accessories and garment trim.
@@ -1160,7 +1169,7 @@ const CACHE_LIMIT = 700;
 const cache = new Map<string, PortraitResult>();
 
 /** Get or build the cached portrait for one player character. The seed is saved once. */
-export function portraitForPlayer(playerId: string): PortraitResult | null {
+export function portraitForPlayer(playerId: string, bare = false): PortraitResult | null {
   const id = String(playerId ?? "").trim();
   if (!id) return null;
   const row = db
@@ -1205,14 +1214,14 @@ export function portraitForPlayer(playerId: string): PortraitResult | null {
     const year = new Date(String(row.save_now)).getUTCFullYear();
     if (Number.isFinite(year)) age = Math.max(0, year - birth);
   }
-  const gender = inferGender(String(row.first_name ?? ""), row.gender);
+  const gender = inferGender(String(row.first_name ?? ""), row.gender, true);
   const version = Number(row.portrait_version ?? 1);
   const face = String(row.face ?? "");
   const skinTone = String(row.skin_tone ?? "");
   const hair = String(row.hair ?? "");
   const attire = String(row.attire ?? "");
   const group = ageGroupFor(age);
-  const key = `${row.character_id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${face}|${skinTone}|${hair}|${attire}`;
+  const key = `${row.character_id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${face}|${skinTone}|${hair}|${attire}${bare ? "|bare" : ""}`;
   const hit = cache.get(key);
   if (hit) {
     cache.delete(key);
@@ -1230,7 +1239,7 @@ export function portraitForPlayer(playerId: string): PortraitResult | null {
     hair,
     attire,
   });
-  const svg = renderPortrait(traits);
+  const svg = renderPortrait(traits, { bare });
   const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}-s${PORTRAIT_STYLE}"` };
   cache.set(key, result);
   if (cache.size > CACHE_LIMIT) {
@@ -1270,7 +1279,7 @@ export function portraitPreview(input: {
 }
 
 /** Get or build the cached portrait for one NPC. The seed is saved once. */
-export function portraitForNpc(npcId: string): PortraitResult | null {
+export function portraitForNpc(npcId: string, bare = false): PortraitResult | null {
   const id = String(npcId ?? "").trim();
   if (!id) return null;
   const row = db
@@ -1292,7 +1301,7 @@ export function portraitForNpc(npcId: string): PortraitResult | null {
   const gender = inferGender(String(row.name), row.gender);
   const version = Number(row.portrait_version ?? 1);
   const workKind = workKindFor(row.role);
-  const key = `${row.id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${workKind}`;
+  const key = `${row.id}|${seed}|${version}|s${PORTRAIT_STYLE}|${group}|${gender}|${workKind}${bare ? "|bare" : ""}`;
   const hit = cache.get(key);
   if (hit) {
     cache.delete(key);
@@ -1300,7 +1309,7 @@ export function portraitForNpc(npcId: string): PortraitResult | null {
     return hit;
   }
   const traits = traitsFor(seed, String(row.id), String(row.name), age, gender, row.role ?? "");
-  const svg = renderPortrait(traits);
+  const svg = renderPortrait(traits, { bare });
   const result: PortraitResult = { svg, etag: `"${hashText(key).toString(36)}-${version}-s${PORTRAIT_STYLE}"` };
   cache.set(key, result);
   if (cache.size > CACHE_LIMIT) {

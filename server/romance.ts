@@ -47,7 +47,16 @@ function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 function firstName(name: unknown): string {
-  return String(name ?? "").trim().split(/\s+/)[0] || "She";
+  return String(name ?? "").trim().split(/\s+/)[0] || "They";
+}
+
+/** Pronouns that follow the NPC's gender. */
+type Pronouns = { sub: string; obj: string; pos: string; Sub: string; Obj: string; Pos: string };
+function pronounsFor(gender: unknown): Pronouns {
+  const female = String(gender ?? "").trim().toLowerCase() === "female";
+  return female
+    ? { sub: "she", obj: "her", pos: "her", Sub: "She", Obj: "Her", Pos: "Her" }
+    : { sub: "he", obj: "him", pos: "his", Sub: "He", Obj: "Him", Pos: "His" };
 }
 
 export type RomanceStage = "friend" | "dating" | "engaged" | "married";
@@ -108,6 +117,26 @@ export const DATE_PLACES = [
   { id: "boat", name: "Boat ride", cost: 18_000, affection: 5, line: "a boat ride on the lagoon", detail: "A slow cruise with the wind and the city lights." },
   { id: "cooking", name: "Cooking class", cost: 22_000, affection: 5, line: "a cooking class for two", detail: "One pot, two aprons and a meal you cook together." },
 ];
+
+/** One distinct scene image for each date place. */
+export const DATE_SCENE: Record<string, string> = {
+  dinner: "/story-scenes/date-dinner.svg",
+  cinema: "/story-scenes/date-cinema.svg",
+  picnic: "/story-scenes/date-picnic.svg",
+  safari: "/story-scenes/date-safari.svg",
+  "theme-park": "/story-scenes/date-theme-park.svg",
+  beach: "/story-scenes/date-beach.svg",
+  "live-music": "/story-scenes/date-live-music.svg",
+  museum: "/story-scenes/date-museum.svg",
+  boat: "/story-scenes/date-boat.svg",
+  cooking: "/story-scenes/date-cooking.svg",
+};
+
+/** One picture per story: the scene with both people cut into it. */
+export function storySceneUrl(scene: string, playerId: string, npcId?: string | null): string {
+  const base = `/api/story-scene?scene=${encodeURIComponent(scene)}&player=${encodeURIComponent(playerId)}`;
+  return npcId ? `${base}&npc=${encodeURIComponent(npcId)}` : base;
+}
 
 /** Rival suitor rules for Kemi when the player stalls after the gate. */
 export const RIVAL_DELAY_DAYS = 14;
@@ -592,7 +621,7 @@ function celebrateAnniversary(playerId: string, npcId: string, now: string): voi
     npcId,
   );
   const npc = one("SELECT name FROM npcs WHERE id = ?", npcId);
-  const name = String(npc?.name ?? "She");
+  const name = String(npc?.name ?? "They");
   const first = firstName(name);
   remember(playerId, npcId, `You celebrated your anniversary with the player. It was a happy day.`, 7, now);
   gameHooks().notify(
@@ -618,6 +647,162 @@ function remember(playerId: string, npcId: string, summary: string, importance: 
     summary,
     importance,
     now,
+  );
+}
+
+interface DateStory {
+  lines: string[];
+  reactions: string[];
+  summary: string;
+  memory: string;
+}
+
+/** A detailed date write-up. The beats depend on the place, the NPC and the bars. */
+function buildDateStory(
+  place: (typeof DATE_PLACES)[number],
+  npc: { name?: unknown; gender?: unknown; personality?: unknown },
+  bars: { trust: number; respect: number; affection: number; loyalty: number },
+  at: string,
+): DateStory {
+  const first = firstName(npc.name);
+  const P = pronounsFor(npc.gender);
+  const person = String(npc.personality ?? "").toLowerCase();
+  const privatePerson = /reserved|private|guarded|quiet|shy/.test(person);
+  const playful = /bubbly|chatty|bright|warm|funny|optimistic|street-smart|cheerful/.test(person);
+  const sharp = /sharp|direct|blunt|focused|competitive|practical|brisk/.test(person);
+  const close = bars.affection >= 70;
+  const steady = bars.trust >= 60;
+  const fill = (text: string) =>
+    text
+      .replace(/\{name\}/g, first)
+      .replace(/\{sub\}/g, P.sub)
+      .replace(/\{obj\}/g, P.obj)
+      .replace(/\{pos\}/g, P.pos);
+
+  const beats: Record<string, { arrive: string; middle: string; snag: string; quote: string; close: string }> = {
+    dinner: {
+      arrive: "The table was small and the light was low. {name} arrived a few minutes early and chose the seat by the window.",
+      middle: "You shared pepper soup and grilled fish. {name} told a story about work and leaned in so you could hear it over the room.",
+      snag: "The kitchen was slow, so the first dish came late.",
+      quote: "I am glad you chose this place. It feels quiet.",
+      close: "You walked {obj} to the gate and waited until {sub} was safely inside.",
+    },
+    cinema: {
+      arrive: "You bought two tickets and a box of popcorn. {name} argued about the row and won.",
+      middle: "Halfway through the film, {name} gasped at a twist and reached for your arm without looking.",
+      snag: "The projector flickered twice and the sound dipped.",
+      quote: "I did not see that ending coming. Did you?",
+      close: "You stayed to read the credits together while the lights came up.",
+    },
+    picnic: {
+      arrive: "You spread a blanket under a shade tree in the park. {name} brought fruit and a small flask of juice.",
+      middle: "A group of children ran past chasing a ball. {name} laughed and passed you the last mango slice.",
+      snag: "A light breeze blew dust over the blanket.",
+      quote: "This is simple, but I like it more than a loud party.",
+      close: "You packed the basket together and walked slowly to the park gate.",
+    },
+    safari: {
+      arrive: "The guide drove you out at first light. {name} took the window seat and held the rail tight.",
+      middle: "A herd of elephants crossed the track. {name} went quiet, then whispered that it was worth the early start.",
+      snag: "The track was dusty and the first viewing point was crowded.",
+      quote: "I have lived here all my life and never seen anything like this.",
+      close: "On the drive back, {name} kept checking the photos and smiling.",
+    },
+    "theme-park": {
+      arrive: "You reached the gate early. {name} picked the biggest ride first and pulled you toward the queue.",
+      middle: "On the tall ride, {name} shouted louder than anyone. Afterward you shared sweet treats on a bench.",
+      snag: "One ride closed for repairs and the queue for another was long.",
+      quote: "Let us do that again before we leave. I am not scared.",
+      close: "You left at dusk with tired feet and a small prize {name} won at a game.",
+    },
+    beach: {
+      arrive: "You found a spot under an umbrella. {name} kicked off sandals and walked toward the water.",
+      middle: "You waded in to your knees and raced small waves back to the sand. Cold drinks tasted better after.",
+      snag: "Salt spray got into the bag and the towels were damp.",
+      quote: "I needed a day like this. Work has been too loud.",
+      close: "You watched the sun drop and shook the sand from your shoes together.",
+    },
+    "live-music": {
+      arrive: "A small band was tuning up on a low stage. {name} found seats near the front.",
+      middle: "The drummer started a fast rhythm and {name} tapped the beat on the table, laughing when you missed it.",
+      snag: "The first song was too loud for the room and the speaker buzzed.",
+      quote: "That second song is going to stay in my head all week.",
+      close: "You stayed for the last set and left when the band packed up.",
+    },
+    museum: {
+      arrive: "The halls were cool and quiet. {name} read every small label and stopped at the old city maps.",
+      middle: "You found a painted drum and a photo of Lekota before the towers. {name} told you which street was still the same.",
+      snag: "One gallery was closed for cleaning.",
+      quote: "I like seeing how the city used to look. It makes all this feel new.",
+      close: "You walked out through the gift shop, and {name} bought a small postcard.",
+    },
+    boat: {
+      arrive: "The boat rocked gently at the jetty. {name} took a seat near the rail and watched the water.",
+      middle: "You passed under the bridge as the city lights came on. {name} pointed at the buildings and named the ones {sub} liked.",
+      snag: "The engine sputtered once before the captain restarted it.",
+      quote: "The city looks kinder from the water, does it not?",
+      close: "At the jetty, {name} held your arm for balance and did not let go at once.",
+    },
+    cooking: {
+      arrive: "You tied on two aprons. {name} read the recipe aloud and put you in charge of the chopping.",
+      middle: "The pot bubbled while you argued about salt. {name} tasted the stew and gave a slow, pleased nod.",
+      snag: "A little spice fell in by mistake, so the dish turned out hotter than planned.",
+      quote: "We should cook like this at home. I will not do the dishes though.",
+      close: "You ate what you cooked at a small table, both a little proud of it.",
+    },
+  };
+  const b = beats[place.id] ?? beats.dinner;
+  const personalityLine = privatePerson
+    ? `At first ${first} kept ${P.pos} guard up and answered in short lines.`
+    : playful
+      ? `${first} kept the talk light and teased you about small things.`
+      : sharp
+        ? `${first} noticed every detail and asked you straight questions.`
+        : `${first} was easy company and talked freely about ${P.pos} day.`;
+  const repair = steady
+    ? `You both laughed it off, and the mood settled again. ${first} seemed glad you did not let it spoil the evening.`
+    : `For a moment the mood dipped. You kept calm, and ${first} let it pass.`;
+  const warm = close
+    ? `When the evening slowed, ${first} stayed close and said ${P.sub} did not want the night to end.`
+    : `By the end ${first} smiled more easily and said ${P.sub} was glad ${P.sub} came.`;
+  const lines = [
+    `You met ${first} for ${place.name.toLowerCase()} on ${shortDate(at)}. ${place.detail}`,
+    fill(b.arrive),
+    personalityLine,
+    fill(b.middle),
+    `A small snag: ${fill(b.snag)} ${repair}`,
+    warm,
+    `"${fill(b.quote)}" ${first} said.`,
+    fill(b.close),
+  ];
+  const reactions = [
+    `${first}'s affection rose by ${place.affection}.`,
+    steady ? `${first} trusts you a little more now.` : `${first} is still learning how steady you are.`,
+    close ? `${first} felt close to you and would go again.` : `${first} enjoyed the night and would go again.`,
+  ];
+  const summary = `You had ${place.line} with the player at ${place.name}. ${fill(b.middle)} ${close ? "You felt close to the player." : "You enjoyed it and felt more at ease."}`;
+  const memory = `You went on ${place.name.toLowerCase()} with the player on ${shortDate(at)} (${place.line}). ${fill(b.arrive)} ${fill(b.middle)} ${close ? "You felt warm and close to the player." : "You felt happy and more at ease with the player."}`;
+  return { lines, reactions, summary, memory };
+}
+
+/** Apply small, bounded relationship bar changes from a story event. */
+function bumpBars(
+  playerId: string,
+  npcId: string,
+  d: { trust?: number; respect?: number; loyalty?: number; affection?: number },
+  now: string,
+): void {
+  run(
+    `UPDATE relationships SET trust = MAX(0, MIN(100, trust + ?)), respect = MAX(0, MIN(100, respect + ?)),
+       loyalty = MAX(0, MIN(100, loyalty + ?)), affection = MAX(0, MIN(100, affection + ?)), updated_at = ?
+     WHERE player_id = ? AND npc_id = ?`,
+    d.trust ?? 0,
+    d.respect ?? 0,
+    d.loyalty ?? 0,
+    d.affection ?? 0,
+    now,
+    playerId,
+    npcId,
   );
 }
 
@@ -746,6 +931,8 @@ export function intimacyCheck(
   locationId?: string | null,
 ): IntimacyGate {
   const rel = one("SELECT trust, affection, kind FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
+  const npcRow = one("SELECT name, gender FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npcRow?.gender);
   const affection = Number(rel?.affection ?? 0);
   const stage = stageFor(playerId, npcId);
   const tango = isTangoAction(kind, label);
@@ -757,14 +944,14 @@ export function intimacyCheck(
   if (isSexWorker(npcId)) {
     const place = locationId ? String(locationId) : null;
     if (flirt && !intimate) {
-      return { allowed: false, reason: "She is business only. She does not take love talk.", stage, affection };
+      return { allowed: false, reason: `${P.Sub} is business only. ${P.Sub} does not take love talk.`, stage, affection };
     }
     if (place !== "ivory-lounge") {
-      return { allowed: false, reason: "She only takes clients at the Ivory Lounge at night.", stage, affection };
+      return { allowed: false, reason: `${P.Sub} only takes clients at the Ivory Lounge at night.`, stage, affection };
     }
     const hour = new Date(now).getUTCHours();
     if (hour < 19 || hour >= 24) {
-      return { allowed: false, reason: "She only works at the Ivory Lounge from 19:00 to 24:00.", stage, affection };
+      return { allowed: false, reason: `${P.Sub} only works at the Ivory Lounge from 19:00 to 24:00.`, stage, affection };
     }
     if (tango && !tangoStateFor(playerId, npcId, now).allowed) {
       return { allowed: false, reason: "Intimacy can happen up to 4 times in 7 game days (about twice a week) and at most 2 times in one day.", stage, affection };
@@ -776,8 +963,8 @@ export function intimacyCheck(
   if (tango) {
     if (!dating) return { allowed: false, reason: "You are only friends. Tango needs dating first.", stage, affection };
     const tangoMin = privatePerson ? 75 : 70;
-    if (affection < tangoMin) return { allowed: false, reason: "She is not ready for intimacy yet. Build more affection first.", stage, affection };
-    if (heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for Tango.", stage, affection };
+    if (affection < tangoMin) return { allowed: false, reason: `${P.Sub} is not ready for intimacy yet. Build more affection first.`, stage, affection };
+    if (heavilyPregnant(playerId, npcId)) return { allowed: false, reason: `${P.Sub} is too far along in pregnancy for Tango.`, stage, affection };
     const home = playerHomeLocationId(playerId);
     const place = locationId ? String(locationId) : null;
     if (!home || place !== home) return { allowed: false, reason: "Intimacy belongs at home, in private.", stage, affection };
@@ -790,21 +977,21 @@ export function intimacyCheck(
     // Only the three old friends take love talk for free. Everyone else needs
     // real affection before she lets it in.
     if (!isOldFriend(npcId) && affection < 50) {
-      return { allowed: false, reason: "She is not open to that talk yet. Build affection first.", stage, affection };
+      return { allowed: false, reason: `${P.Sub} is not open to that talk yet. Build affection first.`, stage, affection };
     }
     return { allowed: true, reason: null, stage, affection };
   }
   if (!dating) return { allowed: false, reason: "You are only friends. You can flirt, but not more yet.", stage, affection };
   const intimateMin = privatePerson ? 70 : 60;
-  if (intimate && affection < intimateMin) return { allowed: false, reason: "She is not ready for that yet. Build more affection first.", stage, affection };
+  if (intimate && affection < intimateMin) return { allowed: false, reason: `${P.Sub} is not ready for that yet. Build more affection first.`, stage, affection };
   if (intimate && privatePerson) {
     const home = playerHomeLocationId(playerId);
     const place = locationId ? String(locationId) : null;
     if (!home || place !== home) {
-      return { allowed: false, reason: "She likes her privacy. She will not be that close in public.", stage, affection };
+      return { allowed: false, reason: `${P.Sub} likes ${P.pos} privacy. ${P.Sub} will not be that close in public.`, stage, affection };
     }
   }
-  if (intimate && heavilyPregnant(playerId, npcId)) return { allowed: false, reason: "She is too far along in pregnancy for that.", stage, affection };
+  if (intimate && heavilyPregnant(playerId, npcId)) return { allowed: false, reason: `${P.Sub} is too far along in pregnancy for that.`, stage, affection };
   return { allowed: true, reason: null, stage, affection };
 }
 
@@ -825,27 +1012,29 @@ function barsFor(playerId: string, npcId: string) {
 function askBlock(playerId: string, npcId: string, now: string): string | null {
   const npc = one("SELECT id, name, gender, age, death_date, extra FROM npcs WHERE id = ?", npcId);
   if (!npc) return "Contact not found.";
-  if (npc.death_date) return `${firstName(npc.name)} is no longer here.`;
+  const P = pronounsFor(npc.gender);
+  const first = firstName(npc.name);
+  if (npc.death_date) return `${first} is no longer here.`;
   if (String(npc.gender ?? "") !== "female") return "You can only ask a woman out here.";
-  if (Number(npc.age ?? 0) < 21) return "She is too young for courtship.";
-  if (Number(npc.extra ?? 0) === 1) return "She is only passing through. Not a person you can date.";
+  if (Number(npc.age ?? 0) < 21) return `${first} is too young for courtship.`;
+  if (Number(npc.extra ?? 0) === 1) return `${first} is only passing through. Not a person you can date.`;
   const rel = one("SELECT kind FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!rel) return "You do not know her yet. Meet her first.";
+  if (!rel) return `You do not know ${first} yet. Meet ${P.obj} first.`;
   if (["family", "mother", "father", "sibling", "daughter", "son"].includes(String(rel.kind ?? ""))) {
-    return "That is family. You cannot ask her out.";
+    return `That is family. You cannot ask ${first} out.`;
   }
   // An ex-wife cannot be dated at once. She needs the full cool-off first.
   const coolLeft = exWifeCooldownLeft(playerId, npcId, now);
   if (coolLeft > 0) {
-    return `You divorced ${firstName(npc.name)}. The cool-off is ${EX_DATING_COOLDOWN_DAYS} days. You can ask her out again in ${coolLeft} game day${coolLeft === 1 ? "" : "s"}.`;
+    return `You divorced ${first}. The cool-off is ${EX_DATING_COOLDOWN_DAYS} days. You can ask ${P.obj} out again in ${coolLeft} game day${coolLeft === 1 ? "" : "s"}.`;
   }
   if (spouseNpcId(playerId)) return "You are married.";
   if (fianceOf(playerId)) return "You are engaged. Settle the wedding first.";
   const avail = availabilityFor(playerId, npcId);
-  if (avail.availability === "taken") return `${firstName(npc.name)} is engaged to ${avail.partner}. She will not date you.`;
+  if (avail.availability === "taken") return `${first} is engaged to ${avail.partner}. ${P.Sub} will not date you.`;
   if (avail.availability === "attached-closed") {
     const commit = commitmentFor(npcId)!;
-    return `${firstName(npc.name)} is ${commitLine(commit)}. She will not date anyone else.`;
+    return `${first} is ${commitLine(commit)}. ${P.Sub} will not date anyone else.`;
   }
   const stage = stageFor(playerId, npcId);
   if (stage !== "friend") return stage === "dating" ? `You are already dating ${firstName(npc.name)}.` : `${firstName(npc.name)} is already past this step with you.`;
@@ -854,7 +1043,7 @@ function askBlock(playerId: string, npcId: string, now: string): string | null {
   if (avail.availability === "attached-open") {
     const commit = commitmentFor(npcId)!;
     if (b.trust < ATTACHED_MIN_TRUST || b.affection < ATTACHED_MIN_AFFECTION) {
-      return `${firstName(npc.name)} is ${commitLine(commit)}. She can compromise, but only for someone she trusts deeply. She needs trust ${ATTACHED_MIN_TRUST} and affection ${ATTACHED_MIN_AFFECTION}.`;
+      return `${first} is ${commitLine(commit)}. ${P.Sub} can compromise, but only for someone ${P.sub} trusts deeply. ${P.Sub} needs trust ${ATTACHED_MIN_TRUST} and affection ${ATTACHED_MIN_AFFECTION}.`;
     }
   }
   const privatePerson = likesPrivacy(npcId);
@@ -867,7 +1056,7 @@ function askBlock(playerId: string, npcId: string, now: string): string | null {
   const needTrust = p.askTrust + (privatePerson ? 5 : 0) + ageTrust;
   const needAffection = p.askAffection + (privatePerson ? 10 : 0) + ageAffection;
   if (b.trust < needTrust || b.respect < p.askRespect || b.affection < needAffection) {
-    return `${firstName(npc.name)} is not ready to date you yet. She needs more trust (${needTrust}) and affection (${needAffection}).${privatePerson ? " She likes her privacy and warms up slowly." : ""}${olderBy > 0 ? ` She is ${olderBy} year${olderBy === 1 ? "" : "s"} older than you, and she is careful about age.` : ""}`;
+    return `${first} is not ready to date you yet. ${P.Sub} needs more trust (${needTrust}) and affection (${needAffection}).${privatePerson ? ` ${P.Sub} likes ${P.pos} privacy and warms up slowly.` : ""}${olderBy > 0 ? ` ${P.Sub} is ${olderBy} year${olderBy === 1 ? "" : "s"} older than you, and ${P.sub} is careful about age.` : ""}`;
   }
   return null;
 }
@@ -916,8 +1105,9 @@ function askOutInternal(playerId: string, rawNpcId: unknown, nowArg?: string): {
 
 function proposalBlock(playerId: string, courtship: Row, now: string): string | null {
   const npcId = String(courtship.npc_id);
-  const npc = one("SELECT name, death_date FROM npcs WHERE id = ?", npcId);
-  if (!npc || npc.death_date) return "She is no longer here.";
+  const npc = one("SELECT name, gender, death_date FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npc?.gender);
+  if (!npc || npc.death_date) return `${firstName(npc?.name)} is no longer here.`;
   if (!romanceGateOpen(now)) {
     return `You can propose after three game months, from ${shortDate(ROMANCE_GATE_AT)}.`;
   }
@@ -942,17 +1132,17 @@ function proposalBlock(playerId: string, courtship: Row, now: string): string | 
   if (courtship.rival_accepted_at) return `${first} is engaged to someone else now.`;
   const commit = commitmentFor(npcId);
   if (commit && !courtship.partner_left_at) {
-    if (!commit.compromise) return `${first} is ${commitLine(commit)}. She will not marry you.`;
+    if (!commit.compromise) return `${first} is ${commitLine(commit)}. ${P.Sub} will not marry you.`;
     const ready = b.trust >= LEAVE_MIN_TRUST && b.affection >= LEAVE_MIN_AFFECTION && datingDays >= LEAVE_MIN_DAYS;
     if (!ready) {
-      return `${first} is ${commitLine(commit)}. She will not marry you while that is true. She needs trust ${LEAVE_MIN_TRUST}, affection ${LEAVE_MIN_AFFECTION} and ${LEAVE_MIN_DAYS} days of dating to choose you.`;
+      return `${first} is ${commitLine(commit)}. ${P.Sub} will not marry you while that is true. ${P.Sub} needs trust ${LEAVE_MIN_TRUST}, affection ${LEAVE_MIN_AFFECTION} and ${LEAVE_MIN_DAYS} days of dating to choose you.`;
     }
   }
   if (datingDays < p.minDatingDays) {
     return `${first} wants at least ${p.minDatingDays} days of dating first. You have dated ${datingDays} day${datingDays === 1 ? "" : "s"}.`;
   }
   if (b.trust < p.yesTrust || b.respect < p.yesRespect || b.affection < p.yesAffection) {
-    return `${first} is not ready to say yes. She needs trust ${p.yesTrust}, respect ${p.yesRespect} and affection ${p.yesAffection}.`;
+    return `${first} is not ready to say yes. ${P.Sub} needs trust ${p.yesTrust}, respect ${p.yesRespect} and affection ${p.yesAffection}.`;
   }
   return null;
 }
@@ -974,15 +1164,16 @@ function maybeChoosePlayer(playerId: string, npcId: string, now: string): boolea
   if (!row || !canChoosePlayer(playerId, row, now)) return false;
   const commit = commitmentFor(npcId)!;
   run("UPDATE courtships SET partner_left_at = ?, updated_at = ? WHERE id = ?", now, now, row.id);
-  const npc = one("SELECT name FROM npcs WHERE id = ?", npcId);
-  const name = String(npc?.name ?? "She");
+  const npc = one("SELECT name, gender FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npc?.gender);
+  const name = String(npc?.name ?? "They");
   const first = firstName(name);
-  remember(playerId, npcId, `You ended things with ${commit.partner} for the player. You chose him.`, 8, now);
+  remember(playerId, npcId, `You ended things with ${commit.partner} for the player. You chose the player.`, 8, now);
   gameHooks().notify(
     playerId,
     "messages",
     `${first} chose you`,
-    `${first} ended things with ${commit.partner}. She is free to build a life with you.`,
+    `${first} ended things with ${commit.partner}. ${P.Sub} is free to build a life with you.`,
     null,
     { sender: name, action: "/life?focus=family", priority: "high" },
   );
@@ -991,8 +1182,9 @@ function maybeChoosePlayer(playerId: string, npcId: string, now: string): boolea
 }
 
 function engage(playerId: string, npcId: string, now: string, byPlayer: boolean, rawRingId?: unknown): { message: string } {
-  const npc = one("SELECT name, death_date FROM npcs WHERE id = ?", npcId);
-  if (!npc || npc.death_date) throw new RuleError("She is no longer here.");
+  const npc = one("SELECT name, gender, death_date FROM npcs WHERE id = ?", npcId);
+  if (!npc || npc.death_date) throw new RuleError(`${firstName(npc?.name)} is no longer here.`);
+  const P = pronounsFor(npc.gender);
   const ring = ringFor(rawRingId);
   if (!gameHooks().charge(playerId, ring.cost, "romance", `Engagement ring - ${npc.name}`, now)) {
     throw new RuleError(`A ring costs ${money(ring.cost)}. Your wallet is short.`);
@@ -1065,7 +1257,7 @@ function engage(playerId: string, npcId: string, now: string, byPlayer: boolean,
     playerId,
     "messages",
     `Engaged to ${npc.name}`,
-    `She said yes. The ${ring.name} cost ${money(ring.cost)}. Open Life to plan the wedding. The wedding is free.`,
+    `${P.Sub} said yes. The ${ring.name} cost ${money(ring.cost)}. Open Life to plan the wedding. The wedding is free.`,
     null,
     { sender: String(npc.name), action: "/life?focus=family", priority: "high" },
   );
@@ -1081,14 +1273,17 @@ export function propose(playerId: string, rawNpcId: unknown, nowArg?: string, ra
   ensureCourtships(playerId);
   const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
   const courtship = courtshipRow(playerId, npcId);
-  if (!courtship) throw new RuleError("You do not know her.");
+  const partner = one("SELECT name, gender FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(partner?.gender);
+  const partnerFirst = firstName(partner?.name);
+  if (!courtship) throw new RuleError(`You do not know ${partnerFirst}.`);
   if (spouseNpcId(playerId)) throw new RuleError("You are already married.");
   if (fianceOf(playerId)) throw new RuleError("You are already engaged.");
   if (String(courtship.stage) !== "dating") {
     throw new RuleError(
       String(courtship.stage) === "friend"
-        ? "You are only friends. Ask her out and date first."
-        : "You are already past this step with her.",
+        ? `You are only friends. Ask ${partnerFirst} out and date first.`
+        : `You are already past this step with ${partnerFirst}.`,
     );
   }
   // An attached woman who can compromise may leave her partner now.
@@ -1106,9 +1301,10 @@ export function answerProposal(playerId: string, rawNpcId: unknown, accept: unkn
   ensureCourtships(playerId);
   const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
   const courtship = courtshipRow(playerId, npcId);
-  const npc = one("SELECT name FROM npcs WHERE id = ?", npcId);
+  const npc = one("SELECT name, gender FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npc?.gender);
   if (!courtship || !npc || String(courtship.stage) !== "dating" || !courtship.proposed_at || String(courtship.proposed_by) !== "npc") {
-    throw new RuleError("There is no proposal from her to answer.");
+    throw new RuleError(`There is no proposal from ${firstName(npc?.name)} to answer.`);
   }
   if (!accept) {
     run(
@@ -1135,7 +1331,7 @@ export function answerProposal(playerId: string, rawNpcId: unknown, accept: unkn
     }
     gameHooks().recordEvent(playerId, "romance.proposal_declined", { npcId }, "player_action");
     return {
-      message: `You told ${firstName(npc.name)} not yet. She is hurt, but she stays.${npcId === "npc-kemi" ? " She will not wait forever." : ""}`,
+      message: `You told ${firstName(npc.name)} not yet. ${P.Sub} is hurt, but ${P.sub} stays.${npcId === "npc-kemi" ? ` ${P.Sub} will not wait forever.` : ""}`,
     };
   }
   if (spouseNpcId(playerId)) throw new RuleError("You are already married.");
@@ -1363,10 +1559,11 @@ export function planDateNight(playerId: string, rawNpcId: unknown, rawPlaceId?: 
   if (!npcId) throw new RuleError("Choose who to take out.");
   ensureCourtships(playerId);
   const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
-  const npc = one("SELECT name, death_date FROM npcs WHERE id = ?", npcId);
-  if (!npc || npc.death_date) throw new RuleError("She is no longer here.");
+  const npc = one("SELECT name, gender, death_date FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npc?.gender);
+  if (!npc || npc.death_date) throw new RuleError(`${firstName(npc?.name)} is no longer here.`);
   const stage = stageFor(playerId, npcId);
-  if (!["dating", "engaged", "married"].includes(stage)) throw new RuleError("Ask her out before a date night.");
+  if (!["dating", "engaged", "married"].includes(stage)) throw new RuleError(`Ask ${P.obj} out before a date night.`);
   const spouseId = spouseNpcId(playerId);
   if (spouseId && spouseId !== npcId) throw new RuleError("You are married. Take your spouse on a date.");
   const place = DATE_PLACES.find((p) => p.id === String(rawPlaceId ?? "")) ?? DATE_PLACES[0];
@@ -1413,13 +1610,14 @@ function honeymoonStoryFor(
   now: string,
 ) {
   const first = firstName(spouse.name);
+  const P = pronounsFor(spouse.gender);
   const spouseId = String(spouse.npc_id);
   const back = addDays(now, dest.days);
   const scenes: Record<string, string[]> = {
     nairobi: [
       "You landed in Nairobi in the morning and checked into a quiet hotel above the city.",
       "You spent a day in Nairobi National Park, then ate nyama choma at a small grill while " + first + " laughed at your jokes.",
-      "On the last evening you walked the city centre hand in hand, and " + first + " said she wanted more trips like this.",
+      "On the last evening you walked the city centre hand in hand, and " + first + " said " + P.sub + " wanted more trips like this.",
     ],
     "cape-town": [
       "You flew to Cape Town and took the cableway up Table Mountain on your first clear morning.",
@@ -1429,7 +1627,7 @@ function honeymoonStoryFor(
     paris: [
       "You flew to Paris and walked from the hotel to the river on your first evening.",
       "You climbed the Eiffel Tower, ate warm pastries in the morning and let " + first + " choose the museums.",
-      "On the last night you had dinner by candlelight, and " + first + " said she would remember this week for the rest of her life.",
+      "On the last night you had dinner by candlelight, and " + first + " said " + P.sub + " would remember this week for the rest of " + P.pos + " life.",
     ],
   };
   const picked = scenes[dest.id] ?? scenes.paris;
@@ -1446,8 +1644,8 @@ function honeymoonStoryFor(
   ];
   for (const f of oldFriends) {
     if (f.id === spouseId) {
-      remember(playerId, f.id, `You went on honeymoon with the player: ${dest.line}. It brought you closer.`, 8, now);
-      reactions.push(`${f.name} came home glowing. She told everyone it was the best week of her life.`);
+      remember(playerId, f.id, `You went on your honeymoon with the player: ${dest.name} (${dest.line}). ${picked[0]} ${picked[1]} It brought you closer.`, 9, now);
+      reactions.push(`${f.name} came home glowing. ${P.Sub} told everyone it was the best week of ${P.pos} life.`);
     } else if (f.id === "npc-bisi") {
       remember(playerId, f.id, `You demanded every photo from the player's honeymoon: ${dest.line}.`, 6, now);
       reactions.push("Bisi demanded every photo and rated them out of ten.");
@@ -1468,6 +1666,7 @@ function ceremonyFor(playerId: string, courtship: Row, npc: Row, now: string) {
   const venue = WEDDING_VENUES.find((v) => v.id === String(courtship.wedding_venue ?? "")) ?? WEDDING_VENUES[0];
   const brideNpcId = String(courtship.npc_id);
   const brideFirst = firstName(npc.name);
+  const P = pronounsFor(npc.gender);
   const outfit = WEDDING_OUTFITS.find((o) => o.id === String(plan?.outfit ?? "classic")) ?? WEDDING_OUTFITS[0];
   const vowStyle = String(plan?.vow_style ?? "memories");
   const ring = ringFor(courtship.ring_id);
@@ -1518,14 +1717,27 @@ function ceremonyFor(playerId: string, courtship: Row, npc: Row, now: string) {
     ? `Not there: ${absent.map((a) => `${a.name} (${a.rsvp === "no" ? "declined" : "could not make it"})`).join(", ")}.`
     : "";
   const outfitLine = `${brideFirst} wore white. You stood ${outfit.line}.`;
-  const ringLine = `You exchanged rings: ${brideFirst} placed the ${ring.name} on your finger, and you placed a plain band on hers.`;
+  const ringLine = `You exchanged rings: ${brideFirst} placed the ${ring.name} on your finger, and you placed a plain band on ${P.pos} finger.`;
   const kissLine = "You kissed. The room cheered.";
   const signLine = `You both signed the marriage register${surname ? ` as Mr and Mrs ${surname}` : ""}.`;
   const receptionLine = "The reception was small and warm: jollof, music and dancing until late.";
-  const movedLine = `${brideFirst} moved her things into your flat that night.`;
+  const movedLine = `${brideFirst} moved ${P.pos} things into your flat that night.`;
   const lines = [outfitLine, vow, ringLine, witnessesLine, absentLine, kissLine, signLine, toastLine ? `Toast: ${toastLine}` : "", receptionLine, movedLine].filter(Boolean);
 
-  // Friends and family react. Kemi has a cold moment when she is not the bride.
+  // The people in the story keep a detailed memory, and their bars respond to
+  // how the day went for them.
+  const dateLabel = shortDate(now);
+  const witnessText = witnesses.length ? `${witnesses.join(", ")} stood as witnesses.` : "Close friends filled the small hall.";
+  const toastText = toastLine ? `Toast: ${toastLine}` : "";
+  const weddingDetail = `${brideFirst} wore white and the player stood ${outfit.line} at ${venue.name}. ${witnessText} ${toastText} They exchanged rings and kissed; the reception had jollof, music and dancing until late.`;
+  remember(
+    playerId,
+    brideNpcId,
+    `You married the player at ${venue.name} on ${dateLabel}. ${brideFirst} wore white and the player stood ${outfit.line}. You heard the player's vow: ${vow.replace(/^You said(?: with a grin)?: /, "")} ${ringLine} ${witnessText} ${toastText} ${kissLine} ${receptionLine} You moved into the player's flat that night. It was the happiest day of your life.`,
+    10,
+    now,
+  );
+  bumpBars(playerId, brideNpcId, { trust: 1, respect: 2, loyalty: 5 }, now);
   const reactions: string[] = [];
   const oldFriends = [
     { id: "npc-kemi", name: "Kemi" },
@@ -1533,18 +1745,36 @@ function ceremonyFor(playerId: string, courtship: Row, npc: Row, now: string) {
     { id: "npc-friend-yetunde", name: "Yetunde" },
   ];
   for (const f of oldFriends) {
-    if (f.id === brideNpcId) {
-      remember(playerId, f.id, `You married the player at ${venue.name}. It was a day you will keep.`, 9, now);
-      continue;
-    }
+    if (f.id === brideNpcId) continue;
     if (f.id === "npc-kemi") {
-      remember(playerId, f.id, `You did not go to the player's wedding to ${String(npc.name)}. You sent a short message, but your heart was cold. You stayed home.`, 9, now);
+      remember(
+        playerId,
+        f.id,
+        `You did not go to the player's wedding to ${String(npc.name)} at ${venue.name} on ${dateLabel}. You heard ${brideFirst} wore white and the player stood ${outfit.line}. You sent a short 'congratulations' and stayed home. Your heart was cold.`,
+        9,
+        now,
+      );
+      bumpBars(playerId, f.id, { trust: -2, loyalty: -2, affection: -3 }, now);
       reactions.push("Kemi did not come. She sent a short 'congratulations' and stayed home. Her heart was cold.");
     } else if (f.id === "npc-bisi") {
-      remember(playerId, f.id, `You cheered loudly at the player's wedding to ${String(npc.name)}. You teased him and danced the most.`, 7, now);
+      remember(
+        playerId,
+        f.id,
+        `You went to the player's wedding to ${String(npc.name)} at ${venue.name} on ${dateLabel}. ${weddingDetail} You cheered loudly, teased the player and danced the most.`,
+        8,
+        now,
+      );
+      bumpBars(playerId, f.id, { trust: 2, loyalty: 3, affection: 1 }, now);
       reactions.push("Bisi cheered the loudest and danced the most.");
     } else {
-      remember(playerId, f.id, `You watched the player marry ${String(npc.name)}. You were happy for him, and a little sad for old times.`, 7, now);
+      remember(
+        playerId,
+        f.id,
+        `You watched the player marry ${String(npc.name)} at ${venue.name} on ${dateLabel}. ${weddingDetail} You were happy for them, and a little sad for old times.`,
+        8,
+        now,
+      );
+      bumpBars(playerId, f.id, { trust: 2, loyalty: 2, affection: 1 }, now);
       reactions.push("Yetunde smiled through the whole ceremony, a little sad for old times.");
     }
   }
@@ -1553,11 +1783,16 @@ function ceremonyFor(playerId: string, courtship: Row, npc: Row, now: string) {
     const row = one("SELECT name FROM npcs WHERE id = ?", id);
     if (!row) continue;
     if (rsvps[id] === "yes") {
-      remember(playerId, id, `You attended the player's wedding to ${String(npc.name)} at ${venue.name}.`, 6, now);
+      remember(playerId, id, `You attended the wedding of the player and ${String(npc.name)} at ${venue.name} on ${dateLabel}. ${weddingDetail} You were glad to be there.`, 7, now);
+      bumpBars(playerId, id, { trust: 2, loyalty: 2, affection: 1 }, now);
+    } else {
+      remember(playerId, id, `You could not attend the wedding of the player and ${String(npc.name)} at ${venue.name} on ${dateLabel}. ${weddingDetail} You sent your wishes from a distance.`, 6, now);
+      if (rsvps[id] === "no") bumpBars(playerId, id, { loyalty: -1 }, now);
     }
   }
   if (toastBy && !oldFriends.some((f) => f.id === String(toastBy!.id)) && String(toastBy.id) !== brideNpcId) {
-    remember(playerId, String(toastBy.id), `You gave a toast at the player's wedding to ${String(npc.name)}.`, 6, now);
+    remember(playerId, String(toastBy.id), `You gave the toast at the wedding of the player and ${String(npc.name)} at ${venue.name} on ${dateLabel}. ${weddingDetail} ${toastLine ?? ""} Everyone raised a glass.`, 8, now);
+    if (rsvps[String(toastBy.id)] === "yes") bumpBars(playerId, String(toastBy.id), { respect: 1, loyalty: 1 }, now);
   }
   return {
     at: now,
@@ -1742,8 +1977,9 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     const npcId = String(row.npc_id);
     if (!row.divorced_at || row.death_date || row.rival_accepted_at) continue;
     if (["dating", "engaged", "married"].includes(String(row.stage))) continue;
-    const exName = String(row.name ?? "She");
+    const exName = String(row.name ?? "They");
     const exFirst = firstName(exName);
+    const exP = pronounsFor(row.gender);
     if (row.rival_at) {
       if (now >= addDays(String(row.rival_at), RIVAL_WAIT_DAYS)) {
         const rival = String(row.rival_name ?? "another man");
@@ -1755,7 +1991,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
         );
         run(
           "UPDATE relationships SET affection = MAX(15, MIN(affection, 40)), summary = ?, updated_at = ? WHERE player_id = ? AND npc_id = ?",
-          `She is engaged to ${rival} now.`,
+          `${exP.Sub} is engaged to ${rival} now.`,
           now,
           playerId,
           npcId,
@@ -1764,7 +2000,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
           playerId,
           "messages",
           `${exFirst} is engaged to someone else`,
-          `${exName} accepted ${rival}'s proposal. She will not date you now.`,
+          `${exName} accepted ${rival}'s proposal. ${exP.Sub} will not date you now.`,
           null,
           { sender: exName, action: "/life?focus=romance", priority: "high" },
         );
@@ -1786,7 +2022,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       playerId,
       "messages",
       `A suitor is asking about ${exFirst}`,
-      `${rival} has been asking ${exName} out. She has not said yes yet, but she will not wait forever.`,
+      `${rival} has been asking ${exName} out. ${exP.Sub} has not said yes yet, but ${exP.sub} will not wait forever.`,
       null,
       { sender: exName, action: "/life?focus=romance", priority: "high" },
     );
@@ -1932,11 +2168,12 @@ export function tickRomance(playerId: string, nowArg?: string): void {
       if (trust <= DIVORCE_LOW_BARS && affection <= DIVORCE_LOW_BARS && neglectedDays >= DIVORCE_NEGLECT_DAYS && !suggested && cooledDown) {
         const wifeName = String(marriedRow.name);
         const wifeFirst = firstName(wifeName);
+        const wifeP = pronounsFor(marriedRow.gender);
         const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
         run(
           "UPDATE courtships SET divorce_suggested_at = ?, divorce_talk = ?, updated_at = ? WHERE id = ?",
           now,
-          divorceTalkRecord(wifeName, playerFirst, "wife", "suggested", now),
+          divorceTalkRecord(wifeName, playerFirst, "wife", "suggested", now, marriedRow.gender),
           now,
           marriedRow.id,
         );
@@ -1945,7 +2182,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
           playerId,
           "messages",
           `${wifeFirst} wants a divorce`,
-          `${wifeName} says the marriage has gone cold after ${neglectedDays} days of neglect. She wants a divorce. The 50:50 prenup you signed during courtship applies. Open Life to answer.`,
+          `${wifeName} says the marriage has gone cold after ${neglectedDays} days of neglect. ${wifeP.Sub} wants a divorce. The 50:50 prenup you signed during courtship applies. Open Life to answer.`,
           null,
           { sender: wifeName, action: "/life?focus=family", priority: "high" },
         );
@@ -2005,31 +2242,34 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     }
     if (String(row.at) > now) continue;
     const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? "")) ?? DATE_PLACES[0];
-    run("UPDATE romance_schedule SET status = 'done', updated_at = ? WHERE id = ?", now, row.id);
-    const dateNpc = one("SELECT name, death_date FROM npcs WHERE id = ?", dateNpcId);
+    const dateNpc = one("SELECT name, gender, personality, death_date FROM npcs WHERE id = ?", dateNpcId);
     if (!dateNpc || dateNpc.death_date) continue;
+    const dateBars = barsFor(playerId, dateNpcId);
+    const dateStory = buildDateStory(place, dateNpc, dateBars, now);
+    run("UPDATE romance_schedule SET status = 'done', story = ?, updated_at = ? WHERE id = ?", JSON.stringify(dateStory), now, row.id);
     applyAffectionChange(playerId, dateNpcId, place.affection, now);
     run(
-      "UPDATE relationships SET trust = MIN(100, trust + 1), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      "UPDATE relationships SET trust = MIN(100, trust + 1), respect = MIN(100, respect + ?), updated_at = ? WHERE player_id = ? AND npc_id = ?",
+      place.affection >= 5 ? 1 : 0,
       now,
       playerId,
       dateNpcId,
     );
     run(
       "UPDATE relationships SET summary = ? WHERE player_id = ? AND npc_id = ?",
-      `You had ${place.line} with the player. You enjoyed it and felt closer.`,
+      dateStory.summary,
       playerId,
       dateNpcId,
     );
     run("UPDATE courtships SET last_interaction_at = ?, miss_steps = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?", now, now, playerId, dateNpcId);
     const dateFirst = firstName(dateNpc.name);
-    remember(playerId, dateNpcId, `You had ${place.line} with the player. You enjoyed it and felt closer to him.`, 6, now);
+    remember(playerId, dateNpcId, dateStory.memory, 7, now);
     finishCalendar(playerId, `romance-date-${playerId}-${dateNpcId}`, " (Kept)");
     hook.notify(
       playerId,
       "messages",
       `Date night with ${dateFirst}`,
-      `${dateFirst} texted: "I really enjoyed ${place.line}. I felt close to you and I am glad we went. Affection rose."`,
+      `${dateFirst} texted: "I really enjoyed ${place.line}. ${dateBars.affection >= 70 ? "I felt close to you" : "I felt happy with you"} and I am glad we went. Affection rose."`,
       null,
       { sender: String(dateNpc.name), action: "/life?focus=family" },
     );
@@ -2043,6 +2283,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
     const annSpouseId = String(spouse.npc_id);
     const annSpouseName = String(spouse.name);
     const annSpouseFirst = firstName(annSpouseName);
+    const annP = pronounsFor(spouse.gender);
     const annRows = many("SELECT * FROM romance_schedule WHERE player_id = ? AND kind = 'anniversary' ORDER BY at DESC LIMIT 3", playerId);
     for (const row of annRows) {
       const atDay = String(row.at).slice(0, 10);
@@ -2053,7 +2294,7 @@ export function tickRomance(playerId: string, nowArg?: string): void {
           playerId,
           "messages",
           "Anniversary today",
-          `Today is your anniversary with ${annSpouseFirst}. Spend time together, send her a message or take her on a date night.`,
+          `Today is your anniversary with ${annSpouseFirst}. Spend time together, send ${annP.obj} a message or take ${annP.obj} on a date night.`,
           null,
           { sender: annSpouseName, action: "/life?focus=family", priority: "high" },
         );
@@ -2221,7 +2462,9 @@ function cashOfAccount(playerId: string, accountId: string): number {
 
 /** Split cash and company shares 50:50. The wife keeps her half. */
 function splitAssetsOnDivorce(playerId: string, wifeNpcId: string, now: string) {
-  const wifeName = String(one("SELECT name FROM npcs WHERE id = ?", wifeNpcId)?.name ?? "She");
+  const wifeRow = one("SELECT name, gender FROM npcs WHERE id = ?", wifeNpcId);
+  const wifeName = String(wifeRow?.name ?? "They");
+  const wifeP = pronounsFor(wifeRow?.gender);
   // Cash: all personal and bank accounts, plus her own spouse account.
   const accounts = many("SELECT id FROM ledger_accounts WHERE player_id = ? AND kind IN ('personal','bank')", playerId);
   let playerCash = 0;
@@ -2332,8 +2575,10 @@ function divorceTalkRecord(
   by: "wife" | "player",
   outcome: "suggested" | "challenged" | "divorced" | "stayed",
   at: string,
+  gender?: unknown,
 ): string {
   const wifeFirst = firstName(wifeName);
+  const P = pronounsFor(gender);
   const lines =
     outcome === "suggested"
       ? [
@@ -2346,7 +2591,7 @@ function divorceTalkRecord(
         ? [
             `${playerName}: "I want a divorce."`,
             `${wifeFirst}: "You do not mean that. We can fix this."`,
-            "She held your hand and asked you to think again. Her eyes were wet.",
+            `${P.Sub} held your hand and asked you to think again. ${P.Pos} eyes were wet.`,
           ]
         : outcome === "stayed"
           ? [
@@ -2361,7 +2606,7 @@ function divorceTalkRecord(
                 ? `${playerName}: "Then we end it properly, under the prenup."`
                 : `${wifeFirst}: "So that is it, then. After everything."`,
               "You sat at the table and went through the 50:50 prenup line by line.",
-              `You signed the papers. ${wifeFirst} packed her things and left the flat.`,
+              `You signed the papers. ${wifeFirst} packed ${P.pos} things and left the flat.`,
             ];
   return JSON.stringify({ at, by, outcome, wife: wifeName, lines });
 }
@@ -2380,12 +2625,13 @@ function finalizeDivorce(
   properties: { assetId: string; name: string; halfValue: number }[];
 } {
   const wifeId = String(courtship.npc_id);
-  const npc = one("SELECT name FROM npcs WHERE id = ?", wifeId);
-  const wifeName = String(npc?.name ?? "She");
+  const npc = one("SELECT name, gender FROM npcs WHERE id = ?", wifeId);
+  const wifeName = String(npc?.name ?? "They");
+  const P = pronounsFor(npc?.gender);
   const first = firstName(wifeName);
   const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
   const { cashTaken, shares, propertyTaken, properties } = splitAssetsOnDivorce(playerId, wifeId, now);
-  const talk = divorceTalkRecord(wifeName, playerFirst, initiator, "divorced", now);
+  const talk = divorceTalkRecord(wifeName, playerFirst, initiator, "divorced", now, npc?.gender);
   run(
     `UPDATE courtships SET stage = 'friend', started_at = NULL, engaged_at = NULL, married_at = NULL, wedding_at = NULL, wedding_venue = NULL,
        proposed_at = NULL, proposed_by = NULL, ring_id = NULL, partner_left_at = NULL, rejected_at = NULL, rival_at = NULL, rival_name = NULL,
@@ -2400,7 +2646,7 @@ function finalizeDivorce(
     `UPDATE relationships SET kind = 'friend', phone_shared = 1, summary = ?, trust = MAX(10, trust - ?),
        affection = MIN(${EX_WIFE_AFFECTION_CAP}, MAX(15, affection - 10)),
        affection_day = NULL, affection_today = 0, affection_streak = 0, updated_at = ? WHERE player_id = ? AND npc_id = ?`,
-    `You divorced ${wifeName}. She took half of your shared assets and property under the 50:50 prenup. You need time before you can date again.`,
+    `You divorced ${wifeName}. ${P.Sub} took half of your shared assets and property under the 50:50 prenup. You need time before you can date again.`,
     10 + extraTrustDrop,
     now,
     playerId,
@@ -2415,9 +2661,9 @@ function finalizeDivorce(
     playerId,
   );
   remember(playerId, wifeId, `You divorced the player. The 50:50 prenup was used. You took half of the shared assets, including company shares and half of the property value.`, 9, now);
-  const shareText = shares.length ? ` She now holds ${shares.map((s) => `${s.quantity} shares`).join(", ")} in your company.` : "";
-  const cashText = cashTaken > 0 ? ` She took ₦${cashTaken.toLocaleString("en-NG")} in cash.` : "";
-  const propertyText = propertyTaken > 0 ? ` She took half the value of your property (₦${propertyTaken.toLocaleString("en-NG")}).` : "";
+  const shareText = shares.length ? ` ${P.Sub} now holds ${shares.map((s) => `${s.quantity} shares`).join(", ")} in your company.` : "";
+  const cashText = cashTaken > 0 ? ` ${P.Sub} took ₦${cashTaken.toLocaleString("en-NG")} in cash.` : "";
+  const propertyText = propertyTaken > 0 ? ` ${P.Sub} took half the value of your property (₦${propertyTaken.toLocaleString("en-NG")}).` : "";
   gameHooks().notify(
     playerId,
     "messages",
@@ -2450,6 +2696,7 @@ export function requestDivorce(playerId: string, nowArg?: string): { message: st
   const wifeId = String(spouse.npc_id);
   const wifeName = String(spouse.name);
   const first = firstName(wifeName);
+  const P = pronounsFor(spouse.gender);
   const rel = one("SELECT trust, affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, wifeId);
   const low = Number(rel?.trust ?? 0) <= DIVORCE_LOW_BARS && Number(rel?.affection ?? 0) <= DIVORCE_LOW_BARS;
   const suggested = Boolean(spouse.divorce_suggested_at);
@@ -2461,13 +2708,13 @@ export function requestDivorce(playerId: string, nowArg?: string): { message: st
   }
   if (persisted) {
     const done = finalizeDivorce(playerId, spouse, now, 5, "player");
-    return { message: `${first} is hurt, but she agrees. ${done.message}` };
+    return { message: `${first} is hurt, but ${P.sub} agrees. ${done.message}` };
   }
   const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
   run(
     "UPDATE courtships SET divorce_attempt_at = ?, divorce_talk = ?, updated_at = ? WHERE id = ?",
     now,
-    divorceTalkRecord(wifeName, playerFirst, "player", "challenged", now),
+    divorceTalkRecord(wifeName, playerFirst, "player", "challenged", now, spouse.gender),
     now,
     spouse.id,
   );
@@ -2477,13 +2724,13 @@ export function requestDivorce(playerId: string, nowArg?: string): { message: st
     playerId,
     "messages",
     `${first} asks you to think again`,
-    `${first} held your hand and asked you to stay. "We can fix this." She is hurt that you said you want a divorce. If you still mean it, tell her again.`,
+    `${first} held your hand and asked you to stay. "We can fix this." ${P.Sub} is hurt that you said you want a divorce. If you still mean it, tell ${P.obj} again.`,
     null,
     { sender: wifeName, action: "/life?focus=family", priority: "high" },
   );
   gameHooks().recordEvent(playerId, "romance.divorce_challenged", { npcId: wifeId }, "player_action");
   return {
-    message: `${first} looks hurt. "You do not mean that. We can fix this." She asks you to think again. Tell her again if you still want a divorce.`,
+    message: `${first} looks hurt. "You do not mean that. We can fix this." ${P.Sub} asks you to think again. Tell ${P.obj} again if you still want a divorce.`,
     challenged: true,
   };
 }
@@ -2494,9 +2741,10 @@ export function answerDivorce(playerId: string, accept: unknown, nowArg?: string
   const now = nowArg ?? String(one("SELECT now FROM saves WHERE player_id = ?", playerId)?.now ?? START_TIME);
   const spouse = spouseOf(playerId);
   if (!spouse) throw new RuleError("You are not married.");
-  if (!spouse.divorce_suggested_at) throw new RuleError("She has not asked for a divorce.");
+  if (!spouse.divorce_suggested_at) throw new RuleError(`${first} has not asked for a divorce.`);
   const wifeId = String(spouse.npc_id);
   const first = firstName(spouse.name);
+  const P = pronounsFor(spouse.gender);
   if (accept === true) {
     return finalizeDivorce(playerId, spouse, now, 0, "wife");
   }
@@ -2504,21 +2752,21 @@ export function answerDivorce(playerId: string, accept: unknown, nowArg?: string
   run(
     "UPDATE courtships SET divorce_suggested_at = NULL, divorce_declined_at = ?, divorce_attempt_at = NULL, divorce_talk = ?, updated_at = ? WHERE id = ?",
     now,
-    divorceTalkRecord(String(spouse.name), playerFirst, "wife", "stayed", now),
+    divorceTalkRecord(String(spouse.name), playerFirst, "wife", "stayed", now, spouse.gender),
     now,
     spouse.id,
   );
-  remember(playerId, wifeId, `You asked the player for a divorce. He asked you to stay, so you agreed to try again.`, 7, now);
+  remember(playerId, wifeId, `You asked the player for a divorce. The player asked you to stay, so you agreed to try again.`, 7, now);
   gameHooks().notify(
     playerId,
     "messages",
     `You asked ${first} to stay`,
-    `${first} agreed to try again. She still wants the marriage to work. Spend time with her and rebuild trust and affection.`,
+    `${first} agreed to try again. ${P.Sub} still wants the marriage to work. Spend time with ${P.obj} and rebuild trust and affection.`,
     null,
     { sender: String(spouse.name), action: "/life?focus=family" },
   );
   gameHooks().recordEvent(playerId, "romance.divorce_declined", { npcId: wifeId }, "player_action");
-  return { message: `You asked ${first} to stay. She agreed to try again.` };
+  return { message: `You asked ${first} to stay. ${P.Sub} agreed to try again.` };
 }
 
 function divorceHalfPaid(asset: Row): number {
@@ -2627,10 +2875,11 @@ export function closureTalk(
     npcId = row ? String(row.npc_id) : "npc-kemi";
   }
   const rel = one("SELECT trust, affection FROM relationships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
-  if (!rel) throw new RuleError("She is not in your contacts.");
-  const npc = one("SELECT name FROM npcs WHERE id = ?", npcId);
-  const name = String(npc?.name ?? "She");
+  const npc = one("SELECT name, gender FROM npcs WHERE id = ?", npcId);
+  const P = pronounsFor(npc?.gender);
+  const name = String(npc?.name ?? "They");
   const first = firstName(name);
+  if (!rel) throw new RuleError(`${first} is not in your contacts.`);
   const playerFirst = String(one("SELECT first_name FROM characters WHERE player_id = ?", playerId)?.first_name ?? "You");
   // Only allow after a divorce, unless it is Kemi (a close friend).
   const courtship = one("SELECT id, divorced_at FROM courtships WHERE player_id = ? AND npc_id = ?", playerId, npcId);
@@ -2659,7 +2908,7 @@ export function closureTalk(
       courtship.id,
     );
   }
-  remember(playerId, npcId, `You had a closure talk after the divorce. It helped a little.`, 7, now);
+  remember(playerId, npcId, `You had a closure talk with the player after the divorce on ${shortDate(now)}. ${first} listened, said what needed saying, and the talk helped a little. Trust is now ${trustAfter}, affection ${affectionAfter}.`, 8, now);
   gameHooks().notify(
     playerId,
     "messages",
@@ -2748,7 +2997,7 @@ export function romanceOverview(playerId: string) {
       stage,
       started_at: row.started_at ?? null,
     };
-    const proposeReason = stage === "dating" ? proposalBlock(playerId, cRow, now) : stage === "engaged" ? null : "Ask her out and date first.";
+    const proposeReason = stage === "dating" ? proposalBlock(playerId, cRow, now) : stage === "engaged" ? null : `Ask ${firstName(row.name)} out and date first.`;
     const since = String(row.last_interaction_at ?? row.started_at ?? now);
     const stageTyped = (["friend", "dating", "engaged", "married"].includes(stage) ? stage : "friend") as RomanceStage;
     const missed = missedDays(playerId, npcId, stageTyped, since, now);
@@ -2848,7 +3097,6 @@ export function romanceOverview(playerId: string) {
     const t = Date.parse(String(iso));
     return Number.isFinite(t) && t >= cutoffMs;
   };
-  const playerPortraitUrl = `/api/portrait/player/${encodeURIComponent(playerId)}.svg`;
   if (inWindow(START_TIME) && daysBetween(START_TIME, now) <= 90) {
     stories.push({
       id: "day1",
@@ -2859,15 +3107,16 @@ export function romanceOverview(playerId: string) {
         "You arrived in Lekota with a small savings and a LinkedWork profile.",
         "The city is loud, the rent is due, and the first job interview matters.",
       ],
-      images: ["/story-scenes/day1.jpg", playerPortraitUrl],
+      images: [storySceneUrl("day1", playerId)],
     });
   }
   // The wedding and honeymoon stories stay forever. Hangout stories flush after 3 months.
   const ceremonyRaw = parseJson<Record<string, unknown> | null>(plan?.ceremony, null);
   if (ceremonyRaw) {
     const spouseId = spouseNpcId(playerId);
-    const weddingImages = ["/story-scenes/wedding.jpg", playerPortraitUrl];
-    if (spouseId) weddingImages.push(`/api/portrait/${encodeURIComponent(spouseId)}.svg`);
+    const weddingVenueId = WEDDING_VENUES.some((v) => v.id === String(ceremonyRaw.venueId ?? ""))
+      ? String(ceremonyRaw.venueId)
+      : WEDDING_VENUES[0].id;
     stories.push({
       id: "wedding",
       kind: "wedding",
@@ -2878,13 +3127,14 @@ export function romanceOverview(playerId: string) {
         ...((ceremonyRaw.lines as string[]) ?? []),
       ],
       reactions: (ceremonyRaw.reactions as string[]) ?? [],
-      images: weddingImages,
+      images: [storySceneUrl(`wedding-${weddingVenueId}`, playerId, spouseId)],
     });
   }
   if (honeymoonStory) {
     const spouseId = spouseNpcId(playerId);
-    const honeymoonImages = ["/story-scenes/honeymoon.jpg", playerPortraitUrl];
-    if (spouseId) honeymoonImages.push(`/api/portrait/${encodeURIComponent(spouseId)}.svg`);
+    const tripId = HONEYMOONS.some((h) => h.id === String(honeymoonStory.destinationId ?? ""))
+      ? String(honeymoonStory.destinationId)
+      : HONEYMOONS[0].id;
     stories.push({
       id: "honeymoon",
       kind: "honeymoon",
@@ -2892,47 +3142,31 @@ export function romanceOverview(playerId: string) {
       at: String(honeymoonStory.at),
       lines: (honeymoonStory.lines as string[]) ?? [],
       reactions: (honeymoonStory.reactions as string[]) ?? [],
-      images: honeymoonImages,
+      images: [storySceneUrl(`honeymoon-${tripId}`, playerId, spouseId)],
     });
   }
   if (divorceTalk && inWindow(String(divorceTalk.at ?? ""))) {
-    const divorceImages = ["/story-scenes/divorce-talk.jpg", playerPortraitUrl];
     const divorceNpcId = talkRow?.npc_id ? String(talkRow.npc_id) : null;
-    if (divorceNpcId) divorceImages.push(`/api/portrait/${encodeURIComponent(divorceNpcId)}.svg`);
     stories.push({
       id: "divorce-talk",
       kind: "divorce",
       title: `Divorce talk · ${shortDate(String(divorceTalk.at))}${divorceTalk.npcName ? ` · ${divorceTalk.npcName}` : ""}`,
       at: String(divorceTalk.at),
       lines: divorceTalk.lines,
-      images: divorceImages,
+      images: [storySceneUrl("divorce-talk", playerId, divorceNpcId)],
     });
   }
   if (closureTalk && inWindow(String(closureTalk.at ?? ""))) {
-    const closureImages = ["/story-scenes/divorce-talk.jpg", playerPortraitUrl];
     const closureNpcId = closureRow?.npc_id ? String(closureRow.npc_id) : null;
-    if (closureNpcId) closureImages.push(`/api/portrait/${encodeURIComponent(closureNpcId)}.svg`);
     stories.push({
       id: "closure-talk",
       kind: "closure",
       title: `Closure talk · ${shortDate(String(closureTalk.at))}${closureTalk.npcName ? ` · ${closureTalk.npcName}` : ""}`,
       at: String(closureTalk.at),
       lines: closureTalk.lines,
-      images: closureImages,
+      images: [storySceneUrl("closure-talk", playerId, closureNpcId)],
     });
   }
-  const DATE_SCENE: Record<string, string> = {
-    dinner: "/story-scenes/date-dinner.jpg",
-    cinema: "/story-scenes/date-cinema.jpg",
-    picnic: "/story-scenes/date-picnic.jpg",
-    safari: "/story-scenes/date-safari.jpg",
-    "theme-park": "/story-scenes/date-theme-park.jpg",
-    beach: "/story-scenes/date-beach.jpg",
-    "live-music": "/story-scenes/date-live-music.jpg",
-    museum: "/story-scenes/date-museum.jpg",
-    boat: "/story-scenes/date-boat.jpg",
-    cooking: "/story-scenes/date-cooking.jpg",
-  };
   // Date night stories from done schedule rows.
   const doneDates = many(
     "SELECT * FROM romance_schedule WHERE player_id = ? AND kind = 'date_night' AND status = 'done' ORDER BY updated_at DESC",
@@ -2941,23 +3175,25 @@ export function romanceOverview(playerId: string) {
   for (const row of doneDates) {
     const at = String(row.updated_at ?? row.at ?? "");
     if (!inWindow(at)) continue;
-    const npc = one("SELECT name FROM npcs WHERE id = ?", String(row.npc_id));
-    const first = firstName(npc?.name);
-    const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? "")) ?? DATE_PLACES[0];
-    const dateImages = [DATE_SCENE[place.id] ?? "/story-scenes/date-dinner.jpg", playerPortraitUrl];
     const dateNpcId = String(row.npc_id ?? "");
-    if (dateNpcId) dateImages.push(`/api/portrait/${encodeURIComponent(dateNpcId)}.svg`);
+    const npc = one("SELECT name, gender, personality FROM npcs WHERE id = ?", dateNpcId);
+    const first = firstName(npc?.name);
+    const place = DATE_PLACES.find((p) => p.id === String(row.ref ?? ""));
+    if (!place) console.warn(`[romance] Unknown date place "${String(row.ref ?? "")}". Check DATE_PLACES and DATE_SCENE.`);
+    const datePlace = place ?? DATE_PLACES[0];
+    const savedStory = parseJson<Partial<DateStory> | null>(row.story, null);
+    const dateStory =
+      savedStory && Array.isArray(savedStory.lines) && savedStory.lines.length > 0
+        ? (savedStory as DateStory)
+        : buildDateStory(datePlace, npc ?? { name: first }, barsFor(playerId, dateNpcId), at);
     stories.push({
       id: `date-${String(row.id)}`,
       kind: "date",
-      title: `Date night · ${place.name} with ${first}`,
+      title: `Date night · ${datePlace.name} with ${first}`,
       at,
-      lines: [
-        `${place.name}: ${place.detail}`,
-        `You and ${first} had ${place.line}. It went well.`,
-        `${first} texted afterwards about how she felt and how the evening went.`,
-      ],
-      images: dateImages,
+      lines: dateStory.lines,
+      reactions: dateStory.reactions,
+      images: [storySceneUrl(`date-${datePlace.id}`, playerId, dateNpcId)],
     });
   }
   // Interview stories from applications.
@@ -2980,7 +3216,7 @@ export function romanceOverview(playerId: string) {
           : `You interviewed for ${String(a.vacancy_title)} at ${String(a.company_name)}. Not selected.`,
         String(a.note ?? ""),
       ].filter(Boolean),
-      images: ["/story-scenes/interview.jpg", playerPortraitUrl],
+      images: [storySceneUrl("interview", playerId)],
     });
   }
   stories.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -3060,13 +3296,15 @@ export function romanceContextFor(playerId: string, npcId: string, now: string) 
   const rivalDaysLeft = rivalAt && !courtship?.rival_accepted_at ? Math.max(0, RIVAL_WAIT_DAYS - daysBetween(rivalAt, now)) : 0;
   const recentlyRejected = Boolean(courtship?.rejected_at) && daysBetween(String(courtship?.rejected_at), now) < REJECTION_COOLDOWN_DAYS;
   const myAge = playerAgeFor(playerId, now);
-  const herAge = Number(one("SELECT age FROM npcs WHERE id = ?", npcId)?.age ?? 0);
+  const ageRow = one("SELECT age, gender FROM npcs WHERE id = ?", npcId);
+  const ageP = pronounsFor(ageRow?.gender);
+  const herAge = Number(ageRow?.age ?? 0);
   const ageGap = herAge - myAge;
   const ageNote =
     ageGap > 0
-      ? `She is ${ageGap} year${ageGap === 1 ? "" : "s"} older than the player. In Lekota men are usually older, so she is careful and takes longer to agree.`
+      ? `${ageP.Sub} is ${ageGap} year${ageGap === 1 ? "" : "s"} older than the player. In Lekota men are usually older, so ${ageP.sub} is careful and takes longer to agree.`
       : ageGap < 0
-        ? `The player is ${-ageGap} year${ageGap === -1 ? "" : "s"} older than her.`
+        ? `The player is ${-ageGap} year${ageGap === -1 ? "" : "s"} older than ${ageP.obj}.`
         : "They are the same age.";
   return {
     stage,

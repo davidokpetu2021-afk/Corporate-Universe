@@ -1,5 +1,5 @@
 import express from "express";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { facilityAudit } from "./facilities.ts";
 import {
@@ -98,7 +98,7 @@ import {
 } from "./admin.ts";
 import { deletePlayerByKey, loginPlayer, rotatePlayerKey, setPlayerPassword } from "./account.ts";
 import { finalCareChoice } from "./family.ts";
-import { portraitForNpc, portraitForPlayer, portraitPreview } from "./portraits.ts";
+import { hashText, portraitForNpc, portraitForPlayer, portraitPreview } from "./portraits.ts";
 import { answerDivorce, answerProposal, askOut, bookHoneymoon, buyOutDivorcedShare, closureTalk, planDateNight, planWedding, propose as proposeRomance, requestDivorce, resetRomance } from "./romance.ts";
 import { backupStatus, checkBackup, restoreBackup } from "./db.ts";
 import { RuleError } from "./hooks.ts";
@@ -1091,11 +1091,95 @@ app.get("/api/portrait/:id", (req, res) => {
   res.send(result.svg);
 });
 
+// One picture per story: the scene with both people cut into it. The player
+// stands on the left and the partner on the right. The image is one SVG so
+// the story screen shows a single picture.
+const STORY_SCENE_FILES: Record<string, string> = {
+  day1: "day1.svg",
+  "wedding-gracefield-community-church": "wedding-gracefield-community-church.svg",
+  "wedding-civic-square": "wedding-civic-square.svg",
+  "wedding-unity-community-park": "wedding-unity-community-park.svg",
+  "honeymoon-nairobi": "honeymoon-nairobi.svg",
+  "honeymoon-cape-town": "honeymoon-cape-town.svg",
+  "honeymoon-paris": "honeymoon-paris.svg",
+  "divorce-talk": "divorce-talk.svg",
+  "closure-talk": "closure-talk.svg",
+  interview: "interview.svg",
+  "date-dinner": "date-dinner.svg",
+  "date-cinema": "date-cinema.svg",
+  "date-picnic": "date-picnic.svg",
+  "date-safari": "date-safari.svg",
+  "date-theme-park": "date-theme-park.svg",
+  "date-beach": "date-beach.svg",
+  "date-live-music": "date-live-music.svg",
+  "date-museum": "date-museum.svg",
+  "date-boat": "date-boat.svg",
+  "date-cooking": "date-cooking.svg",
+};
+const storySceneCache = new Map<string, { body: string; etag: string }>();
+app.get("/api/story-scene", (req, res) => {
+  const scene = typeof req.query.scene === "string" ? req.query.scene : "";
+  const playerId = typeof req.query.player === "string" ? req.query.player : "";
+  const npcId = typeof req.query.npc === "string" ? req.query.npc : "";
+  const file = STORY_SCENE_FILES[scene];
+  if (!file || !playerId) {
+    res.status(404).json({ error: "Scene not found." });
+    return;
+  }
+  const key = `${scene}|${playerId}|${npcId}`;
+  let hit = storySceneCache.get(key);
+  if (!hit) {
+    const scenePath = [resolve("dist/story-scenes", file), resolve("public/story-scenes", file)].find((p) => existsSync(p));
+    if (!scenePath) {
+      res.status(404).json({ error: "Scene image not found." });
+      return;
+    }
+    const sceneB64 = readFileSync(scenePath).toString("base64");
+    const sceneMime = file.endsWith(".svg") ? "image/svg+xml" : "image/jpeg";
+    const playerSvg = portraitForPlayer(playerId, true)?.svg ?? "";
+    const npcSvg = npcId ? portraitForNpc(npcId, true)?.svg ?? "" : "";
+    const size = 250;
+    const floor = 540 - size + 6;
+    const playerX = npcSvg ? 36 : 355;
+    const npcX = 960 - 36 - size;
+    const cut = (svg: string, x: number) =>
+      svg
+        ? `<image href="data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}" x="${x}" y="${floor}" width="${size}" height="${size}" preserveAspectRatio="xMidYMax meet" filter="url(#cut)"/>`
+        : "";
+    const body = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+      <defs>
+        <filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.45"/></filter>
+        <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.4"/></linearGradient>
+      </defs>
+      <image href="data:${sceneMime};base64,${sceneB64}" x="0" y="0" width="960" height="540" preserveAspectRatio="xMidYMid slice"/>
+      <rect x="0" y="0" width="960" height="540" fill="url(#shade)"/>
+      ${cut(playerSvg, playerX)}
+      ${cut(npcSvg, npcX)}
+    </svg>`;
+    hit = { body, etag: `"scene-${hashText(`${key}|${sceneB64.length}|${playerSvg.length}|${npcSvg.length}`).toString(36)}"` };
+    storySceneCache.set(key, hit);
+    if (storySceneCache.size > 300) {
+      const oldest = storySceneCache.keys().next().value;
+      if (oldest !== undefined) storySceneCache.delete(oldest);
+    }
+  }
+  res.setHeader("Content-Type", "image/svg+xml; charset=utf-8");
+  res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+  res.setHeader("ETag", hit.etag);
+  if (req.headers["if-none-match"] === hit.etag) {
+    res.status(304).end();
+    return;
+  }
+  res.send(hit.body);
+});
+
 app.use("/api", (_req, res) => res.status(404).json({ error: "Unknown API route." }));
 
 // Serve the built client in production (single-service deployment).
 const dist = resolve("dist");
 if (existsSync(dist)) {
+  // Scene files keep their names across builds, so they cache for 30 days.
+  app.use("/story-scenes", express.static(resolve(dist, "story-scenes"), { maxAge: "30d", immutable: true }));
   // The page shell is never cached, so a new deploy cannot point an old tab at
   // missing files. Hashed assets keep their default cache rules.
   app.use(express.static(dist, { index: false }));

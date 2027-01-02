@@ -534,6 +534,7 @@ export interface Relationship {
   life_stage?: string;
   life_stage_label?: string;
   gender?: string | null;
+  gender_label?: string;
   stamina?: number;
   household_label?: string | null;
   deceased?: boolean;

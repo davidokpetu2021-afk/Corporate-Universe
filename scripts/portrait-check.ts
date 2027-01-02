@@ -2,7 +2,8 @@
 // stored portrait seeds and age-category changes.
 // Run with: npx tsx scripts/portrait-check.ts
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +24,8 @@ const {
 } = await import("../server/portraits.ts");
 const { NPCS, EXTRA_NPCS } = await import("../server/world.ts");
 const { genderForNpcName, isUnisexName } = await import("../server/npcGender.ts");
+const { DATE_PLACES, DATE_SCENE, WEDDING_VENUES, HONEYMOONS } = await import("../server/romance.ts");
+const { inferGender } = await import("../server/portraits.ts");
 const { inheritedChildSeed } = await import("../server/portraits.ts");
 const { updateCharacterLook } = await import("../server/domain.ts");
 
@@ -193,6 +196,99 @@ try {
     (elderSvg.match(/stroke-width="1\.5"/g) ?? []).length >= 3,
     "elderly portrait contains age lines",
   );
+
+  // 6d. Gender rules: grey hair is off under 50, facial hair is off for men
+  // under 20 and for every woman, and every man of 20 and above has facial
+  // hair. Head ties stay on women and caps stay on men.
+  assert.equal(inferGender("Chief Emeka Obi", "female"), "male", "a known male name beats a stale stored gender");
+  assert.equal(inferGender("Kemi Okonkwo", "male"), "female", "a known female name beats a stale stored gender");
+  for (let age = 0; age < 50; age++) {
+    for (let i = 0; i < 6; i++) {
+      const t = traitsFor(`grey-check-${age}-${i}`, `grey-${age}-${i}`, i % 2 ? "Amara Okafor" : "David Bello", age, i % 2 ? "female" : "male");
+      assert.equal(t.hair.grey, false, `age ${age} has no grey hair`);
+    }
+  }
+  for (let age = 50; age <= 100; age += 5) {
+    const t = traitsFor(`grey-check-${age}`, `grey-${age}`, "David Bello", age, "male");
+    assert.equal(t.hair.grey, true, `age ${age} has grey hair`);
+  }
+  for (let age = 0; age < 20; age++) {
+    for (let i = 0; i < 8; i++) {
+      const t = traitsFor(`beard-young-${age}-${i}`, `beard-young-${age}-${i}`, "David Bello", age, "male");
+      assert.equal(t.facialHair, "none", `man aged ${age} has no facial hair`);
+    }
+  }
+  for (let age = 20; age <= 100; age += 4) {
+    for (let i = 0; i < 5; i++) {
+      const t = traitsFor(`beard-grown-${age}-${i}`, `beard-grown-${age}-${i}`, "David Bello", age, "male");
+      assert.ok(["moustache", "goatee", "full"].includes(t.facialHair), `man aged ${age} has facial hair`);
+    }
+  }
+  for (let age = 1; age <= 100; age += 3) {
+    for (let i = 0; i < 5; i++) {
+      const name = i % 3 === 0 ? "Adaeze Okafor" : "Amara Okafor";
+      const t = traitsFor(`woman-check-${age}-${i}`, `woman-${age}-${i}`, name, age, "female");
+      assert.equal(t.facialHair, "none", `woman aged ${age} never has facial hair`);
+      assert.notEqual(t.headwear, "cap", `woman aged ${age} never wears a cap`);
+    }
+  }
+  for (let age = 2; age <= 100; age += 3) {
+    const t = traitsFor(`man-headwear-${age}`, `man-headwear-${age}`, "David Bello", age, "male");
+    assert.notEqual(t.headwear, "gele", `man aged ${age} never wears a gele`);
+  }
+
+  // 6e. Every date place has its own existing scene image.
+  const seenScenes = new Set<string>();
+  for (const place of DATE_PLACES) {
+    const scene = DATE_SCENE[place.id];
+    assert.ok(scene, `date place ${place.id} has a scene image`);
+    assert.equal(seenScenes.has(scene), false, `date place ${place.id} uses its own scene image`);
+    seenScenes.add(scene);
+    for (const dir of ["public/story-scenes", "dist/story-scenes"]) {
+      if (dir === "dist/story-scenes" && !existsSync(resolve(dir))) continue;
+      const file = resolve(dir, scene.replace(/^\/story-scenes\//, ""));
+      assert.ok(existsSync(file), `${scene} exists in ${dir}`);
+      const text = readFileSync(file, "utf8");
+      const body = text.split("</defs>").pop() ?? "";
+      assert.ok(/<(rect|path|circle|ellipse)\b/.test(body), `${scene} has drawing content in ${dir}`);
+      assert.equal(/ d="[0-9 ]+"/.test(text), false, `${scene} has no malformed path data in ${dir}`);
+    }
+  }
+  assert.equal(DATE_PLACES.length, 10, "all ten date places are listed");
+  assert.equal(seenScenes.size, DATE_PLACES.length, "each date place has a different scene file");
+
+  // 6f. Each wedding venue, honeymoon trip, divorce and closure has its own image.
+  const sceneDirs = ["public/story-scenes", "dist/story-scenes"].filter((d) => d === "public/story-scenes" || existsSync(resolve(d)));
+  const checkSceneFile = (file: string, label: string) => {
+    for (const dir of sceneDirs) {
+      const full = resolve(dir, file);
+      assert.ok(existsSync(full), `${label} scene ${file} exists in ${dir}`);
+      const text = readFileSync(full, "utf8");
+      const body = text.split("</defs>").pop() ?? "";
+      assert.ok(/<(rect|path|circle|ellipse)\b/.test(body), `${label} scene ${file} has drawing content in ${dir}`);
+      assert.equal(/ d="[0-9 ]+"/.test(text), false, `${label} scene ${file} has no malformed path data in ${dir}`);
+    }
+  };
+  const storySceneFiles = new Set<string>();
+  for (const venue of WEDDING_VENUES) {
+    const file = `wedding-${venue.id}.svg`;
+    assert.equal(storySceneFiles.has(file), false, `wedding venue ${venue.id} uses its own scene file`);
+    storySceneFiles.add(file);
+    checkSceneFile(file, `wedding venue ${venue.id}`);
+  }
+  for (const trip of HONEYMOONS) {
+    const file = `honeymoon-${trip.id}.svg`;
+    assert.equal(storySceneFiles.has(file), false, `honeymoon trip ${trip.id} uses its own scene file`);
+    storySceneFiles.add(file);
+    checkSceneFile(file, `honeymoon trip ${trip.id}`);
+  }
+  for (const file of ["divorce-talk.svg", "closure-talk.svg"]) {
+    assert.equal(storySceneFiles.has(file), false, `${file} is distinct from all other story scenes`);
+    storySceneFiles.add(file);
+    checkSceneFile(file, file.replace(/\.svg$/, ""));
+  }
+  assert.equal(WEDDING_VENUES.length, 3, "all three wedding venues are listed");
+  assert.equal(HONEYMOONS.length, 3, "all three honeymoon trips are listed");
 
   // 7. Two NPCs with similar demographics still differ
   const a = traitsFor("seed-same-a", "npc-same-a", "Chinedu Okoro", 30, "male");
